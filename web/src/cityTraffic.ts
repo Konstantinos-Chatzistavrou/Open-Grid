@@ -69,6 +69,7 @@ export class CityTraffic {
     ic.setUsage(THREE.StaticDrawUsage);
     this.body.instanceColor = ic;
     this.group.name = 'city-traffic';
+    this.group.matrixAutoUpdate = false;
     this.group.add(this.body, this.lights);
     scene.add(this.group);
   }
@@ -76,6 +77,7 @@ export class CityTraffic {
   private makeMesh(g: THREE.BufferGeometry, mat: THREE.Material): THREE.InstancedMesh {
     const m = new THREE.InstancedMesh(g, mat, this.slots);
     m.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    m.matrixAutoUpdate = false;
     m.count = 0;
     m.visible = false;
     m.frustumCulled = false;   // the instances are around the player and the bounding sphere of the base shape knows nothing of them

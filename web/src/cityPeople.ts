@@ -1,6 +1,7 @@
 // Apache-2.0 - pedestrians in the game: pedestrianSim.ts walks them on the pavements of the street graph, this draws them as ONE instanced mesh (72 triangles each, one draw call).
 // Same upload rules as cityTraffic.ts (scene/instancing.ts). People are not solid: they stay on pavements and vanish when a car comes at them (pedestrianSim.ts).
 import * as THREE from 'three/webgpu';
+import { PROP_DETAIL_LAYER } from './fx/roadReflections';
 import { instanceSlots } from './scene/instancing';
 import { buildPerson } from './pedestrianShape';
 import { PedestrianSim } from './pedestrianSim';
@@ -50,7 +51,10 @@ export class CityPeople {
     ic.setUsage(THREE.StaticDrawUsage);
     this.mesh.instanceColor = ic;
     this.mesh.count = 0; this.mesh.visible = false; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.layers.set(PROP_DETAIL_LAYER);   // visible in main view, skipped in wet-road planar reflection & rear-view mirror
     this.group.name = 'city-people';
+    this.group.matrixAutoUpdate = false;
     this.group.add(this.mesh);
     scene.add(this.group);
   }

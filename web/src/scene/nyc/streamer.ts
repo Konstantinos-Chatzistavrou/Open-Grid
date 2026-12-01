@@ -50,6 +50,7 @@ export interface NycMaterials {
   facade: THREE.Material;
   facadeFar: THREE.Material;
   roof: THREE.Material;
+  roofFar: THREE.Material;
   source: string;
 }
 
@@ -65,8 +66,12 @@ export async function loadNycMaterials(): Promise<NycMaterials> {
   const ground = { ...createPlaceholderGround(), ...tryMake<Record<string, THREE.Material>>(createGroundMaterials, () => ({}), 'ground') };
   const facade = tryMake(createFacadeMaterial, createPlaceholderFacade, 'facade');
   const facadeFar = tryMake(createFarFacadeMaterial, () => facade, 'facadeFar');
+  facadeFar.userData.farOnly = true;
   const roof = tryMake(createRoofMaterial, createPlaceholderRoof, 'roof');
-  return { ground, facade, facadeFar, roof, source: src.join(' ') };
+  const roofFar = tryMake(createRoofMaterial, createPlaceholderRoof, 'roofFar');
+  roofFar.name = 'nyc-roof-far';
+  roofFar.userData.farOnly = true;
+  return { ground, facade, facadeFar, roof, roofFar, source: src.join(' ') };
 }
 
 async function createNycProps(scene: THREE.Scene, camera: THREE.Camera): Promise<NycPropsLike | null> {
@@ -528,7 +533,13 @@ export class NycStreamer {
         // ?batchcity=1: hand the tile's meshes to the per-material batch and keep only the ones it refused
         if (this.batcher) {
           const rest: THREE.Mesh[] = [];
-          for (const m of meshes) if (!this.batcher.add(t.key, m)) rest.push(m);
+          for (const m of meshes) {
+            if (this.batcher.add(t.key, m)) {
+              if (m.geometry !== this.templates.ground && m.geometry !== this.templates.bld) m.geometry.dispose();
+            } else {
+              rest.push(m);
+            }
+          }
           meshes.length = 0;
           for (const m of rest) meshes.push(m);
         }
@@ -553,6 +564,7 @@ export class NycStreamer {
   private prepare(root: THREE.Object3D, part: Part) {
     root.updateMatrixWorld(true);
     const facadeMat = part === 'far' ? this.mats.facadeFar : this.mats.facade;
+    const roofMat = part === 'far' ? this.mats.roofFar : this.mats.roof;
     root.traverse((o) => {
       o.matrixAutoUpdate = false;
       const m = o as THREE.Mesh;
@@ -564,7 +576,7 @@ export class NycStreamer {
       const mat = name === 'facade'
         ? facadeMat
         : name === 'roof'
-          ? this.mats.roof
+          ? roofMat
           : this.mats.ground[name] ?? (part === 'ground' ? this.mats.ground.sidewalk : facadeMat);
       if (!this.mats.ground[name] && name !== 'facade' && name !== 'roof') console.warn('nyc: unknown glb material name', name);
       old.dispose();
@@ -594,19 +606,42 @@ export class NycStreamer {
   }
 
   private hideFarIfNear(t: Tile) {
-    if (t.farGroup) t.farGroup.visible = t.near !== 3;
+    const showFar = t.near !== 3;
+    if (t.farGroup) t.farGroup.visible = showFar;
+    this.batcher?.setTileVisible('far:' + t.key, showFar);
   }
 
   private commitFar(t: Tile) {
     const g = t.farGroup!;
+    g.updateMatrixWorld(true);
+    const farKey = 'far:' + t.key;
+    const rest: THREE.Mesh[] = [];
+    if (this.batcher) {
+      const meshes: THREE.Mesh[] = [];
+      g.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+      for (const m of meshes) {
+        if (this.batcher.add(farKey, m)) {
+          if (m.geometry !== this.templates.far) m.geometry.dispose();
+        } else {
+          rest.push(m);
+        }
+      }
+      if (rest.length === 0) {
+        // Every far mesh is now GPU-batched into the shared facadeFar/roof draw calls: no empty scene node needed.
+        t.farGroup = null;
+        t.far = 3;
+        this.hideFarIfNear(t);
+        return;
+      }
+    }
     t.group.add(g);
-    // Same static freeze as the near groups: nothing in a far tile moves (prepare() baked it, the tile root is identity),
-    // so compute the world matrices once and keep Object3D.updateMatrixWorld from walking ~60 far tiles every frame.
-    // Visibility (hideFarIfNear) is a flag, not a matrix: unaffected. Far tiles stay per-tile meshes on purpose (see
-    // batch.ts): one batch could not hide a single tile, and on WebGL 2 it would lose the per-tile frustum culling.
     g.updateMatrixWorld(true); g.matrixWorldAutoUpdate = false;
     this.attach(t);
-    g.traverse((o) => { if ((o as THREE.Mesh).isMesh) this.reveal(t, o as THREE.Mesh); });
+    if (this.batcher) {
+      for (const m of rest) this.reveal(t, m);
+    } else {
+      g.traverse((o) => { if ((o as THREE.Mesh).isMesh) this.reveal(t, o as THREE.Mesh); });
+    }
     t.far = 3;
     this.hideFarIfNear(t);
   }
@@ -727,10 +762,12 @@ export class NycStreamer {
     t.forced = 0;
     if (t.procedural) t.procData = null;
     if (t.farGroup) t.farGroup.visible = true;
+    this.batcher?.setTileVisible('far:' + t.key, true);
     if (g) this.queue.push({ tile: t, kind: 'near', gen: -1, cost: 0.3, run: () => { this.disposeObject(g); this.maybeDetach(t); } });
   }
 
   private unloadFar(t: Tile) {
+    this.batcher?.removeTile('far:' + t.key);
     const g = t.farGroup;
     t.farGroup = null; t.far = 0; t.gen.far++;
     if (t.procedural) t.procData = null;

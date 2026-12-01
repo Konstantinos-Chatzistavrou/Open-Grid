@@ -4,6 +4,8 @@
 // glass layer with a soft reflection of the windscreen that slides as the car turns, three hard keys and a standby LED, and a
 // short arm that mounts it on the dash.
 import * as THREE from 'three/webgpu';
+import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
+import { mergeStaticMeshes } from './merge';
 
 export interface NavScreen {
   group: THREE.Group;
@@ -103,17 +105,29 @@ export function createNavScreen(canvas: HTMLCanvasElement): NavScreen {
   // rear shell and the arm that mounts it on the dash
   const rear = new THREE.Mesh(new THREE.BoxGeometry(SW * 0.86, SH * 0.82, 0.034), housingMat);
   rear.position.z = -0.026;
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.075, 12), new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.5, metalness: 0.4 }));
+  const mountMat = new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.55, metalness: 0.3 });
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.075, 12), mountMat);
   arm.position.set(0, -SH / 2 - 0.03, -0.03);
   arm.rotation.x = 0.25;
-  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.008, 20), new THREE.MeshStandardMaterial({ color: 0x0d0e11, roughness: 0.6, metalness: 0.2 }));
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.008, 20), mountMat);
   foot.position.set(0, -SH / 2 - 0.066, -0.034);
 
   group.add(housing, trim, screen, glare, ...keys, led, rear, arm, foot);
+  // Merge static housing+rear, 3 keys, and arm+foot into single meshes (11 -> 7 draws) and move off planar/mirror layer.
+  mergeStaticMeshes(group, [screen, glare]);
   // tilt the face up toward the driver, face -z (the cabin side); sits on the dash top
   group.rotation.set(-0.3, Math.PI, 0);
   group.position.set(-0.02, 0.99, 0.5);
   group.scale.setScalar(1.15);
+  group.updateMatrix();
+  group.matrixAutoUpdate = false;
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) {
+      o.layers.set(PROP_DETAIL_LAYER);
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    }
+  });
   group.visible = false;
 
   return {

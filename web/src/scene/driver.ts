@@ -4,6 +4,8 @@
 // Low poly (~2k triangles) and three materials whose looks are uniforms: changing skin never compiles a shader.
 import * as THREE from 'three/webgpu';
 import { Fn, abs, float, mix, positionLocal, smoothstep, uniform, vec3 } from 'three/tsl';
+import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
+import { mergeStaticMeshes } from './merge';
 /** a colour uniform as an rgb node (the typings keep 'color' and 'vec3' apart; the shader does not) */
 const rgb = (u: THREE.UniformNode<'color', THREE.Color>) => u as unknown as THREE.Node<'vec3'>;
 
@@ -107,7 +109,21 @@ export class Driver {
       this.arms.add(hand);
     }
     this.root.add(torso, neck, this.head, this.arms, ...legs);
-    this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+    this.root.updateMatrixWorld(true);
+    // Merge rigid suit limbs (torso+neck+legs -> 1 mesh; 4 arm capsules -> 1 mesh; 2 gloves -> 1 mesh): 12 -> 5 draws!
+    mergeStaticMeshes(this.root, [this.head, this.arms]);
+    mergeStaticMeshes(this.arms, []);
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        o.castShadow = false;
+        o.receiveShadow = true;
+        o.layers.set(PROP_DETAIL_LAYER);   // visible in main camera & garage, skipped in wet-road planar reflection & mirror
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      }
+    });
+    this.root.updateMatrix();
+    this.root.matrixAutoUpdate = false;
     this.setSkin(SKINS[0]);
   }
 

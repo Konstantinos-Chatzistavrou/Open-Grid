@@ -233,6 +233,7 @@ export class CityZones {
   }
 
   private buildGates() {
+    // Batch all static speed/drift gate posts & top beams into 4 InstancedMeshes with frozen matrices (replaces 3*N draws).
     const postGeo = new THREE.BoxGeometry(0.24, 6.2, 0.24);
     const beamGeo = new THREE.BoxGeometry(11.6, 0.3, 0.24);
     const speedMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
@@ -240,26 +241,54 @@ export class CityZones {
     const driftMat = new THREE.MeshBasicMaterial({ color: 0xff9f1c });
     const driftBeam = new THREE.MeshBasicMaterial({ color: 0xff2d88 });
 
-    const placeGate = (pos: THREE.Vector3, yaw: number, isSpeed: boolean, label: string) => {
-      const g = new THREE.Group();
-      g.name = label;
-      const pMat = isSpeed ? speedMat : driftMat;
-      const bMat = isSpeed ? speedBeam : driftBeam;
-      const l = new THREE.Mesh(postGeo, pMat); l.position.set(-5.8, 3.1, 0);
-      const r = new THREE.Mesh(postGeo, pMat); r.position.set(5.8, 3.1, 0);
-      const top = new THREE.Mesh(beamGeo, bMat); top.position.set(0, 6.15, 0);
-      g.add(l, r, top);
-      g.position.copy(pos);
-      g.rotation.y = yaw;
-      this.root.add(g);
-    };
-
+    const speedGates: { pos: THREE.Vector3; yaw: number }[] = [];
+    const driftGates: { pos: THREE.Vector3; yaw: number }[] = [];
     for (const z of this.zones) {
-      placeGate(z.start, z.startYaw, z.kind === 'speed', `zone_start_${z.id}`);
-      if (z.kind === 'drift') {
-        placeGate(z.end, z.endYaw, false, `zone_end_${z.id}`);
+      if (z.kind === 'speed') speedGates.push({ pos: z.start, yaw: z.startYaw });
+      else {
+        driftGates.push({ pos: z.start, yaw: z.startYaw });
+        driftGates.push({ pos: z.end, yaw: z.endYaw });
       }
     }
+
+    const addInst = (gates: { pos: THREE.Vector3; yaw: number }[], pMat: THREE.Material, bMat: THREE.Material, tag: string) => {
+      if (gates.length === 0) return;
+      const posts = new THREE.InstancedMesh(postGeo, pMat, gates.length * 2);
+      const beams = new THREE.InstancedMesh(beamGeo, bMat, gates.length);
+      posts.name = `zone_posts_${tag}`;
+      beams.name = `zone_beams_${tag}`;
+      const mGate = new THREE.Matrix4();
+      const mLocal = new THREE.Matrix4();
+      const mFinal = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const yAxis = new THREE.Vector3(0, 1, 0);
+      const scl = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < gates.length; i++) {
+        const g = gates[i];
+        q.setFromAxisAngle(yAxis, g.yaw);
+        mGate.compose(g.pos, q, scl);
+        mLocal.makeTranslation(-5.8, 3.1, 0);
+        mFinal.multiplyMatrices(mGate, mLocal);
+        posts.setMatrixAt(i * 2, mFinal);
+        mLocal.makeTranslation(5.8, 3.1, 0);
+        mFinal.multiplyMatrices(mGate, mLocal);
+        posts.setMatrixAt(i * 2 + 1, mFinal);
+        mLocal.makeTranslation(0, 6.15, 0);
+        mFinal.multiplyMatrices(mGate, mLocal);
+        beams.setMatrixAt(i, mFinal);
+      }
+      posts.instanceMatrix.needsUpdate = true;
+      beams.instanceMatrix.needsUpdate = true;
+      posts.matrixAutoUpdate = false;
+      beams.matrixAutoUpdate = false;
+      posts.frustumCulled = false;
+      beams.frustumCulled = false;
+      this.root.add(posts, beams);
+    };
+
+    this.root.matrixAutoUpdate = false;
+    addInst(speedGates, speedMat, speedBeam, 'speed');
+    addInst(driftGates, driftMat, driftBeam, 'drift');
   }
 
   setVisible(on: boolean) {

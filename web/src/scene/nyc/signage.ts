@@ -115,8 +115,11 @@ export class InstanceSet {
     this.dirty = true;
   }
 
-  flush() {
-    if (!this.dirty) return;
+  flush(allowHide = false) {
+    if (!this.dirty) {
+      if (allowHide) this.mesh.visible = this.used > 0;
+      return;
+    }
     this.dirty = false;
     if (this.free.length) {
       const set = new Set(this.free);
@@ -124,6 +127,7 @@ export class InstanceSet {
       this.free = [...set];
     }
     this.mesh.count = Math.max(1, this.high);
+    if (allowHide) this.mesh.visible = this.used > 0;
     if (this.hi >= this.lo) {
       const im = this.mesh.instanceMatrix;
       im.addUpdateRange(this.lo * 16, (this.hi - this.lo + 1) * 16); im.needsUpdate = true;
@@ -220,6 +224,6 @@ export class NycSigns {
     });
   }
   removeTile(key: string) { this.set.remove(key); }
-  flush() { this.set.flush(); }
+  flush(allowHide = false) { this.set.flush(allowHide); }
   dispose() { this.set.mesh.removeFromParent(); this.set.dispose(); }
 }

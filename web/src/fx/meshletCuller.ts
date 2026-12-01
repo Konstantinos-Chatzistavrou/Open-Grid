@@ -358,7 +358,7 @@ export class GpuMeshletCuller {
       const o = (mStart + m) * 4;
       this.slicesArr[o] = idxStart + ml.slices[m * 4];
       this.slicesArr[o + 1] = ml.slices[m * 4 + 1];
-      this.slicesArr[o + 2] = 0;
+      this.slicesArr[o + 2] = ml.slices[m * 4 + 1]; // saved original count for O(1) setRangeVisible toggle
       this.slicesArr[o + 3] = 0;
     }
 
@@ -380,8 +380,24 @@ export class GpuMeshletCuller {
     const end = Math.min(this.activeMeshlets, meshletStart + meshletCount);
     for (let m = meshletStart; m < end; m++) {
       this.slicesArr[m * 4 + 1] = 0;
+      this.slicesArr[m * 4 + 2] = 0;
     }
     this.slicesAttr.needsUpdate = true;
+  }
+
+  /** Toggle visibility of a live meshlet range in O(1) without re-uploading vertices (used for far-tile LOD hiding). */
+  setRangeVisible(meshletStart: number, meshletCount: number, visible: boolean) {
+    const end = Math.min(this.activeMeshlets, meshletStart + meshletCount);
+    let changed = false;
+    for (let m = meshletStart; m < end; m++) {
+      const o = m * 4;
+      const want = visible ? this.slicesArr[o + 2] : 0;
+      if (this.slicesArr[o + 1] !== want) {
+        this.slicesArr[o + 1] = want;
+        changed = true;
+      }
+    }
+    if (changed) this.slicesAttr.needsUpdate = true;
   }
 
   /** Re-attach the GPU compacted index buffer and indirect draw buffer after vertex attribute rebuilds. */
@@ -423,7 +439,7 @@ export class GpuMeshletCuller {
         const doff = (outM + m) * 4;
         nextSlices[doff] = this.slicesArr[so] + idxDelta;
         nextSlices[doff + 1] = this.slicesArr[so + 1];
-        nextSlices[doff + 2] = 0;
+        nextSlices[doff + 2] = this.slicesArr[so + 2];
         nextSlices[doff + 3] = 0;
       }
       r.meshletStart = outM;
