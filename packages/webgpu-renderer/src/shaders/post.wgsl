@@ -166,6 +166,17 @@ fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
     hdr = sampleRcas(fin.uv, hdr, 0.42);
   }
 
+  // Subtle high-speed peripheral Chromatic Aberration (zero center distortion)
+  let centered = fin.uv * 2.0 - vec2<f32>(1.0);
+  let r2 = dot(centered, centered);
+  let caAmt = clamp(post.speedNorm, 0.0, 1.0) * r2 * 0.0018;
+  if (caAmt > 0.00015) {
+    let caDir = centered * caAmt;
+    let rTap = textureSampleLevel(hdrTex, linearSampler, clamp(fin.uv + caDir, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
+    let bTap = textureSampleLevel(hdrTex, linearSampler, clamp(fin.uv - caDir, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).b;
+    hdr = vec3<f32>(mix(hdr.r, rTap, 0.65), hdr.g, mix(hdr.b, bTap, 0.65));
+  }
+
   // Real-time wet-road SSR with silky anisotropic vertical asphalt streak filter (5-tap)
   if ((post.flags & 4u) != 0u) {
     let sy = post.invSize.y * 3.5;
@@ -179,15 +190,13 @@ fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
     hdr = hdr * (1.0 - ssr.a * 0.45) + ssr.rgb;
   }
 
-  // Half-res HDR Bloom
+  // Half-res HDR Bloom + Anamorphic Flares
   if ((post.flags & 2u) != 0u && post.bloomIntensity > 0.001) {
     let bloom = textureSampleLevel(bloomTex, linearSampler, fin.uv, 0.0).rgb;
     hdr = hdr + bloom * post.bloomIntensity;
   }
 
   // Subtle racing speed vignette
-  let centered = fin.uv * 2.0 - vec2<f32>(1.0);
-  let r2 = dot(centered, centered);
   hdr = hdr * (1.0 - r2 * (0.12 + 0.14 * clamp(post.speedNorm, 0.0, 1.0)));
 
   // AgX polynomial outputs display-referred sRGB (~gamma 2.2) directly — do NOT double-gamma!

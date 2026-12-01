@@ -65,5 +65,17 @@ fn fs_blur(fin: VsOut) -> @location(0) vec4<f32> {
   sum = sum + textureSampleLevel(srcTex, linearSampler, fin.uv - stepUv * 1.3846154, 0.0).rgb * 0.31621622;
   sum = sum + textureSampleLevel(srcTex, linearSampler, fin.uv + stepUv * 3.2307692, 0.0).rgb * 0.07027027;
   sum = sum + textureSampleLevel(srcTex, linearSampler, fin.uv - stepUv * 3.2307692, 0.0).rgb * 0.07027027;
+
+  // Toggleable Anamorphic Horizontal Headlight/Taillight Flare (when params.texelDir.z > 0.01)
+  let anam = params.texelDir.z;
+  if (anam > 0.01) {
+    let f1 = textureSampleLevel(srcTex, linearSampler, clamp(fin.uv + stepUv * 7.5, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let f2 = textureSampleLevel(srcTex, linearSampler, clamp(fin.uv - stepUv * 7.5, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let f3 = textureSampleLevel(srcTex, linearSampler, clamp(fin.uv + stepUv * 15.0, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let f4 = textureSampleLevel(srcTex, linearSampler, clamp(fin.uv - stepUv * 15.0, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    let streak = (f1 + f2) * 0.22 + (f3 + f4) * 0.11;
+    let tint = vec3<f32>(0.82, 0.94, 1.28);
+    sum = sum + vec3<f32>(streak * tint * anam);
+  }
   return vec4<f32>(sum, 1.0);
 }

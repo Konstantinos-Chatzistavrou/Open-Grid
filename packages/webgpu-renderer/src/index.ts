@@ -29,6 +29,7 @@ export {
   type QualityPresetName,
   type TimeOfDayPreset,
 } from './Quality.ts';
+export { AssetWorkerClient } from './AssetWorker.ts';
 export { AdaptiveDRS, type AdaptiveDrsOptions } from './AdaptiveDRS.ts';
 export {
   TextureArrayManager,

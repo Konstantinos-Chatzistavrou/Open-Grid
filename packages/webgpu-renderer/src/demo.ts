@@ -22,6 +22,7 @@
  *   Drag & drop        Drop any packed `.ogmesh` file onto the canvas to live-swap the player car!
  */
 import {
+  AssetWorkerClient,
   Matrix4,
   QUALITY_ORDER,
   Quaternion,
@@ -37,7 +38,6 @@ import {
   buildWheelOgMesh,
   clamp,
   expLerpAlpha,
-  parseOgMesh,
   wrapAngle,
   type QualityPresetName,
   type TimeOfDayPreset,
@@ -142,16 +142,14 @@ async function main(): Promise<void> {
   let playerCarHandle = defaultCarHandle;
   let externalCarLoaded = false;
   let activeCarLabel = 'built-in GT (.ogmesh)';
+  const assetWorker = new AssetWorkerClient();
 
   if (q.meshUrl) {
     try {
-      const resp = await fetch(q.meshUrl);
-      if (resp.ok) {
-        const parsed = parseOgMesh(await resp.arrayBuffer());
-        playerCarHandle = renderer.registerMeshletAsset(parsed, q.meshUrl);
-        activeCarLabel = `${q.meshUrl} (${parsed.header.meshletCount} meshlets)`;
-        externalCarLoaded = true;
-      }
+      const parsed = await assetWorker.fetchOgMesh(q.meshUrl);
+      playerCarHandle = renderer.registerMeshletAsset(parsed, q.meshUrl);
+      activeCarLabel = `${q.meshUrl} (v${parsed.header.version}, ${parsed.header.meshletCount} meshlets)`;
+      externalCarLoaded = true;
     } catch (err) {
       console.warn('Failed to fetch ?mesh:', err);
     }
@@ -357,8 +355,18 @@ async function main(): Promise<void> {
       renderer.enableVolumetricFog = !renderer.enableVolumetricFog;
       return;
     }
+    if (e.code === 'KeyK') {
+      renderer.enableAnamorphic = !renderer.enableAnamorphic;
+      return;
+    }
+    if (e.code === 'KeyO') {
+      camIdx = CAMERA_MODES.indexOf('orbit');
+      renderer.enableDof = !renderer.enableDof;
+      renderer.invalidateHiZ();
+      return;
+    }
     if (e.code === 'KeyM') {
-      renderer.debugViewMode = (renderer.debugViewMode + 1) % 6;
+      renderer.debugViewMode = (renderer.debugViewMode + 1) % 7;
       renderer.debugMeshlets = renderer.debugViewMode === 1;
       return;
     }
@@ -394,10 +402,10 @@ async function main(): Promise<void> {
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
     try {
-      const parsed = parseOgMesh(await file.arrayBuffer());
+      const parsed = await assetWorker.parseOgMeshAsync(await file.arrayBuffer());
       playerCarHandle = renderer.registerMeshletAsset(parsed, file.name);
       world.swapVehicleBody(playerId, playerCarHandle, true, Math.PI);
-      activeCarLabel = `${file.name} (${parsed.header.meshletCount} meshlets)`;
+      activeCarLabel = `${file.name} (v${parsed.header.version}, ${parsed.header.meshletCount} meshlets)`;
       renderer.invalidateHiZ();
     } catch (err) {
       console.error('Failed to load dropped .ogmesh:', err);
@@ -485,7 +493,7 @@ async function main(): Promise<void> {
     );
     if (features.timestampQuery) {
       lines.push(
-        `GPU ms   Total ${fmt(p.totalGpuMs)}  |  Cull+Sim ${fmt(p.cullMs)}  CSM ${fmt(p.shadowMs)}  PBR ${fmt(p.mainMs)}  Hi-Z ${fmt(p.hizMs)}  Post ${fmt(p.postMs)}  (skip ${s.profilerSkipped})`,
+        `GPU ms   Total ${fmt(p.totalGpuMs)}  |  Cull ${fmt(p.cullMs, 2)}  CSM4 ${fmt(p.shadowMs, 2)}  PreZ ${fmt(p.prepassMs, 2)}  PBR ${fmt(p.mainMs, 2)}  HiZ ${fmt(p.hizMs, 2)}  Lumen+Fog ${fmt(p.lumenMs, 2)}  Comp ${fmt(p.ssrCompMs, 2)}  Bloom ${fmt(p.bloomMs, 2)}  TSR ${fmt(p.tsrMs, 2)}  Post ${fmt(p.postMs, 2)}`,
       );
     } else {
       lines.push(`GPU ms   n/a (timestamp-query unsupported, skip ${s.profilerSkipped})`);
@@ -493,18 +501,19 @@ async function main(): Promise<void> {
     if (p.visibleMeshlets !== null && s.totalWorkItems > 0) {
       const culledPct = (1 - p.visibleMeshlets / s.totalWorkItems) * 100;
       lines.push(
-        `Meshlets ${p.visibleMeshlets}/${s.totalWorkItems} visible (${culledPct.toFixed(1)}% culled: F ${p.frustumCulled ?? 0} · Cone ${p.coneCulled ?? 0} · Hi-Z ${p.hizCulled ?? 0})`,
+        `Meshlets ${p.visibleMeshlets}/${s.totalWorkItems} visible (${culledPct.toFixed(1)}% culled: F ${p.frustumCulled ?? 0} · Cone ${p.coneCulled ?? 0} · Hi-Z ${p.hizCulled ?? 0})  Tris ${(p.visibleTris ?? 0).toLocaleString()}`,
       );
       lines.push(
-        `Draws    1 indirect main + ${renderer.currentPreset.shadowCascades} CSM   Static ${s.staticInstances} (0 B/f)  Dyn ${s.dynamicInstances}   Tris ${(p.visibleTris ?? 0).toLocaleString()}   Lights ${s.activeLights}   Ptcl ${s.activeParticles}`,
+        `Scene    Lights ${s.activeLights}  Ptcl ${s.activeParticles}  Skids ${s.activeSkidmarks}  VRAM ${s.vramUsedMb.toFixed(1)} MB  Anam ${mark(renderer.enableAnamorphic)}  DoF ${mark(renderer.enableDof)}`,
       );
     } else {
       lines.push(`Meshlets … / ${s.totalWorkItems}   Draws 1 indirect`);
     }
+    const dbgLabels = ['Final', 'Meshlet LODs', 'Motion Vec', 'SSGI Bounce', 'Froxel Heat', 'CSM Cascades', 'Hi-Z Depth'];
     lines.push(
-      `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
+      `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · cam ${CAMERA_MODES[camIdx]} · view ${dbgLabels[renderer.debugViewMode] ?? 'Final'} · ${activeCarLabel}`,
     );
-    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · U TSR · I SSGI · L MegaL · F VolFog · E Cube · V SSR · M debug');
+    lines.push('Keys     WASD drive · C cam · 1-5 quality · T tod · U TSR · I SSGI · L MegaL · F VolFog · E Cube · K Anam · O DoF · M debug');
     const err = renderer.getLastError();
     lines.push(err ? `⚠ WebGPU error: ${err}` : 'Errors   none');
     return lines.join('\n');
@@ -646,6 +655,8 @@ async function main(): Promise<void> {
 
     if (mode === 'orbit') {
       orbitAngle += dt * 0.42;
+      renderer.enableDof = renderer.currentPreset.dofInOrbit;
+      renderer.dofFocusDistance = 11.5;
       camera.setLookAt(
         car.x + Math.sin(orbitAngle) * 11.5,
         3.2 + 1.1 * Math.sin(orbitAngle * 0.7),
@@ -656,10 +667,12 @@ async function main(): Promise<void> {
         camFov,
       );
     } else if (mode === 'hood') {
+      renderer.enableDof = false;
       const fx = -Math.sin(car.yaw);
       const fz = -Math.cos(car.yaw);
       camera.setLookAt(car.x + fx * 0.35, 1.32, car.z + fz * 0.35, car.x + fx * 28, 1.05, car.z + fz * 28, camFov);
     } else {
+      renderer.enableDof = false;
       camYaw += wrapAngle(car.yaw - camYaw) * expLerpAlpha(4.8, dt);
       const fx = -Math.sin(camYaw);
       const fz = -Math.cos(camYaw);

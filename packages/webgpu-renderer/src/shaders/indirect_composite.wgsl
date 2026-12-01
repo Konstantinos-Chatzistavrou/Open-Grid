@@ -80,7 +80,7 @@ fn fresnelSchlickRoughness(cosTheta: f32, F0: vec3<f32>, roughness: f32) -> vec3
 
 // 12-Step Screen-Space Contact Shadow raymarch toward sun/moon (grilles, splitters, spoilers, wipers, curbs)
 fn evalScreenSpaceContactShadow(worldPos: vec3<f32>, N: vec3<f32>, linearZ: f32, pixelPos: vec2<f32>) -> f32 {
-  if (linearZ > 55.0) {
+  if (linearZ > 36.0) {
     return 1.0;
   }
   let sunDir = normalize(frame.sunDirIntensity.xyz);
@@ -115,7 +115,7 @@ fn evalScreenSpaceContactShadow(worldPos: vec3<f32>, N: vec3<f32>, linearZ: f32,
     let delta = rayZ - sceneZ;
     let thickness = clamp(0.08 + linearZ * 0.008, 0.08, 0.42);
     if (delta > 0.015 && delta < thickness) {
-      let distFade = 1.0 - smoothstep(32.0, 55.0, linearZ);
+      let distFade = 1.0 - smoothstep(22.0, 36.0, linearZ);
       return 1.0 - 0.58 * distFade;
     }
   }
@@ -137,6 +137,15 @@ fn fs_composite(fin: VsOut) -> @location(0) vec4<f32> {
     }
     let gi = textureSampleLevel(ssgiTex, linearSampler, fin.uv, 0.0);
     return vec4<f32>(gi.rgb * 1.35 * gi.a, 1.0);
+  }
+  // Debug View 6: Reversed-Z / Hi-Z Linear Depth inspection
+  if (frame.lodJitter.w > 5.5) {
+    if (depth <= 1e-5) {
+      return vec4<f32>(0.01, 0.02, 0.04, 1.0);
+    }
+    let lz = frame.cameraPos.w / max(depth, 1e-5);
+    let vis = clamp(1.0 - log2(1.0 + lz) / 8.5, 0.0, 1.0);
+    return vec4<f32>(vis * 0.65, vis * 0.92, vis * 1.25, 1.0);
   }
 
   // Other debug views pass straight through

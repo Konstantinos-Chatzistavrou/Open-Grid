@@ -143,7 +143,7 @@ fn cs_fog_inject(@builtin(global_invocation_id) gid: vec3<u32>) {
   let cy = min(u32(uv.y * f32(vf.clusterDims.y)), vf.clusterDims.y - 1u);
   let cz = min(u32(depthToSliceNorm(z, 0.25, 360.0) * f32(vf.clusterDims.z)), vf.clusterDims.z - 1u);
   let cOff = ((cz * vf.clusterDims.y + cy) * vf.clusterDims.x + cx) * CLUSTER_STRIDE_U32;
-  let lCount = min(clusterLights[cOff], 6u);
+  let lCount = min(clusterLights[cOff], 4u);
 
   for (var i = 0u; i < lCount; i = i + 1u) {
     let li = clusterLights[cOff + 1u + i];

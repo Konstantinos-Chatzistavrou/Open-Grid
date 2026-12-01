@@ -4,8 +4,9 @@
  * data-oriented RacingWorld, AdaptiveDRS, quality presets, and procedural `.ogmesh` builders.
  */
 import assert from 'node:assert/strict';
-import { Matrix4, Quaternion, Vector3 } from '../src/Math.ts';
+import { Matrix4, Quaternion, Vector3, halton, halton23JitterNdc } from '../src/Math.ts';
 import { AdaptiveDRS } from '../src/AdaptiveDRS.ts';
+import { VramLruTracker } from '../src/TextureArrayManager.ts';
 import {
   CONTACT_SHADOW_STRIDE_FLOATS,
   INSTANCE_STRIDE_FLOATS,
@@ -23,7 +24,16 @@ import {
   buildUnitCubeOgMesh,
   buildWheelOgMesh,
 } from '../src/ProceduralMeshlets.ts';
-import { readMeshletDesc } from '../src/MeshletAsset.ts';
+import {
+  OGMESH_FLAG_HAS_LOD_DAG,
+  OGMESH_FLAG_HAS_TANGENTS,
+  OGMESH_HEADER_BYTES,
+  OGMESH_MAGIC,
+  OGMESH_VERSION_2,
+  parseOgMesh,
+  readMeshletDesc,
+  readMeshletLodMeta,
+} from '../src/MeshletAsset.ts';
 import { ATMOSPHERE_PRESETS, QUALITY_ORDER, QUALITY_PRESETS } from '../src/Quality.ts';
 
 let passed = 0;
@@ -187,5 +197,165 @@ for (const [name, build] of [
     assert.ok(totalTris > 0);
   });
 }
+
+test('Halton (2, 3) 16-sample TSR jitter stays within +/-0.5 pixel NDC bounds with low mean bias', () => {
+  const w = 1440;
+  const h = 810;
+  let sumX = 0;
+  let sumY = 0;
+  const seen = new Set();
+  for (let i = 0; i < 16; i++) {
+    const [jx, jy] = halton23JitterNdc(i, w, h);
+    const px = jx * 0.5 * w;
+    const py = jy * 0.5 * h;
+    assert.ok(px >= -0.5 && px <= 0.5, `X jitter out of bounds: ${px}`);
+    assert.ok(py >= -0.5 && py <= 0.5, `Y jitter out of bounds: ${py}`);
+    sumX += px;
+    sumY += py;
+    seen.add(`${px.toFixed(4)},${py.toFixed(4)}`);
+  }
+  assert.equal(seen.size, 16, 'All 16 Halton samples must be distinct');
+  assert.ok(Math.abs(sumX / 16) < 0.08, `Halton X mean bias too large: ${sumX / 16}`);
+  assert.ok(Math.abs(sumY / 16) < 0.08, `Halton Y mean bias too large: ${sumY / 16}`);
+  assert.ok(Math.abs(halton(1, 2) - 0.5) < 1e-6);
+  assert.ok(Math.abs(halton(1, 3) - 1 / 3) < 1e-6);
+});
+
+test('Nanite-style continuous screen-space LOD error projection selects exact monotonic DAG cut', () => {
+  const projectErrorPx = (worldError, dist, renderH, tanHalfFov) =>
+    (worldError * renderH) / Math.max(2 * dist * tanHalfFov, 1e-4);
+  const tanHalfFov = Math.tan((60 * Math.PI) / 360);
+  const threshold = 1.25;
+  // 3-level hierarchy: LOD 0 (err=0, parentErr=0.015), LOD 1 (err=0.015, parentErr=0.06), LOD 2 (err=0.06, parentErr=Inf)
+  const levels = [
+    { err: 0.0, parentErr: 0.015 },
+    { err: 0.015, parentErr: 0.06 },
+    { err: 0.06, parentErr: 1e30 },
+  ];
+  for (const dist of [3, 12, 45, 180, 600]) {
+    let selected = 0;
+    for (const l of levels) {
+      const eOwn = projectErrorPx(l.err, dist, 1080, tanHalfFov);
+      const ePar = projectErrorPx(l.parentErr, dist, 1080, tanHalfFov);
+      if (eOwn <= threshold && ePar > threshold) selected++;
+    }
+    assert.equal(selected, 1, `DAG cut must select exactly 1 LOD level at dist=${dist}m, got ${selected}`);
+  }
+});
+
+test('.ogmesh v2 round-trip preserves LOD DAG metadata, tangents, and v1 backward compatibility', () => {
+  const base = buildSportsCarOgMesh();
+  const mc = base.header.meshletCount;
+  const vc = base.header.vertexCount;
+  const lodMeta = new Float32Array(mc * 8);
+  for (let i = 0; i < mc; i++) {
+    lodMeta[i * 8 + 0] = 0;
+    lodMeta[i * 8 + 1] = 0.5;
+    lodMeta[i * 8 + 2] = 0;
+    lodMeta[i * 8 + 3] = 2.5;
+    lodMeta[i * 8 + 4] = i % 2 === 0 ? 0.0 : 0.02;
+    lodMeta[i * 8 + 5] = i % 2 === 0 ? 0.02 : 1e30;
+    lodMeta[i * 8 + 6] = i % 2;
+    lodMeta[i * 8 + 7] = 0;
+  }
+  const tangents = new Float32Array(vc * 4);
+  for (let i = 0; i < vc; i++) {
+    tangents[i * 4] = 1;
+    tangents[i * 4 + 3] = -1;
+  }
+  const align16 = (n) => (n + 15) & ~15;
+  const vOff = OGMESH_HEADER_BYTES;
+  const dOff = align16(vOff + base.vertices.byteLength);
+  const mvOff = align16(dOff + base.meshletDescs.byteLength);
+  const mtOff = align16(mvOff + base.meshletVertices.byteLength);
+  const matOff = align16(mtOff + base.meshletTriangles.byteLength);
+  const lodOff = align16(matOff + base.materials.byteLength);
+  const tanOff = align16(lodOff + lodMeta.byteLength);
+  const totalBytes = align16(tanOff + tangents.byteLength);
+
+  const buf = new ArrayBuffer(totalBytes);
+  new Uint8Array(buf, 0, OGMESH_HEADER_BYTES).set(new Uint8Array(base.buffer, 0, OGMESH_HEADER_BYTES));
+  const dv = new DataView(buf);
+  dv.setUint32(4, OGMESH_VERSION_2, true);
+  dv.setUint32(28, base.header.flags | OGMESH_FLAG_HAS_LOD_DAG | OGMESH_FLAG_HAS_TANGENTS, true);
+
+  new Uint8Array(buf, vOff, base.vertices.byteLength).set(
+    new Uint8Array(base.vertices.buffer, base.vertices.byteOffset, base.vertices.byteLength),
+  );
+  new Uint8Array(buf, dOff, base.meshletDescs.byteLength).set(
+    new Uint8Array(base.meshletDescs.buffer, base.meshletDescs.byteOffset, base.meshletDescs.byteLength),
+  );
+  new Uint8Array(buf, mvOff, base.meshletVertices.byteLength).set(
+    new Uint8Array(base.meshletVertices.buffer, base.meshletVertices.byteOffset, base.meshletVertices.byteLength),
+  );
+  new Uint8Array(buf, mtOff, base.meshletTriangles.byteLength).set(
+    new Uint8Array(base.meshletTriangles.buffer, base.meshletTriangles.byteOffset, base.meshletTriangles.byteLength),
+  );
+  new Uint8Array(buf, matOff, base.materials.byteLength).set(
+    new Uint8Array(base.materials.buffer, base.materials.byteOffset, base.materials.byteLength),
+  );
+  new Uint8Array(buf, lodOff, lodMeta.byteLength).set(new Uint8Array(lodMeta.buffer));
+  new Uint8Array(buf, tanOff, tangents.byteLength).set(new Uint8Array(tangents.buffer));
+
+  const parsedV2 = parseOgMesh(buf);
+  assert.equal(parsedV2.header.version, 2);
+  assert.equal(parsedV2.header.hasLodDag, true);
+  assert.equal(parsedV2.header.hasTangents, true);
+  assert.equal(parsedV2.tangents.length, vc * 4);
+  assert.equal(parsedV2.tangents[3], -1);
+  const meta0 = readMeshletLodMeta(parsedV2, 0);
+  assert.equal(meta0.lodLevel, 0);
+  assert.ok(Math.abs(meta0.parentError - 0.02) < 1e-5);
+});
+
+test('Clustered Forward+ logarithmic-Z froxel slicing is monotonic and invertible', () => {
+  const zNear = 0.25;
+  const zFar = 360.0;
+  const slices = 24;
+  const sliceDepth = (s) => zNear * Math.pow(zFar / zNear, s / slices);
+  const depthSlice = (z) => Math.floor((Math.log(z / zNear) / Math.log(zFar / zNear)) * slices);
+  let prev = 0;
+  for (let s = 0; s < slices; s++) {
+    const z0 = sliceDepth(s);
+    const z1 = sliceDepth(s + 1);
+    assert.ok(z0 > prev && z1 > z0, `Non-monotonic froxel slice ${s}`);
+    const mid = Math.sqrt(z0 * z1);
+    assert.equal(depthSlice(mid), s, `Midpoint of slice ${s} must map back to slice ${s}`);
+    prev = z0;
+  }
+});
+
+test('VramLruTracker enforces budget cap, respects pinned entries, and evicts oldest LRU layers', () => {
+  const tracker = new VramLruTracker(1000);
+  assert.deepEqual(tracker.register('pinned-base', 0, 300, 1, true), []);
+  assert.deepEqual(tracker.register('tex-a', 1, 300, 2, false), []);
+  assert.deepEqual(tracker.register('tex-b', 2, 300, 3, false), []);
+  // Touch tex-a so tex-b becomes oldest LRU
+  tracker.touch('tex-a', 5);
+  const evicted = tracker.register('tex-c', 3, 300, 6, false);
+  assert.deepEqual(evicted, ['tex-b']);
+  assert.equal(tracker.has('pinned-base'), true);
+  assert.equal(tracker.has('tex-a'), true);
+  assert.equal(tracker.has('tex-b'), false);
+  assert.equal(tracker.has('tex-c'), true);
+  const st = tracker.getStats();
+  assert.equal(st.usedBytes, 900);
+  assert.equal(st.evictions, 1);
+});
+
+test('RacingWorld supports 256+ dynamic lights and assigns priority shadow atlas tiles to headlights', () => {
+  const w = new RacingWorld();
+  const body = { id: 1, parsed: buildSportsCarOgMesh(), label: 'car' };
+  w.addVehicle({ bodyAsset: body, emitHeadlights: true, emitTaillight: true });
+  for (let i = 0; i < 140; i++) {
+    w.setAmbientPointLight(i, i * 2, 7.5, -i * 10, 1, 0.7, 0.3, 30, 35);
+  }
+  const buf = new Float32Array(MAX_DYNAMIC_LIGHTS * LIGHT_STRIDE_FLOATS);
+  const n = w.packDynamicLights(buf, 256);
+  assert.equal(n, 143); // 2 headlights + 1 taillight + 140 ambient lights
+  assert.equal(buf[14], 0); // first headlight gets atlas tile 0
+  assert.equal(buf[LIGHT_STRIDE_FLOATS + 14], 1); // second headlight gets atlas tile 1
+  assert.equal(buf[LIGHT_STRIDE_FLOATS * 2 + 14], -1); // taillight non-atlas
+});
 
 console.log(`\nALL ${passed} UNIT TESTS PASSED`);

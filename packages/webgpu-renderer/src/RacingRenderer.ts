@@ -35,6 +35,7 @@ import skidmarksWgsl from './shaders/skidmarks.wgsl?raw';
 import bloomWgsl from './shaders/bloom.wgsl?raw';
 import tsrWgsl from './shaders/tsr.wgsl?raw';
 import motionBlurWgsl from './shaders/motion_blur.wgsl?raw';
+import dofWgsl from './shaders/dof.wgsl?raw';
 import postWgsl from './shaders/post.wgsl?raw';
 
 import { AdaptiveDRS } from './AdaptiveDRS.ts';
@@ -75,6 +76,7 @@ const SKIDMARK_STRIDE_BYTES = SKIDMARK_STRIDE_FLOATS * 4;
 const POST_UNIFORM_BYTES = 32;
 const TSR_UNIFORM_BYTES = 32;
 const MOTION_BLUR_UNIFORM_BYTES = 32;
+const DOF_UNIFORM_BYTES = 32;
 const CLIPMAP_W = 32;
 const CLIPMAP_H = 12;
 const CLIPMAP_D = 32;
@@ -98,9 +100,9 @@ const LOCAL_SHADOW_ATLAS_SIZE = 2048;
 const LOCAL_SHADOW_MAX = 4;
 const LOCAL_SHADOW_META_STRIDE = 96; // mat4 (64) + rect (16) + info (16)
 const MEGALIGHT_UNIFORM_BYTES = 32;
-const VOL_FOG_W = 160;
-const VOL_FOG_H = 90;
-const VOL_FOG_D = 64;
+const VOL_FOG_W = 128;
+const VOL_FOG_H = 72;
+const VOL_FOG_D = 48;
 const VOL_FOG_UNIFORM_BYTES = 48;
 const VOL_FOG_Z_NEAR = 0.5;
 const VOL_FOG_Z_FAR = 220.0;
@@ -167,6 +169,9 @@ function patchF16Bloom(source: string, useF16: boolean): string {
   ).replace(
     'sum = sum + textureSampleLevel(srcTex, linearSampler, fin.uv - stepUv * 3.2307692, 0.0).rgb * 0.07027027;',
     'sum = sum + vec3<f16>(textureSampleLevel(srcTex, linearSampler, fin.uv - stepUv * 3.2307692, 0.0).rgb) * f16(0.07027027);',
+  ).replace(
+    'sum = sum + vec3<f32>(streak * tint * anam);',
+    'sum = sum + vec3<f16>(streak * tint * anam);',
   ).replace(
     'return vec4<f32>(sum, 1.0);',
     'return vec4<f32>(vec3<f32>(sum), 1.0);',
@@ -267,10 +272,13 @@ export class RacingRenderer {
   enableSsr: boolean;
   enableParticles: boolean;
   enableBloom: boolean;
+  enableAnamorphic = true;
+  enableDof = false;
+  dofFocusDistance = 11.5;
   enableMotionBlur: boolean;
   enableFxaa: boolean;
   debugMeshlets: boolean;
-  debugViewMode = 0; // 0=final, 1=meshlets, 2=motion, 3=ssgi, 4=froxels, 5=cascades
+  debugViewMode = 0; // 0=final, 1=meshlets, 2=motion, 3=ssgi, 4=froxels, 5=cascades, 6=hiz
 
   private preset: QualityPreset;
   private scaleOverride: number | null;
@@ -339,6 +347,8 @@ export class RacingRenderer {
   private readonly tileMaxLayout: GPUBindGroupLayout;
   private readonly motionBlurPipeline: GPURenderPipeline;
   private readonly motionBlurLayout: GPUBindGroupLayout;
+  private readonly dofPipeline: GPURenderPipeline;
+  private readonly dofLayout: GPUBindGroupLayout;
   private readonly postPipeline: GPURenderPipeline;
   private readonly postLayout: GPUBindGroupLayout;
 
@@ -391,6 +401,7 @@ export class RacingRenderer {
   private readonly compositeUniformBuffer: GPUBuffer;
   private readonly tsrUniformBuffer: GPUBuffer;
   private readonly motionBlurUniformBuffer: GPUBuffer;
+  private readonly dofUniformBuffer: GPUBuffer;
   private readonly postUniformBuffer: GPUBuffer;
 
   // Mega-buffer asset registry
@@ -480,6 +491,8 @@ export class RacingRenderer {
   private tsrResetPending = true;
   private motionBlurTexture!: GPUTexture;
   private motionBlurView!: GPUTextureView;
+  private dofTexture!: GPUTexture;
+  private dofView!: GPUTextureView;
   private tileMaxBuffer!: GPUBuffer;
   private tileDimsX = 1;
   private tileDimsY = 1;
@@ -539,7 +552,8 @@ export class RacingRenderer {
   private tsrBindGroups!: [GPUBindGroup, GPUBindGroup];
   private tileMaxBindGroup!: GPUBindGroup;
   private motionBlurBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr
-  private postBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr, 3=motionBlur
+  private dofBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr, 3=mb
+  private postBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr, 3=mb, 4=dof
 
   // Profiler & scratch typed arrays (zero per-frame heap allocation)
   private readonly profiler: MeshletProfiler;
@@ -592,6 +606,11 @@ export class RacingRenderer {
   private readonly mbBytes = new ArrayBuffer(MOTION_BLUR_UNIFORM_BYTES);
   private readonly mbF32 = new Float32Array(this.mbBytes);
   private readonly mbU32 = new Uint32Array(this.mbBytes);
+  private readonly dofBytes = new ArrayBuffer(DOF_UNIFORM_BYTES);
+  private readonly dofF32 = new Float32Array(this.dofBytes);
+  private readonly dofU32 = new Uint32Array(this.dofBytes);
+  private readonly blurHScratch = new Float32Array(4);
+  private lastAnamorphicState: boolean | null = null;
   private readonly postBytes = new ArrayBuffer(POST_UNIFORM_BYTES);
   private readonly postF32 = new Float32Array(this.postBytes);
   private readonly postU32 = new Uint32Array(this.postBytes);
@@ -648,6 +667,7 @@ export class RacingRenderer {
       bloomMod,
       tsrMod,
       mbMod,
+      dofMod,
       postMod,
     ] = await Promise.all([
       compileShader(device, 'hiz.wgsl', hizWgsl),
@@ -672,6 +692,7 @@ export class RacingRenderer {
       compileShader(device, 'bloom.wgsl', bloomCode),
       compileShader(device, 'tsr.wgsl', tsrWgsl),
       compileShader(device, 'motion_blur.wgsl', motionBlurWgsl),
+      compileShader(device, 'dof.wgsl', dofWgsl),
       compileShader(device, 'post.wgsl', postWgsl),
     ]);
 
@@ -1054,6 +1075,16 @@ export class RacingRenderer {
       ],
     });
 
+    const dofLayout = device.createBindGroupLayout({
+      label: 'racing-dof-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ],
+    });
+
     const postLayout = device.createBindGroupLayout({
       label: 'racing-post-bgl',
       entries: [
@@ -1120,6 +1151,7 @@ export class RacingRenderer {
       tsrPipeline,
       tileMaxPipeline,
       motionBlurPipeline,
+      dofPipeline,
       postPipeline,
     ] = await Promise.all([
       device.createComputePipelineAsync({
@@ -1360,6 +1392,13 @@ export class RacingRenderer {
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createRenderPipelineAsync({
+        label: 'racing-dof-pipeline',
+        layout: device.createPipelineLayout({ label: 'racing-dof-pl', bindGroupLayouts: [dofLayout] }),
+        vertex: { module: dofMod, entryPoint: 'vs_dof' },
+        fragment: { module: dofMod, entryPoint: 'fs_dof', targets: [{ format: 'rgba16float' }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+      }),
+      device.createRenderPipelineAsync({
         label: 'racing-post-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-post-pl', bindGroupLayouts: [postLayout] }),
         vertex: { module: postMod, entryPoint: 'vs_post' },
@@ -1429,6 +1468,8 @@ export class RacingRenderer {
       tileMaxLayout,
       motionBlurPipeline,
       motionBlurLayout,
+      dofPipeline,
+      dofLayout,
       postPipeline,
       postLayout,
     });
@@ -1499,6 +1540,8 @@ export class RacingRenderer {
       tileMaxLayout: GPUBindGroupLayout;
       motionBlurPipeline: GPURenderPipeline;
       motionBlurLayout: GPUBindGroupLayout;
+      dofPipeline: GPURenderPipeline;
+      dofLayout: GPUBindGroupLayout;
       postPipeline: GPURenderPipeline;
       postLayout: GPUBindGroupLayout;
     },
@@ -1595,6 +1638,8 @@ export class RacingRenderer {
     this.tileMaxLayout = pipes.tileMaxLayout;
     this.motionBlurPipeline = pipes.motionBlurPipeline;
     this.motionBlurLayout = pipes.motionBlurLayout;
+    this.dofPipeline = pipes.dofPipeline;
+    this.dofLayout = pipes.dofLayout;
     this.postPipeline = pipes.postPipeline;
     this.postLayout = pipes.postLayout;
 
@@ -1808,6 +1853,11 @@ export class RacingRenderer {
     this.motionBlurUniformBuffer = d.createBuffer({
       label: 'racing-mb-u',
       size: MOTION_BLUR_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.dofUniformBuffer = d.createBuffer({
+      label: 'racing-dof-u',
+      size: DOF_UNIFORM_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     this.postUniformBuffer = d.createBuffer({
@@ -2491,6 +2541,7 @@ export class RacingRenderer {
       this.tsrHistoryTex[1].destroy();
     }
     this.motionBlurTexture?.destroy();
+    this.dofTexture?.destroy();
     this.tileMaxBuffer?.destroy();
     this.bloomTexA?.destroy();
     this.bloomTexB?.destroy();
@@ -2580,6 +2631,15 @@ export class RacingRenderer {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.motionBlurView = this.motionBlurTexture.createView({ label: 'racing-motion-blur-view' });
+
+    this.dofTexture = d.createTexture({
+      label: 'racing-dof-rgba16f',
+      size: [displayW, displayH],
+      format: 'rgba16float',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.dofView = this.dofTexture.createView({ label: 'racing-dof-view' });
+    this.lastAnamorphicState = null;
 
     this.tileDimsX = Math.max(1, Math.ceil(w / 16));
     this.tileDimsY = Math.max(1, Math.ceil(h / 16));
@@ -2964,6 +3024,24 @@ export class RacingRenderer {
       mkMbBg(this.hdrCompositeView, 'hdr'),
     ];
 
+    const mkDofBg = (srcView: GPUTextureView, tag: string) =>
+      d.createBindGroup({
+        label: `racing-dof-bg-${tag}`,
+        layout: this.dofLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.dofUniformBuffer } },
+          { binding: 1, resource: srcView },
+          { binding: 2, resource: this.depthView },
+          { binding: 3, resource: this.linearSampler },
+        ],
+      });
+    this.dofBindGroups = [
+      mkDofBg(this.tsrHistoryViews[0], 'tsr0'),
+      mkDofBg(this.tsrHistoryViews[1], 'tsr1'),
+      mkDofBg(this.hdrCompositeView, 'hdr'),
+      mkDofBg(this.motionBlurView, 'mb'),
+    ];
+
     const mkPostBg = (srcView: GPUTextureView, tag: string) =>
       d.createBindGroup({
         label: `racing-post-bg-${tag}`,
@@ -2981,6 +3059,7 @@ export class RacingRenderer {
       mkPostBg(this.tsrHistoryViews[1], 'tsr1'),
       mkPostBg(this.hdrCompositeView, 'hdr'),
       mkPostBg(this.motionBlurView, 'mb'),
+      mkPostBg(this.dofView, 'dof'),
     ];
 
     this.hizReady = false;
@@ -3636,7 +3715,7 @@ export class RacingRenderer {
       this.clipmapU32[31] = 0;
       queue.writeBuffer(this.clipmapUniformBuffer, 0, this.clipmapBytes);
 
-      const rays = Math.max(1, this.preset.ssgiRays || 2);
+      const rays = this.preset.name === 'high' ? 1 : Math.min(2, Math.max(1, this.preset.ssgiRays || 2));
       this.ssgiF32[0] = this.halfWidth;
       this.ssgiF32[1] = this.halfHeight;
       this.ssgiF32[2] = this.renderWidth;
@@ -3650,7 +3729,7 @@ export class RacingRenderer {
       this.ssgiF32[10] = CLIPMAP_D;
       this.ssgiF32[11] = 3.0;
       this.ssgiU32[12] = rays;
-      this.ssgiU32[13] = rays >= 4 ? 8 : 6;
+      this.ssgiU32[13] = rays >= 2 ? 7 : 6;
       this.ssgiU32[14] = this.frameIndex >>> 0;
       this.ssgiU32[15] = 1;
       queue.writeBuffer(this.ssgiUniformBuffer, 0, this.ssgiBytes);
@@ -3759,7 +3838,30 @@ export class RacingRenderer {
       queue.writeBuffer(this.motionBlurUniformBuffer, 0, this.mbBytes);
     }
 
+    const useDofNow = this.enableDof && !this.debugMeshlets && this.debugViewMode === 0;
+    if (useDofNow) {
+      this.dofF32[0] = 1 / this.canvas.width;
+      this.dofF32[1] = 1 / this.canvas.height;
+      this.dofF32[2] = this.dofFocusDistance;
+      this.dofF32[3] = 9.5; // silky cinematic bokeh aperture
+      this.dofF32[4] = camera.near;
+      this.dofU32[5] = 1;
+      this.dofF32[6] = 0;
+      this.dofF32[7] = 0;
+      queue.writeBuffer(this.dofUniformBuffer, 0, this.dofBytes);
+    }
+
+    if (this.lastAnamorphicState !== this.enableAnamorphic) {
+      this.lastAnamorphicState = this.enableAnamorphic;
+      this.blurHScratch[0] = 1 / this.halfWidth;
+      this.blurHScratch[1] = 0;
+      this.blurHScratch[2] = this.enableAnamorphic ? 0.42 : 0.0;
+      this.blurHScratch[3] = 0;
+      queue.writeBuffer(this.blurHUniformBuffer, 0, this.blurHScratch);
+    }
+
     // ----------------------------------------------------------------------- Record Command Passes
+    this.profiler.beginFrame();
     const encoder = this.device.createCommandEncoder({ label: `racing-frame-${this.frameIndex}` });
     const workgroups = Math.ceil(this.totalWorkCount / WORKGROUP_SIZE);
 
@@ -3779,7 +3881,7 @@ export class RacingRenderer {
     // Pass 1: Compute Culling (Main + 4 CSM Cascades + Local Shadow Atlas + Froxel Light Grid + Particles)
     const cullPass = encoder.beginComputePass({
       label: 'racing-cull-and-sim-pass',
-      timestampWrites: this.profiler.cullTimestamps,
+      timestampWrites: this.profiler.passTimestamps(0),
     });
     // Always run 16x9x24 Clustered Forward+ light culling
     cullPass.setPipeline(this.froxelCullPipeline);
@@ -3822,7 +3924,7 @@ export class RacingRenderer {
             depthLoadOp: 'clear',
             depthStoreOp: 'store',
           },
-          timestampWrites: c === 0 ? this.profiler.shadowTimestamps : undefined,
+          timestampWrites: c === 0 ? this.profiler.passTimestamps(1) : undefined,
         });
         sp.setPipeline(this.shadowPipeline);
         sp.setBindGroup(0, this.shadowBindGroups[c]);
@@ -3885,6 +3987,7 @@ export class RacingRenderer {
           depthLoadOp: 'clear',
           depthStoreOp: 'store',
         },
+        timestampWrites: this.profiler.passTimestamps(2),
       });
       dp1.setPipeline(this.depthPrepassPipeline);
       dp1.setBindGroup(0, this.depthPrepassBindGroup);
@@ -3963,7 +4066,7 @@ export class RacingRenderer {
         depthLoadOp: usePrepass ? 'load' : 'clear',
         depthStoreOp: 'store',
       },
-      timestampWrites: this.profiler.mainTimestamps,
+      timestampWrites: this.profiler.passTimestamps(3),
     });
     if (workgroups > 0) {
       mainPass.setPipeline(usePrepass ? this.mainEqualPipeline : this.mainGreaterPipeline);
@@ -3984,7 +4087,7 @@ export class RacingRenderer {
     // Pass 5: Final Hi-Z Min-Depth Pyramid (required for SSGI, Glossy SSR, and next frame's Phase 1 culling)
     const hizActive = this.enableHiZ || useSsgiNow || useSsrNow;
     if (hizActive) {
-      recordHizBuild('racing-hiz-final-pass', this.profiler.hizTimestamps);
+      recordHizBuild('racing-hiz-final-pass', this.profiler.passTimestamps(4));
       this.hizReady = this.enableHiZ;
     } else {
       this.hizReady = false;
@@ -4004,7 +4107,10 @@ export class RacingRenderer {
     // Pass 5a-e (Consolidated single compute pass): EnvCube + Clipmap + SSGI + SVGF + MegaLights + 3D VolFog!
     const runMegaNow = useMegaLightsNow && localShadowCount > 0;
     if ((useEnvCubeNow && envFaceCount > 0) || useSsgiNow || runMegaNow || useVolFogNow) {
-      const lumenPass = encoder.beginComputePass({ label: 'racing-lumen-mega-volfog-pass' });
+      const lumenPass = encoder.beginComputePass({
+        label: 'racing-lumen-mega-volfog-pass',
+        timestampWrites: this.profiler.passTimestamps(5),
+      });
       if (useEnvCubeNow && envFaceCount > 0) {
         lumenPass.setPipeline(this.envCubeRenderPipeline);
         lumenPass.setBindGroup(0, this.envCubeRenderBindGroup);
@@ -4039,11 +4145,13 @@ export class RacingRenderer {
         lumenPass.setBindGroup(0, this.svgfAtrousPass1BindGroups[lumenWriteIdx]);
         lumenPass.dispatchWorkgroups(giWGX, giWGY);
 
-        lumenPass.setBindGroup(0, this.svgfAtrousPass2BindGroups[lumenWriteIdx]);
-        lumenPass.dispatchWorkgroups(giWGX, giWGY);
+        if (this.preset.name === 'ultra' || this.preset.name === 'cinematic') {
+          lumenPass.setBindGroup(0, this.svgfAtrousPass2BindGroups[lumenWriteIdx]);
+          lumenPass.dispatchWorkgroups(giWGX, giWGY);
 
-        lumenPass.setBindGroup(0, this.svgfAtrousPass3BindGroups[lumenWriteIdx]);
-        lumenPass.dispatchWorkgroups(giWGX, giWGY);
+          lumenPass.setBindGroup(0, this.svgfAtrousPass3BindGroups[lumenWriteIdx]);
+          lumenPass.dispatchWorkgroups(giWGX, giWGY);
+        }
       }
 
       if (runMegaNow) {
@@ -4052,7 +4160,9 @@ export class RacingRenderer {
         lumenPass.dispatchWorkgroups(giWGX, giWGY);
       }
 
-      if (useVolFogNow) {
+      const updateVolFogThisFrame =
+        useVolFogNow && (this.preset.name !== 'high' || (this.frameIndex & 1) === 0 || this.lumenResetPending);
+      if (updateVolFogThisFrame) {
         lumenPass.setPipeline(this.volFogInjectPipeline);
         lumenPass.setBindGroup(0, this.volFogInjectBindGroups[lumenWriteIdx]);
         lumenPass.dispatchWorkgroups(Math.ceil(VOL_FOG_W / 8), Math.ceil(VOL_FOG_H / 4), Math.ceil(VOL_FOG_D / 2));
@@ -4095,6 +4205,7 @@ export class RacingRenderer {
             storeOp: 'store',
           },
         ],
+        timestampWrites: this.profiler.passTimestamps(6),
       });
       compPass.setPipeline(this.indirectCompositePipeline);
       compPass.setBindGroup(0, this.indirectCompositeBindGroups[lumenWriteIdx]);
@@ -4143,13 +4254,14 @@ export class RacingRenderer {
     this.lumenResetPending = false;
     this.lumenHistIdx ^= 1;
 
-    // Pass 7: Half-Res HDR Bloom
+    // Pass 7: Half-Res HDR Bloom + Toggleable Anamorphic Flares
     if (this.enableBloom) {
       const b0 = encoder.beginRenderPass({
         label: 'racing-bloom-bright',
         colorAttachments: [
           { view: this.bloomViewA, clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' },
         ],
+        timestampWrites: this.profiler.passTimestamps(7),
       });
       b0.setPipeline(this.bloomBrightPipeline);
       b0.setBindGroup(0, this.bloomBrightBindGroup);
@@ -4180,7 +4292,7 @@ export class RacingRenderer {
     }
 
     // Pass 7b: UE 5.8-style Temporal Super Resolution (TSR) upscale to full display resolution
-    let postSrcIdx: 0 | 1 | 2 | 3 = 2; // default = raw HDR
+    let postSrcIdx: 0 | 1 | 2 | 3 | 4 = 2; // default = raw HDR
     if (useTsrNow) {
       const writeIdx = this.tsrHistoryIdx as 0 | 1;
       const tsrPass = encoder.beginRenderPass({
@@ -4193,6 +4305,7 @@ export class RacingRenderer {
             storeOp: 'store',
           },
         ],
+        timestampWrites: this.profiler.passTimestamps(8),
       });
       tsrPass.setPipeline(this.tsrPipeline);
       tsrPass.setBindGroup(0, this.tsrBindGroups[writeIdx]);
@@ -4229,14 +4342,35 @@ export class RacingRenderer {
       postSrcIdx = 3;
     }
 
-    // Pass 8: Final Composite (RCAS/FXAA + SSR + Bloom + AgX + Dither)
+    // Pass 7d: Cinematic Bokeh Depth-of-Field (Orbit / Photomode or toggled via `O`)
+    if (useDofNow) {
+      const dofSrcIdx = postSrcIdx as 0 | 1 | 2 | 3;
+      const dofPass = encoder.beginRenderPass({
+        label: 'racing-bokeh-dof-pass',
+        colorAttachments: [
+          {
+            view: this.dofView,
+            clearValue: { r: 0, g: 0, b: 0, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          },
+        ],
+      });
+      dofPass.setPipeline(this.dofPipeline);
+      dofPass.setBindGroup(0, this.dofBindGroups[dofSrcIdx]);
+      dofPass.draw(3);
+      dofPass.end();
+      postSrcIdx = 4;
+    }
+
+    // Pass 8: Final Composite (RCAS/FXAA + Speed CA + Anamorphic Bloom + Vignette + AgX + IGN Dither)
     const swapView = this.context.getCurrentTexture().createView({ label: 'racing-swapchain-view' });
     const postPass = encoder.beginRenderPass({
       label: 'racing-post-pass',
       colorAttachments: [
         { view: swapView, clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' },
       ],
-      timestampWrites: this.profiler.postTimestamps,
+      timestampWrites: this.profiler.passTimestamps(9),
     });
     postPass.setPipeline(this.postPipeline);
     postPass.setBindGroup(0, this.postBindGroups[postSrcIdx]);
@@ -4349,6 +4483,7 @@ export class RacingRenderer {
       this.tsrHistoryTex[1].destroy();
     }
     this.motionBlurTexture?.destroy();
+    this.dofTexture?.destroy();
     this.tileMaxBuffer?.destroy();
     this.bloomTexA?.destroy();
     this.bloomTexB?.destroy();
@@ -4390,6 +4525,7 @@ export class RacingRenderer {
       this.compositeUniformBuffer,
       this.tsrUniformBuffer,
       this.motionBlurUniformBuffer,
+      this.dofUniformBuffer,
       this.postUniformBuffer,
       this.megaVertexBuffer,
       this.megaDescBuffer,
