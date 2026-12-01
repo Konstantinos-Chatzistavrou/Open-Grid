@@ -78,6 +78,7 @@ import { CarMeetHub } from './carMeet';
 import { INSURANCE_PREMIUM_XP, conditionOf, loadMaintenance, recordRaceDamage, repairCarCondition, repairCostOf, saveMaintenance, submitModerationReport, towFeeOf } from './maintenance';
 import { WorldClock } from './worldClock';
 import { CityTraffic } from './cityTraffic';
+import { CityPeople } from './cityPeople';
 import { RoadGraph, drivesOnLeft } from './roadGraph';
 import { TIERS, tierFor } from './tiers';
 import { AUCTION_LOTS, ENGINE_SWAPS, applyNightRunnersToPhysics, engineOf, loadNightRunners, saveNightRunners, stanceOf, tickEngineAndNos } from './nightRunners';
@@ -1101,10 +1102,15 @@ async function main() {
   // Background city traffic (Free Roam): cheap instanced cars on the street graph (cityTraffic.ts). How many follows the quality preset (tiers.ts) and the time of day (worldClock.trafficDensity);
   // `?traffic=N` forces a count, for measuring. It is local to this browser: other players of a party do not see these cars, and the cars are not yet solid for the player.
   let cityTraffic: CityTraffic | null = null;
+  let cityPeople: CityPeople | null = null;   // pedestrians on the pavements (pedestrianSim.ts): from the medium preset up, `?people=N` forces a count
   let trafficOn = false;
   let trafficLoading = false;
   const trafficCount = () => (params.has('traffic') ? Math.max(0, num('traffic', 0)) : Math.round(tierFor(post.preset).backgroundTraffic * worldClock.trafficDensity));
-  const applyTrafficTier = () => { if (cityTraffic) cityTraffic.setCount(trafficOn ? trafficCount() : 0); };
+  const peopleCount = () => (params.has('people') ? Math.max(0, num('people', 0)) : Math.round(tierFor(post.preset).pedestrians * worldClock.trafficDensity));
+  const applyTrafficTier = () => {
+    if (cityTraffic) cityTraffic.setCount(trafficOn ? trafficCount() : 0);
+    if (cityPeople) cityPeople.setCount(trafficOn ? peopleCount() : 0);
+  };
   const startCityTraffic = async () => {
     if (cityTraffic || trafficLoading || !nyc) return;
     trafficLoading = true;
@@ -1112,15 +1118,20 @@ async function main() {
     try {
       const m = await fetch(cityInfo.base + 'map.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (!m || cityInfo.id !== id) return;
-      cityTraffic = new CityTraffic(scene, { graph: new RoadGraph(m), maxCars: Math.max(TIERS.max.backgroundTraffic, num('traffic', 0)), leftHand: drivesOnLeft(id), heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0), physics: pw });
+      const graph = new RoadGraph(m);
+      cityPeople = new CityPeople(scene, { graph, maxPeople: Math.max(TIERS.max.pedestrians, num('people', 0)), heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0) });
+      cityPeople.setActive(trafficOn);
+      cityTraffic = new CityTraffic(scene, { graph, maxCars: Math.max(TIERS.max.backgroundTraffic, num('traffic', 0)), leftHand: drivesOnLeft(id), heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0), physics: pw });
       cityTraffic.setActive(trafficOn);
-      (globalThis as { __game?: { cityTraffic?: CityTraffic | null } }).__game!.cityTraffic = cityTraffic;
+      (globalThis as { __game?: { cityTraffic?: CityTraffic | null; cityPeople?: CityPeople | null } }).__game!.cityTraffic = cityTraffic;
+      (globalThis as { __game?: { cityPeople?: CityPeople | null } }).__game!.cityPeople = cityPeople;
       applyTrafficTier();
     } finally { trafficLoading = false; }
   };
   const setTrafficOn = (on: boolean) => {
     trafficOn = on;
     cityTraffic?.setActive(on);
+    cityPeople?.setActive(on);
     if (on) void startCityTraffic();
     applyTrafficTier();
   };
@@ -3916,6 +3927,7 @@ async function main() {
       if (!inShowroom || settledShowroom <= 40) {
         ai.update(alpha, camera, live ? frame : 0);
         if (trafficOn && cityTraffic) cityTraffic.update(live ? frame : 0, pos.x, pos.z);
+        if (trafficOn && cityPeople) cityPeople.update(live ? frame : 0, pos.x, pos.z);
         damage.update(live ? frame : 0, () => core.damage());
       }
     }
