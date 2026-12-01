@@ -56,6 +56,7 @@ struct SkyFsOut {
   @location(0) hdrReactive: vec4<f32>,
   @location(1) velocity: vec2<f32>,
   @location(2) normalRoughness: vec4<f32>,
+  @location(3) albedoMetal: vec4<f32>,
 };
 
 @fragment
@@ -101,5 +102,6 @@ fn fs_sky(fin: SkyVsOut) -> SkyFsOut {
   sky = select(below, sky, h >= 0.0);
   fout.hdrReactive = vec4<f32>(sky, 0.0);
   fout.normalRoughness = vec4<f32>(0.0, 1.0, 0.0, 1.0);
+  fout.albedoMetal = vec4<f32>(0.0, 0.0, 0.0, 0.0);
   return fout;
 }

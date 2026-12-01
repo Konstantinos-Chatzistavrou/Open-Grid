@@ -87,6 +87,7 @@ struct ContactShadow {
 const PI: f32 = 3.14159265;
 const FLAG_DEBUG_MESHLETS: u32 = 4u;
 const FLAG_WET_REFLECTIONS: u32 = 8u;
+const FLAG_LUMEN_INDIRECT: u32 = 128u;
 
 // City layout constants (matches demo / Slice 1 avenue geometry).
 const AVENUE_HALF: f32 = 16.0;
@@ -116,6 +117,7 @@ struct FsOut {
   @location(0) hdrReactive: vec4<f32>,      // rgb = linear HDR, a = TSR reactive mask (0..1)
   @location(1) velocity: vec2<f32>,         // rg16float UV motion vector (currUv - prevUv)
   @location(2) normalRoughness: vec4<f32>,  // xyz = world normal, w = roughness
+  @location(3) albedoMetal: vec4<f32>,      // rgb = linear diffuse albedo, a = metallic
 };
 
 fn readTriangleLocalIndex(byteOffset: u32) -> u32 {
@@ -523,6 +525,7 @@ fn fs_main(fin: VsOut) -> FsOut {
     let shade = 0.35 + 0.65 * max(dot(n, sunDir), 0.0);
     fout.hdrReactive = vec4<f32>(mc * shade * 1.25, 0.0);
     fout.normalRoughness = vec4<f32>(n, roughness);
+    fout.albedoMetal = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), metallic);
     return fout;
   }
 
@@ -533,6 +536,11 @@ fn fs_main(fin: VsOut) -> FsOut {
   var color = evalLightBRDF(n, v, sunDir, sunRad * shadow, albedo, metallic, roughness, clearcoat);
 
   // ------------------------------------------------------------------ Split-sum Hemisphere + Specular IBL
+  // When Software Lumen indirect composite is active (FLAG_LUMEN_INDIRECT), scale back the analytical
+  // fallback sky/spec IBL so SSGI + 256^2 Dynamic Cubemap + Hi-Z Glossy SSR carry indirect energy cleanly.
+  let lumenOn = (flags & FLAG_LUMEN_INDIRECT) != 0u;
+  let diffIblScale = select(1.0, 0.34, lumenOn);
+  let specIblScale = select(1.0, 0.20, lumenOn);
   let ndv = max(dot(n, v), 0.001);
   let f0 = mix(vec3<f32>(0.04), albedo, metallic);
   let fEnv = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - ndv, 5.0);
@@ -540,11 +548,11 @@ fn fs_main(fin: VsOut) -> FsOut {
   let hemi = mix(frame.groundFogDensity.rgb, frame.skyHorizonNight.rgb * 1.45 + frame.skyZenithExposure.rgb * 0.8, 0.5 + 0.5 * n.y);
   let reflDir = reflect(-v, n);
   let specEnv = sampleSkyIBL(reflDir, roughness);
-  color = color + (kdEnv * albedo * hemi + specEnv * fEnv * (1.0 - roughness * 0.45)) * mix(0.22, 1.0, contactAo);
+  color = color + (kdEnv * albedo * hemi * diffIblScale + specEnv * fEnv * (1.0 - roughness * 0.45) * specIblScale) * mix(0.22, 1.0, contactAo);
 
   if (clearcoat > 0.01) {
     let ccFres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-    color = color + sampleSkyIBL(reflDir, 0.06) * ccFres * clearcoat * 1.15 * mix(0.25, 1.0, contactAo);
+    color = color + sampleSkyIBL(reflDir, 0.06) * ccFres * clearcoat * select(1.15, 0.32, lumenOn) * mix(0.25, 1.0, contactAo);
   }
 
   // ------------------------------------------------------------------ Dynamic multi-light loop
@@ -596,10 +604,12 @@ fn fs_main(fin: VsOut) -> FsOut {
     let mvVis = vec3<f32>(abs(fout.velocity.x) * 40.0, abs(fout.velocity.y) * 40.0, 0.05);
     fout.hdrReactive = vec4<f32>(mvVis, 0.95);
     fout.normalRoughness = vec4<f32>(n, roughness);
+    fout.albedoMetal = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), metallic);
     return fout;
   }
 
   fout.hdrReactive = vec4<f32>(max(color, vec3<f32>(0.0)), reactive);
   fout.normalRoughness = vec4<f32>(n, roughness);
+  fout.albedoMetal = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), metallic);
   return fout;
 }

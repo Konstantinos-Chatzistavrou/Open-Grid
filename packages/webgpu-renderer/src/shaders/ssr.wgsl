@@ -1,9 +1,12 @@
-// ssr.wgsl — Half-resolution Screen-Space Wet-Road Reflections (SSR) for AAA night/rain racing.
+// ssr.wgsl — Full-Surface Roughness-Aware Hi-Z Glossy Screen-Space Reflections + Temporal Resolve.
 //
-// Reconstructs exact world position from Reversed-Z depth32float without a 4x4 inverse, detects
-// wet asphalt road pixels (y near 0), reflects the view ray across the road plane with organic
-// puddle roughness modulation, and ray-marches 20 exponential steps + 3 binary refinements against
-// the full-res depth buffer to reflect real skyscrapers, streetlamps, and cars onto the tarmac.
+// Upgraded from wet-road-only to full-surface glossy reflections (car paint, chrome, wet asphalt,
+// skyscraper glass facades):
+//   - Reads `normalRoughTex` for exact per-pixel normal + roughness
+//   - Importance-samples a roughness-driven GGX lobe with spatiotemporal IGN noise
+//   - Traces hierarchically through the Reversed-Z Hi-Z min-depth pyramid + binary refinement
+//   - Falls back smoothly to the dynamic 256x256 pre-filtered Car Reflection Cubemap on screen-edge/miss
+//   - Temporally stabilizes stochastic GGX jitter using the `rg16float` velocity buffer
 
 struct FrameUniforms {
   viewProj: mat4x4<f32>,
@@ -28,10 +31,25 @@ struct FrameUniforms {
   lodJitter: vec4<f32>,
 };
 
+struct SsrParams {
+  halfSize: vec2<f32>,
+  renderSize: vec2<f32>,
+  maxSteps: u32,
+  frameIndex: u32,
+  resetHistory: u32,
+  pad: u32,
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
-@group(0) @binding(1) var hdrTex: texture_2d<f32>;
-@group(0) @binding(2) var depthTex: texture_depth_2d;
-@group(0) @binding(3) var linearSampler: sampler;
+@group(0) @binding(1) var<uniform> sp: SsrParams;
+@group(0) @binding(2) var hdrTex: texture_2d<f32>;
+@group(0) @binding(3) var depthTex: texture_depth_2d;
+@group(0) @binding(4) var normalRoughTex: texture_2d<f32>;
+@group(0) @binding(5) var hizTex: texture_2d<f32>;
+@group(0) @binding(6) var velocityTex: texture_2d<f32>;
+@group(0) @binding(7) var histSsrTex: texture_2d<f32>;
+@group(0) @binding(8) var envCubeTex: texture_cube<f32>;
+@group(0) @binding(9) var linearSampler: sampler;
 
 struct VsOut {
   @builtin(position) pos: vec4<f32>,
@@ -52,149 +70,200 @@ fn vs_ssr(@builtin(vertex_index) vid: u32) -> VsOut {
   return out;
 }
 
-fn hash21(p: vec2<f32>) -> f32 {
-  var q = fract(p * vec2<f32>(0.1031, 0.1030));
-  q = q + dot(q, q.yx + 33.33);
-  return fract((q.x + q.y) * q.x);
-}
+const PI: f32 = 3.14159265359;
 
-fn valueNoise(p: vec2<f32>) -> f32 {
-  let i = floor(p);
-  let f = fract(p);
-  let u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), u.x),
-    u.y,
-  );
-}
-
-fn loadDepthAtUv(uv: vec2<f32>) -> f32 {
-  let dims = vec2<f32>(textureDimensions(depthTex));
-  let coord = clamp(vec2<i32>(uv * dims), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
-  return textureLoad(depthTex, coord, 0);
+fn ign(pixel: vec2<f32>, frameIdx: u32) -> f32 {
+  let p = pixel + vec2<f32>(f32(frameIdx % 64u) * 5.588238, f32(frameIdx % 64u) * 2.718281);
+  return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
 fn reconstructWorldPos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+  let linearZ = frame.cameraPos.w / max(depth, 1e-6);
   let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-  let viewDist = frame.cameraPos.w / max(depth, 1e-6);
-  let ray = frame.camForward.xyz +
+  let rayDir =
+    frame.camForward.xyz +
     frame.camRight.xyz * (ndc.x * frame.camRight.w) +
     frame.camUp.xyz * (ndc.y * frame.camUp.w);
-  return frame.cameraPos.xyz + ray * viewDist;
+  return frame.cameraPos.xyz + rayDir * linearZ;
+}
+
+fn sampleGgxHalfVector(u1: f32, u2: f32, N: vec3<f32>, roughness: f32) -> vec3<f32> {
+  // Bias GGX sampling toward the specular peak to cut variance cleanly
+  let a = roughness * roughness;
+  let u1Clamped = u1 * 0.72;
+  let phi = 2.0 * PI * u2;
+  let cosTheta = sqrt((1.0 - u1Clamped) / max(1.0 + (a * a - 1.0) * u1Clamped, 1e-4));
+  let sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+  let H = vec3<f32>(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+  let up = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(N.z) < 0.999);
+  let T = normalize(cross(up, N));
+  let B = cross(N, T);
+  return normalize(T * H.x + B * H.y + N * H.z);
 }
 
 @fragment
 fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
-  let wetness = frame.sunColorWetness.w;
-  if (wetness < 0.05) {
+  let fullCoord = clamp(
+    vec2<i32>(fin.uv * sp.renderSize),
+    vec2<i32>(0),
+    vec2<i32>(sp.renderSize) - vec2<i32>(1),
+  );
+  let depth = textureLoad(depthTex, fullCoord, 0);
+  if (depth <= 1e-5) {
     return vec4<f32>(0.0);
   }
 
-  let depth = loadDepthAtUv(fin.uv);
-  if (depth <= 0.0001) {
+  let nr = textureLoad(normalRoughTex, fullCoord, 0);
+  let roughness = clamp(nr.w, 0.04, 1.0);
+  // Skip matte surfaces (> 0.62 roughness) — they use cubemap IBL + SSGI instead
+  if (roughness > 0.62) {
     return vec4<f32>(0.0);
   }
 
   let worldPos = reconstructWorldPos(fin.uv, depth);
-  // Only trace wet reflections on the road deck surface (y ~ 0) inside the avenue / street plane
-  if (abs(worldPos.y) > 0.09) {
+  let linearZ = frame.cameraPos.w / max(depth, 1e-6);
+  if (linearZ > 220.0) {
     return vec4<f32>(0.0);
   }
 
-  let viewVec = worldPos - frame.cameraPos.xyz;
-  let camDist = length(viewVec);
-  if (camDist > 260.0) {
-    return vec4<f32>(0.0);
+  var N = normalize(nr.xyz + vec3<f32>(0.0, 1e-5, 0.0));
+  // Subtle micro water ripple on flat wet asphalt puddles
+  let isRoad = abs(worldPos.y) < 0.12 && N.y > 0.92;
+  if (isRoad && frame.sunColorWetness.w > 0.05) {
+    let t = frame.camForward.w;
+    let rip = sin(worldPos.x * 5.2 + t * 1.4) * cos(worldPos.z * 2.1 - t * 1.1);
+    N = normalize(N + vec3<f32>(rip * 0.0045, 0.0, rip * 0.0025) * frame.sunColorWetness.w);
   }
 
-  // Organic puddle + tyre-track mask matching meshlet_pbr.wgsl
-  let ax = abs(worldPos.x);
-  let onAvenue = ax < 16.0;
-  let laneMod = abs(fract((ax - 2.0) / 4.0) - 0.5);
-  let tyreTrack = smoothstep(0.32, 0.08, abs(laneMod - 0.18)) * select(0.0, 1.0, onAvenue);
-  let pNoise = valueNoise(worldPos.xz * 0.065) * 0.62 + valueNoise(worldPos.xz * 0.19) * 0.38;
-  let puddle = smoothstep(0.35, 0.74, pNoise + tyreTrack * 0.16);
-  let reflStrength = mix(0.16, 0.62, puddle) * wetness * select(0.20, 1.0, onAvenue);
+  let V = normalize(frame.cameraPos.xyz - worldPos);
+  let noise1 = ign(fin.pos.xy, sp.frameIndex);
+  let noise2 = ign(fin.pos.xy + vec2<f32>(17.3, 41.7), sp.frameIndex);
 
-  let vDir = viewVec / max(camDist, 1e-4);
-  // Gentle wet tarmac micro-undulation (keeps reflected windows cohesive instead of speckled)
-  let rip = (valueNoise(worldPos.xz * 1.4 + vec2<f32>(0.0, frame.camForward.w * 0.25)) - 0.5) * 0.005 * (1.0 - puddle * 0.7);
-  let nRoad = normalize(vec3<f32>(rip, 1.0, rip * 0.6));
-  let reflDir = reflect(vDir, nRoad);
-  if (reflDir.y <= 0.005) {
-    return vec4<f32>(0.0);
+  // Importance-sampled GGX reflection direction (mirror-sharp on chrome/wet puddles, soft cone on satin paint)
+  let effRough = select(roughness, roughness * 0.55, isRoad);
+  let H = sampleGgxHalfVector(noise1, noise2, N, max(effRough, 0.03));
+  let R = normalize(reflect(-V, H));
+
+  // Don't trace rays pointing back behind the camera excessively
+  let facingCam = dot(R, -frame.camForward.xyz);
+  let envFallback = textureSampleLevel(envCubeTex, linearSampler, R, roughness * 6.0).rgb;
+  if (facingCam > 0.85) {
+    return vec4<f32>(envFallback, 0.0);
   }
 
-  // Fresnel grazing boost
-  let ndv = clamp(dot(nRoad, -vDir), 0.0, 1.0);
-  let fresnel = 0.05 + 0.95 * pow(1.0 - ndv, 3.8);
+  // Hi-Z hierarchical raymarch
+  let maxSteps = clamp(sp.maxSteps, 10u, 24u);
+  let maxHizMip = max(f32(frame.counts.w) - 1.0, 0.0);
+  let origin = worldPos + N * (0.04 + linearZ * 0.002);
+  let baseStep = clamp(0.42 + linearZ * 0.018, 0.35, 2.2);
 
-  // Subtle jitter + tighter marching steps for crisp, artifact-free reflections
-  let jitter = fract(52.9829189 * fract(dot(fin.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-  var tPrev = 0.0;
-  var t = 0.30 + jitter * 0.20;
+  var t = baseStep * (0.35 + 0.65 * noise1);
+  var stepLen = baseStep;
+  var prevT = 0.0;
   var hit = false;
   var hitUv = vec2<f32>(0.0);
-  var hitT = 0.0;
+  var hitConfidence = 0.0;
 
-  for (var stepIdx = 0; stepIdx < 24; stepIdx = stepIdx + 1) {
-    let samplePos = worldPos + reflDir * t;
-    let clip = frame.viewProj * vec4<f32>(samplePos, 1.0);
-    if (clip.w <= 0.05) {
+  for (var i = 0u; i < maxSteps; i = i + 1u) {
+    let p = origin + R * t;
+    let clip = frame.viewProj * vec4<f32>(p, 1.0);
+    if (clip.w <= 0.1) {
       break;
     }
     let ndc = clip.xyz / clip.w;
-    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x <= 0.005 || uv.x >= 0.995 || uv.y <= 0.005 || uv.y >= 0.995) {
+    let suv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (suv.x < 0.005 || suv.x > 0.995 || suv.y < 0.005 || suv.y > 0.995) {
       break;
     }
 
-    let sceneDepth = loadDepthAtUv(uv);
-    let rayZ = ndc.z;
-    if (sceneDepth > 0.0002 && rayZ <= sceneDepth) {
-      let scenePos = reconstructWorldPos(uv, sceneDepth);
-      let thickness = max(2.2, t * 0.26);
-      if (length(scenePos - samplePos) < thickness) {
-        var lo = tPrev;
+    // Use Hi-Z coarse mip for fast long-range traversal, finer mip near surface
+    let mipU = u32(clamp(floor(log2(max(stepLen * 1.4, 1.0))), 0.0, min(maxHizMip, 3.0)));
+    let mipDims = vec2<i32>(textureDimensions(hizTex, mipU));
+    let hizCoord = clamp(vec2<i32>(suv * vec2<f32>(mipDims)), vec2<i32>(0), mipDims - vec2<i32>(1));
+    let sceneDepth = textureLoad(hizTex, hizCoord, mipU).r;
+    if (sceneDepth > 1e-5) {
+      let rayZ = frame.cameraPos.w / max(ndc.z, 1e-6);
+      let sceneZ = frame.cameraPos.w / max(sceneDepth, 1e-6);
+      let deltaZ = rayZ - sceneZ;
+      let thickness = max(0.85, stepLen * 1.65);
+
+      if (deltaZ > 0.02 && deltaZ < thickness) {
+        // 3 binary-search refinements against mip-0 full depth
+        var lo = prevT;
         var hi = t;
-        for (var b = 0; b < 4; b = b + 1) {
+        for (var b = 0; b < 3; b = b + 1) {
           let mid = 0.5 * (lo + hi);
-          let mp = worldPos + reflDir * mid;
+          let mp = origin + R * mid;
           let mc = frame.viewProj * vec4<f32>(mp, 1.0);
-          let mndc = mc.xyz / max(mc.w, 1e-4);
-          let muv = vec2<f32>(mndc.x * 0.5 + 0.5, 0.5 - mndc.y * 0.5);
-          let md = loadDepthAtUv(muv);
-          if (mndc.z <= md) {
+          let mn = mc.xyz / max(mc.w, 1e-5);
+          let muv = vec2<f32>(mn.x * 0.5 + 0.5, 0.5 - mn.y * 0.5);
+          let mCoord = clamp(vec2<i32>(muv * sp.renderSize), vec2<i32>(0), vec2<i32>(sp.renderSize) - vec2<i32>(1));
+          let sd = textureLoad(depthTex, mCoord, 0);
+          let rz = frame.cameraPos.w / max(mn.z, 1e-6);
+          let sz = frame.cameraPos.w / max(sd, 1e-6);
+          if (rz > sz) {
             hi = mid;
             hitUv = muv;
-            hitT = mid;
           } else {
             lo = mid;
           }
         }
+        let edgeFade = clamp(min(min(hitUv.x, 1.0 - hitUv.x), min(hitUv.y, 1.0 - hitUv.y)) * 10.0, 0.0, 1.0);
+        let distFade = 1.0 - smoothstep(95.0, 210.0, t);
+        let roughFade = smoothstep(0.62, 0.10, roughness);
+        let camFade = 1.0 - smoothstep(0.45, 0.85, facingCam);
+        hitConfidence = edgeFade * distFade * roughFade * camFade;
         hit = true;
         break;
       }
     }
 
-    tPrev = t;
-    t = t * 1.19 + 0.35;
-    if (t > 240.0) {
-      break;
+    prevT = t;
+    t = t + stepLen;
+    stepLen = stepLen * 1.18;
+  }
+
+  var currColor = envFallback;
+  var currAlpha = 0.0;
+  if (hit && hitConfidence > 0.01) {
+    // Soft roughness-aware multi-tap sampling on hit (vertical asphalt streak on wet road, crisp on car paint)
+    let c0 = textureSampleLevel(hdrTex, linearSampler, hitUv, 0.0).rgb;
+    var sampled = c0;
+    if (isRoad || roughness > 0.14) {
+      let spread = (0.0015 + roughness * 0.008) * select(1.0, 1.8, isRoad);
+      let c1 = textureSampleLevel(hdrTex, linearSampler, clamp(hitUv + vec2<f32>(0.0,  spread), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+      let c2 = textureSampleLevel(hdrTex, linearSampler, clamp(hitUv + vec2<f32>(0.0, -spread), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+      sampled = c0 * 0.5 + (c1 + c2) * 0.25;
     }
+    // Firefly clamp for temporal stability
+    let maxC = max(sampled.r, max(sampled.g, sampled.b));
+    if (maxC > 14.0) {
+      sampled = sampled * (14.0 / maxC);
+    }
+    currColor = sampled;
+    currAlpha = hitConfidence;
   }
 
-  if (!hit) {
-    return vec4<f32>(0.0);
+  let curr = vec4<f32>(currColor, currAlpha);
+  if (sp.resetHistory != 0u) {
+    return curr;
   }
 
-  let edgeFadeX = smoothstep(0.0, 0.10, hitUv.x) * smoothstep(1.0, 0.90, hitUv.x);
-  let edgeFadeY = smoothstep(0.0, 0.10, hitUv.y) * smoothstep(1.0, 0.90, hitUv.y);
-  let distFade = (1.0 - smoothstep(90.0, 230.0, camDist)) * (1.0 - smoothstep(110.0, 220.0, hitT));
-  let alpha = clamp(fresnel * reflStrength * edgeFadeX * edgeFadeY * distFade, 0.0, 0.55);
-
-  let reflColor = textureSampleLevel(hdrTex, linearSampler, hitUv, 0.0).rgb;
-  let clamped = min(reflColor, vec3<f32>(4.5));
-  return vec4<f32>(clamped * alpha, alpha);
+  // Temporal stabilization of stochastic GGX glossy SSR using velocity reprojection
+  let vel = textureLoad(velocityTex, fullCoord, 0).xy;
+  let prevUv = fin.uv - vel;
+  if (prevUv.x < 0.01 || prevUv.x > 0.99 || prevUv.y < 0.01 || prevUv.y > 0.99) {
+    return curr;
+  }
+  let hist = textureSampleLevel(histSsrTex, linearSampler, prevUv, 0.0);
+  let speedPx = length(vel * sp.halfSize);
+  let blend = clamp(mix(0.24, 0.65, clamp(speedPx * 0.10, 0.0, 1.0)), 0.22, 0.72);
+  // Clamp history close to current reflection energy to prevent ghosting on moving headlights
+  let lumDiff = abs(dot(hist.rgb - curr.rgb, vec3<f32>(0.3, 0.6, 0.1)));
+  let adaptBlend = clamp(blend + lumDiff * 0.12, blend, 0.85);
+  var out = mix(hist, curr, adaptBlend);
+  if (any(out != out)) {
+    out = curr;
+  }
+  return vec4<f32>(max(out.rgb, vec3<f32>(0.0)), clamp(out.a, 0.0, 1.0));
 }

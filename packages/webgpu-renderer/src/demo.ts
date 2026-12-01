@@ -341,8 +341,16 @@ async function main(): Promise<void> {
       renderer.invalidateHiZ();
       return;
     }
+    if (e.code === 'KeyI') {
+      renderer.enableSsgi = !renderer.enableSsgi;
+      return;
+    }
+    if (e.code === 'KeyE') {
+      renderer.enableEnvCube = !renderer.enableEnvCube;
+      return;
+    }
     if (e.code === 'KeyM') {
-      renderer.debugViewMode = (renderer.debugViewMode + 1) % 3;
+      renderer.debugViewMode = (renderer.debugViewMode + 1) % 4;
       renderer.debugMeshlets = renderer.debugViewMode === 1;
       return;
     }
@@ -455,7 +463,7 @@ async function main(): Promise<void> {
     );
     lines.push(`GPU      ${name} [${gpuInfo.vendor}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`);
     lines.push(
-      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSR ${mark(renderer.enableSsr)}  Particles ${mark(renderer.enableParticles)}  Bloom ${mark(renderer.enableBloom)}  MB ${mark(renderer.enableMotionBlur)}  DRS ${mark(s.drsEnabled)}`,
+      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSGI ${mark(s.ssgiEnabled)}  Cube ${mark(s.envCubeEnabled)}  SSR ${mark(renderer.enableSsr)}  Bloom ${mark(renderer.enableBloom)}  MB ${mark(renderer.enableMotionBlur)}`,
     );
     lines.push(
       `Res      Render ${s.renderWidth}×${s.renderHeight} -> Display ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
@@ -481,7 +489,7 @@ async function main(): Promise<void> {
     lines.push(
       `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
     );
-    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · U TSR · V SSR · P rain · Z EarlyZ · H Hi-Z · R DRS · M debug');
+    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · U TSR · I SSGI · E Cube · V SSR · P rain · H Hi-Z · M debug');
     const err = renderer.getLastError();
     lines.push(err ? `⚠ WebGPU error: ${err}` : 'Errors   none');
     return lines.join('\n');
