@@ -391,7 +391,7 @@ export class Menu {
     });
   }
 
-  show(s: Screen, busyText = '') {
+  show(s: Screen, busyText = '', opts: { keepLoader?: boolean } = {}) {
     clearInterval(this.friendsTimer);
     if (s !== this.screen) this.scrollMem.clear();
     if (s === 'profile') { void this.identity.loadFriends(); this.friendsTimer = window.setInterval(() => void this.identity.loadFriends(), 20_000); }
@@ -399,7 +399,7 @@ export class Menu {
     this.busyText = busyText;
     this.root.hidden = s === 'none';
     this.root.dataset.screen = s;
-    if (s === 'busy') void this.loader.show(busyText); else this.loader.hide();
+    if (s === 'busy') void this.loader.show(busyText); else if (!opts.keepLoader) this.loader.hide();
     this.render();
     this.hooks.screen(s);
   }

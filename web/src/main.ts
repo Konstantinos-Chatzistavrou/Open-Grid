@@ -3009,8 +3009,10 @@ async function main() {
     const modeTitle = splitActive
       ? (mode === 'race' ? `2P SPLIT-SCREEN RACE · ${sel.laps} LAPS` : '2P SPLIT-SCREEN FREE ROAM')
       : mode === 'online' ? 'MULTIPLAYER SESSION' : mode === 'race' ? `RACE · ${sel.laps} LAPS` : sp.testingMode ? 'TESTING FREE ROAM' : 'FREE ROAM';
+    // Paint the opaque loader over the still-visible menu before closing it. Keep the loader
+    // alive during the hand-off so the car/empty scene is never exposed while the city loads.
     await loader.show(mode === 'online' ? 'Syncing party session…' : `Preparing ${cityInfo.name}…`, `${cityInfo.name.toUpperCase()} · ${modeTitle}`, 18);
-    menu.show('none');
+    menu.show('none', '', { keepLoader: true });
     await ensureWorldLoaded((m, p) => loader.text(m, p));
     if (mode === 'online' && cloud.available) {
       // online: drive only what the online account owns (the race room checks it), from a fresh profile
