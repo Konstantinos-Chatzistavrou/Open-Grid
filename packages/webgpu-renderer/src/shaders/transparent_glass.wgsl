@@ -144,8 +144,9 @@ fn fs_glass(fin: GlassVsOut) -> @location(0) vec4<f32> {
     N = -N;
   }
 
+  let legacyParity = (frame.counts.z & 1024u) != 0u;
   let wet = frame.sunColorWetness.w;
-  if (wet > 0.05 && N.y > 0.15) {
+  if (!legacyParity && wet > 0.05 && N.y > 0.15) {
     let dropOff = raindropStreak(fin.uv + fin.worldPos.xz * 0.35, frame.camForward.w, frame.fogColorSpeed.w);
     N = normalize(N + vec3<f32>(dropOff.x, 0.0, dropOff.y) * wet);
   }
@@ -153,6 +154,17 @@ fn fs_glass(fin: GlassVsOut) -> @location(0) vec4<f32> {
   let NdotV = max(dot(N, V), 0.001);
   // Schlick Fresnel (IOR ~ 1.52 automotive laminated glass -> F0 = 0.043)
   let F = 0.043 + 0.957 * pow(1.0 - NdotV, 5.0);
+
+  if (legacyParity) {
+    // Legacy dark smoked automotive glass: sleek tinted cabin, soft streetlamp/city reflection, zero blown-out white glare
+    let R = reflect(-V, N);
+    let envRefl = textureSampleLevel(envCubeTex, linearSampler, R, 0.55).rgb * 0.72;
+    let baseGlass = vec3<f32>(0.008, 0.010, 0.014);
+    let emissive = fin.matColor.rgb * fin.pbrParams.z * 1.4;
+    let reflMix = clamp(0.14 + F * 0.62, 0.12, 0.72);
+    let finalCol = mix(baseGlass, envRefl, reflMix) + emissive;
+    return vec4<f32>(max(finalCol, vec3<f32>(0.0)), clamp(0.84 + F * 0.16, 0.0, 1.0));
+  }
 
   // Screen-space refraction with subtle Beer-Lambert smoked glass tint
   let screenUv = clamp(fin.clipPos.xy / max(frame.screenParams.xy, vec2<f32>(1.0)), vec2<f32>(0.002), vec2<f32>(0.998));

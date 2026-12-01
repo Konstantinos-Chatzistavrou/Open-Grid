@@ -16,6 +16,13 @@ export const PBR_LAYER_CARBON = 1;
 export const PBR_LAYER_BRUSHED_ALLOY = 2;
 export const PBR_LAYER_CERAMIC_ROTOR = 3;
 export const PBR_LAYER_BUILDING_GLASS = 4;
+export const PBR_LAYER_KIT_DRY_ASPHALT = 5;
+export const PBR_LAYER_KIT_WORN_ASPHALT = 6;
+export const PBR_LAYER_KIT_BRICK = 7;
+export const PBR_LAYER_KIT_STONE = 8;
+export const PBR_LAYER_KIT_PLASTER = 9;
+export const PBR_LAYER_KIT_CONCRETE = 10;
+export const PBR_LAYER_COUNT = 11;
 
 export interface VramTextureEntry {
   readonly id: string;
@@ -290,6 +297,41 @@ function synthesizeLayer(kind: number, size: number): ProceduralLayerData {
   return { albedo, normal, orm };
 }
 
+function resampleRGBA(
+  src: Uint8Array,
+  srcW: number,
+  srcH: number,
+  dstSize: number,
+  isNormal: boolean,
+): Uint8Array {
+  if (srcW === dstSize && srcH === dstSize) return src;
+  const dst = new Uint8Array(dstSize * dstSize * 4);
+  for (let y = 0; y < dstSize; y++) {
+    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) / dstSize) * srcH));
+    for (let x = 0; x < dstSize; x++) {
+      const sx = Math.min(srcW - 1, Math.floor(((x + 0.5) / dstSize) * srcW));
+      const so = (sy * srcW + sx) * 4;
+      const doff = (y * dstSize + x) * 4;
+      if (isNormal) {
+        const nx = src[so] / 127.5 - 1;
+        const ny = src[so + 1] / 127.5 - 1;
+        const nz = src[so + 2] / 127.5 - 1;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        dst[doff] = clampByte((nx / len) * 0.5 + 0.5);
+        dst[doff + 1] = clampByte((ny / len) * 0.5 + 0.5);
+        dst[doff + 2] = clampByte((nz / len) * 0.5 + 0.5);
+        dst[doff + 3] = 255;
+      } else {
+        dst[doff] = src[so];
+        dst[doff + 1] = src[so + 1];
+        dst[doff + 2] = src[so + 2];
+        dst[doff + 3] = src[so + 3];
+      }
+    }
+  }
+  return dst;
+}
+
 export class TextureArrayManager {
   readonly size: number;
   readonly layerCount: number;
@@ -301,11 +343,20 @@ export class TextureArrayManager {
   readonly normalArrayView: GPUTextureView;
   readonly ormArrayView: GPUTextureView;
   readonly anisoSampler: GPUSampler;
+  readonly signAtlasSize = 2048;
+  readonly signAtlasMips = 12;
+  readonly signAtlasTexture: GPUTexture;
+  readonly signAtlasView: GPUTextureView;
+  readonly signAtlasSampler: GPUSampler;
   readonly vram: VramLruTracker;
+  private readonly device: GPUDevice;
+  /** Bitmask of Kit v1 layers (5..10) that have received real scanned textures. */
+  kitLayersUploadedMask = 0;
 
-  constructor(device: GPUDevice, size = 256, vramBudgetBytes = 1024 * 1024 * 1024) {
+  constructor(device: GPUDevice, size = 512, vramBudgetBytes = 1024 * 1024 * 1024) {
+    this.device = device;
     this.size = size;
-    this.layerCount = 5;
+    this.layerCount = PBR_LAYER_COUNT;
     this.mipCount = Math.floor(Math.log2(size)) + 1;
     this.vram = new VramLruTracker(vramBudgetBytes);
 
@@ -360,15 +411,106 @@ export class TextureArrayManager {
       maxAnisotropy: 16,
     });
 
-    const layerNames = ['asphalt', 'carbon-twill', 'brushed-alloy', 'ceramic-rotor', 'building-glass'];
+    // Dedicated 2048x2048 sRGB Times Square & NYC Storefront Sign Atlas (copied verbatim from legacy signAtlas canvas)
+    this.signAtlasTexture = device.createTexture({
+      label: 'racing-sign-atlas-2048',
+      size: [this.signAtlasSize, this.signAtlasSize, 1],
+      mipLevelCount: this.signAtlasMips,
+      format: 'rgba8unorm-srgb',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    this.signAtlasView = this.signAtlasTexture.createView({ label: 'racing-sign-atlas-view' });
+    this.signAtlasSampler = device.createSampler({
+      label: 'racing-sign-atlas-sampler',
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      addressModeU: 'clamp-to-edge',
+      addressModeV: 'clamp-to-edge',
+      maxAnisotropy: 8,
+    });
+
+    const layerNames = [
+      'asphalt',
+      'carbon-twill',
+      'brushed-alloy',
+      'ceramic-rotor',
+      'building-glass',
+      'kit-dry-asphalt',
+      'kit-worn-asphalt',
+      'kit-brick',
+      'kit-stone',
+      'kit-plaster',
+      'kit-concrete',
+    ];
     const bytesPerLayer = Math.ceil(size * size * 4 * 1.334) * 3; // albedo + normal + orm mipmaps
 
+    // Synthesize procedural defaults for base layers 0..4 (layers 5..10 start as clean neutral/asphalt until Kit KTX2 uploads)
+    const defaultAsphalt = synthesizeLayer(PBR_LAYER_ASPHALT, size);
     for (let layer = 0; layer < this.layerCount; layer++) {
-      const data = synthesizeLayer(layer, size);
+      const data = layer < 5 ? synthesizeLayer(layer, size) : defaultAsphalt;
       this.uploadMipChain(device, this.albedoTexture, layer, buildMipChain(data.albedo, size, false));
       this.uploadMipChain(device, this.normalTexture, layer, buildMipChain(data.normal, size, true));
       this.uploadMipChain(device, this.ormTexture, layer, buildMipChain(data.orm, size, false));
       this.vram.register(layerNames[layer], layer, bytesPerLayer, 0, true);
+    }
+    this.vram.register('sign-atlas-2048', 100, Math.ceil(2048 * 2048 * 4 * 1.334), 0, true);
+  }
+
+  /** Uploads a decoded RGBA8 PBR material triplet (albedo sRGB, normal linear, ORM linear) into a texture_2d_array layer. */
+  uploadLayerRGBA(
+    layer: number,
+    albedo: Uint8Array | null,
+    normal: Uint8Array | null,
+    orm: Uint8Array | null,
+    srcW: number,
+    srcH: number,
+  ): void {
+    if (layer < 0 || layer >= this.layerCount) return;
+    if (albedo) {
+      const base = resampleRGBA(albedo, srcW, srcH, this.size, false);
+      this.uploadMipChain(this.device, this.albedoTexture, layer, buildMipChain(base, this.size, false));
+    }
+    if (normal) {
+      const base = resampleRGBA(normal, srcW, srcH, this.size, true);
+      this.uploadMipChain(this.device, this.normalTexture, layer, buildMipChain(base, this.size, true));
+    }
+    if (orm) {
+      const base = resampleRGBA(orm, srcW, srcH, this.size, false);
+      this.uploadMipChain(this.device, this.ormTexture, layer, buildMipChain(base, this.size, false));
+    }
+    this.kitLayersUploadedMask |= 1 << layer;
+  }
+
+  /** Uploads the exact legacy 2048x2048 signAtlas HTMLCanvasElement via copyExternalImageToTexture with full mipmaps. */
+  uploadSignAtlasCanvas(source: HTMLCanvasElement): void {
+    const queue = this.device.queue;
+    const size = this.signAtlasSize;
+    queue.copyExternalImageToTexture(
+      { source, flipY: false },
+      { texture: this.signAtlasTexture, mipLevel: 0 },
+      [size, size, 1],
+    );
+    // Generate crisp downsampled mip levels 1..11 using Canvas 2D so billboards & shop signs never shimmer at distance
+    if (typeof document === 'undefined') return;
+    let prevCanvas: HTMLCanvasElement = source;
+    let w = size;
+    for (let mip = 1; mip < this.signAtlasMips; mip++) {
+      w = Math.max(1, w >> 1);
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = w;
+      const ctx = c.getContext('2d');
+      if (!ctx) break;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(prevCanvas, 0, 0, w, w);
+      queue.copyExternalImageToTexture(
+        { source: c, flipY: false },
+        { texture: this.signAtlasTexture, mipLevel: mip },
+        [w, w, 1],
+      );
+      prevCanvas = c;
     }
   }
 
@@ -389,5 +531,6 @@ export class TextureArrayManager {
     this.albedoTexture.destroy();
     this.normalTexture.destroy();
     this.ormTexture.destroy();
+    this.signAtlasTexture.destroy();
   }
 }

@@ -78,6 +78,36 @@ fn ignDither(pixel: vec2<f32>) -> f32 {
   return fract(magic.z * fract(dot(pixel, magic.xy))) - 0.5;
 }
 
+fn ign01(pixel: vec2<f32>, off: f32) -> f32 {
+  let q = pixel + vec2<f32>(off * 5.588238);
+  return fract(52.9829189 * fract(q.x * 0.06711056 + q.y * 0.00583715));
+}
+
+// Khronos PBR Neutral Tone Mapping (exact 1:1 match to Three.js neutralToneMapping in post.ts)
+fn neutralTonemap(colIn: vec3<f32>) -> vec3<f32> {
+  let startCompression = 0.76;
+  let desaturation = 0.15;
+  let x = min(colIn.r, min(colIn.g, colIn.b));
+  let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
+  var color = colIn - vec3<f32>(offset);
+  let peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) {
+    return max(color, vec3<f32>(0.0));
+  }
+  let d = 1.0 - startCompression;
+  let newPeak = 1.0 - (d * d) / (peak + d - startCompression);
+  color = color * (newPeak / peak);
+  let g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return clamp(mix(color, vec3<f32>(newPeak), g), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
+  let clamped = max(c, vec3<f32>(0.0));
+  let lo = clamped * 12.92;
+  let hi = pow(clamped, vec3<f32>(1.0 / 2.4)) * 1.055 - vec3<f32>(0.055);
+  return select(hi, lo, clamped <= vec3<f32>(0.0031308));
+}
+
 fn sampleHdrFxaa(uv: vec2<f32>) -> vec3<f32> {
   let rgbM = textureSampleLevel(hdrTex, linearSampler, uv, 0.0).rgb;
   if ((post.flags & 1u) == 0u) {
@@ -184,9 +214,10 @@ fn applyFusedMotionBlur(
 @fragment
 fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
   var hdr = sampleHdrFxaa(fin.uv);
+  let legacyGrade = (post.flags & 32u) != 0u;
 
   // Single tileMax lookup decides between Fused Directional Motion Blur (moving tiles) vs RCAS (crisp tiles)
-  let mbOn = (post.flags & 8u) != 0u && post.shutterScale > 0.01;
+  let mbOn = !legacyGrade && (post.flags & 8u) != 0u && post.shutterScale > 0.01;
   let rcasOn = (post.flags & 16u) != 0u;
   if (mbOn) {
     let rDims = vec2<i32>(post.renderSize);
@@ -200,7 +231,37 @@ fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
       hdr = sampleRcas(fin.uv, hdr, 0.40);
     }
   } else if (rcasOn) {
-    hdr = sampleRcas(fin.uv, hdr, 0.40);
+    hdr = sampleRcas(fin.uv, hdr, select(0.40, 0.32, legacyGrade));
+  }
+
+  // Half-res HDR Spectral Bloom (bit 1)
+  if ((post.flags & 2u) != 0u && post.bloomIntensity > 0.001) {
+    let bloom = textureSampleLevel(bloomTex, linearSampler, fin.uv, 0.0).rgb;
+    hdr = hdr + bloom * post.bloomIntensity;
+  }
+
+  if (legacyGrade) {
+    // Exact 1:1 port of web/src/fx/grade.ts (`neutral` + `LOOKS.tokyo_night` + triangular IGN dither)
+    let lin = neutralTonemap(max(hdr, vec3<f32>(0.0)) * post.exposure);
+    var c = clamp(linearToSrgb(lin), vec3<f32>(0.0), vec3<f32>(1.0));
+    // contrast = 0.28 smoothstep S-curve
+    c = mix(c, c * c * (vec3<f32>(3.0) - c * 2.0), 0.28);
+    // lift = 0.004, gamma = 0.96
+    c = c * (1.0 - 0.004) + vec3<f32>(0.004);
+    c = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 0.96));
+    // saturation = 1.18
+    let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    c = mix(vec3<f32>(l), c, 1.18);
+    // split toning (Tokyo Night): petrol-teal shadows, warm-neon highlights
+    let ws = 1.0 - smoothstep(0.0, 0.45, l);
+    let wh = smoothstep(0.5, 1.0, l);
+    let shadowTint = vec3<f32>(-0.024, 0.075, 0.195);
+    let highlightTint = vec3<f32>(0.18, 0.09, 0.04);
+    c = c + (shadowTint * ws + highlightTint * wh) * 0.44;
+    // triangular dither +-1 LSB
+    let tri = ign01(fin.pos.xy, 0.0) + ign01(fin.pos.xy, 1.0) - 1.0;
+    c = clamp(c + vec3<f32>(tri / 255.0), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(c, 1.0);
   }
 
   // Subtle high-speed peripheral Chromatic Aberration (strictly outer screen edges — 0 center reads!)
@@ -212,12 +273,6 @@ fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
     let rTap = textureSampleLevel(hdrTex, linearSampler, clamp(fin.uv + caDir, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r;
     let bTap = textureSampleLevel(hdrTex, linearSampler, clamp(fin.uv - caDir, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).b;
     hdr = vec3<f32>(mix(hdr.r, rTap, 0.65), hdr.g, mix(hdr.b, bTap, 0.65));
-  }
-
-  // Half-res HDR Spectral Bloom + Anamorphic Flares (bit 1)
-  if ((post.flags & 2u) != 0u && post.bloomIntensity > 0.001) {
-    let bloom = textureSampleLevel(bloomTex, linearSampler, fin.uv, 0.0).rgb;
-    hdr = hdr + bloom * post.bloomIntensity;
   }
 
   // Subtle racing speed vignette

@@ -11,7 +11,7 @@
  */
 import { Matrix4, Quaternion, Vector3, type Vec3Tuple } from './Math.ts';
 import type { ParsedOgMesh } from './MeshletAsset.ts';
-import { ATMOSPHERE_PRESETS, type AtmosphereSettings, type TimeOfDayPreset } from './Quality.ts';
+import { ATMOSPHERE_PRESETS, LEGACY_NIGHT_ATMOSPHERE, type AtmosphereSettings, type TimeOfDayPreset } from './Quality.ts';
 
 export const INSTANCE_STRIDE_FLOATS = 24; // 6 x vec4 = 96 bytes
 export const INSTANCE_STRIDE_BYTES = INSTANCE_STRIDE_FLOATS * 4;
@@ -28,6 +28,8 @@ export const SurfaceKind = {
   CarClearcoat: 3,
   EmissiveLamp: 4,
   WheelAssembly: 5,
+  SignAtlas: 6,
+  LegacyProp: 7,
 } as const;
 export type SurfaceKindValue = (typeof SurfaceKind)[keyof typeof SurfaceKind];
 
@@ -147,6 +149,7 @@ export interface StaticInstanceDesc {
   readonly surfaceKind: SurfaceKindValue;
   readonly castShadow: boolean;
   readonly seed: number;
+  readonly emissiveBoost?: number;
 }
 
 export class RacingCamera {
@@ -197,6 +200,7 @@ export const DEFAULT_WHEEL_LAYOUT: readonly VehicleWheelLayout[] = [
 
 export class RacingWorld {
   atmosphere: AtmosphereSettings = ATMOSPHERE_PRESETS.night;
+  legacyParity = false;
   rainIntensity = ATMOSPHERE_PRESETS.night.rainIntensity;
   wetness = ATMOSPHERE_PRESETS.night.wetness;
   readonly shadowFocus = new Vector3(0, 0, 0);
@@ -225,7 +229,7 @@ export class RacingWorld {
   private readonly tmpScale = new Vector3(1, 1, 1);
 
   setTimeOfDay(preset: TimeOfDayPreset): void {
-    const a = ATMOSPHERE_PRESETS[preset];
+    const a = preset === 'night' && this.legacyParity ? LEGACY_NIGHT_ATMOSPHERE : ATMOSPHERE_PRESETS[preset];
     this.atmosphere = a;
     this.wetness = a.wetness;
     this.rainIntensity = a.rainIntensity;
@@ -239,6 +243,7 @@ export class RacingWorld {
     surfaceKind: SurfaceKindValue = SurfaceKind.StandardPBR,
     castShadow = true,
     seed = this.staticInstances.length + 1,
+    emissiveBoost = 1.0,
   ): number {
     const idx = this.staticInstances.length;
     this.staticInstances.push({
@@ -248,6 +253,7 @@ export class RacingWorld {
       surfaceKind,
       castShadow,
       seed,
+      emissiveBoost,
     });
     this.staticVersion++;
     return idx;
@@ -711,8 +717,8 @@ export class RacingWorld {
       const rz = -Math.sin(v.yaw);
 
       if (v.emitHeadlights) {
-        const hlInt = (i === this.playerVehicleId ? 82 : 48) * Math.max(night, 0.08);
-        const range = i === this.playerVehicleId ? 95 : 58;
+        const hlInt = (i === this.playerVehicleId ? (this.legacyParity ? 52 : 82) : (this.legacyParity ? 28 : 48)) * Math.max(night, 0.08);
+        const range = i === this.playerVehicleId ? (this.legacyParity ? 80 : 95) : 58;
         const bx = v.x + fx * 2.18;
         const bz = v.z + fz * 2.18;
         const wantShadow = shadowSlotsAssigned < 4;
@@ -720,8 +726,14 @@ export class RacingWorld {
         pushSpot(bx + rx * 0.66, v.y + 0.56, bz + rz * 0.66, fx + rx * 0.04, -0.025, fz + rz * 0.04, 1.0, 0.94, 0.84, hlInt, range, 0.82, 0.93, wantShadow);
       }
       if (v.emitTaillight) {
-        const tlInt = (11 + v.braking * 20) * Math.max(night, 0.22);
-        pushPoint(v.x - fx * 2.48, v.y + 0.68, v.z - fz * 2.48, 1.0, 0.05, 0.02, tlInt, 13);
+        if (this.legacyParity) {
+          // Restrained legacy brake glow placed behind rear bumper (never soaks the license plate or pools neon red)
+          const tlInt = (0.85 + v.braking * 5.5) * Math.max(night, 0.22);
+          pushPoint(v.x - fx * 2.85, v.y + 0.58, v.z - fz * 2.85, 1.0, 0.06, 0.03, tlInt, 6.2);
+        } else {
+          const tlInt = (11 + v.braking * 20) * Math.max(night, 0.22);
+          pushPoint(v.x - fx * 2.48, v.y + 0.68, v.z - fz * 2.48, 1.0, 0.05, 0.02, tlInt, 13);
+        }
       }
     }
 

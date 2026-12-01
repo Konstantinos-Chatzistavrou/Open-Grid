@@ -88,88 +88,114 @@ function applyGlbManifestToOgMesh(parsed: ParsedOgMesh, manifest: GlbManifest | 
     const o = i * 8;
     const n = info.name.toLowerCase();
     if (info.isGlass) {
-      // Alpha < 0.95 routes automatically to transparent_glass.wgsl (Fresnel, refraction, rain streaks)
-      mats[o] = Math.min(mats[o], 0.14);
-      mats[o + 1] = Math.min(mats[o + 1], 0.18);
-      mats[o + 2] = Math.min(mats[o + 2], 0.24);
+      // Alpha < 0.95 routes automatically to transparent_glass.wgsl (dark smoked automotive glass)
+      mats[o] = Math.min(mats[o], 0.08);
+      mats[o + 1] = Math.min(mats[o + 1], 0.10);
+      mats[o + 2] = Math.min(mats[o + 2], 0.14);
       mats[o + 3] = 0.28;
-      mats[o + 4] = 0.05;
-      mats[o + 5] = 0.05;
-      mats[o + 7] = 1.0;
+      mats[o + 4] = 0.04;
+      mats[o + 5] = 0.06;
+      mats[o + 7] = 0.85;
     } else if (n === 'road' || n === 'asphalt') {
-      // Rich dark urban asphalt (SurfaceKind.RoadDeck adds wet puddle reflections + micro-grain)
+      // subKind 1 = road (mats[o+7] = 0.1)
       mats[o] = 0.042;
       mats[o + 1] = 0.044;
       mats[o + 2] = 0.048;
       mats[o + 3] = 1.0;
-      mats[o + 4] = 0.02;
-      mats[o + 5] = 0.56;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.32;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.12;
-    } else if (n === 'sidewalk' || n === 'plaza') {
-      mats[o] = 0.22;
-      mats[o + 1] = 0.225;
-      mats[o + 2] = 0.235;
+      mats[o + 7] = 0.1;
+    } else if (n === 'sidewalk') {
+      // subKind 2 = sidewalk (mats[o+7] = 0.2)
+      mats[o] = 0.165;
+      mats[o + 1] = 0.162;
+      mats[o + 2] = 0.158;
       mats[o + 3] = 1.0;
       mats[o + 4] = 0.0;
-      mats[o + 5] = 0.78;
+      mats[o + 5] = 0.65;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.0;
+      mats[o + 7] = 0.2;
     } else if (n === 'curb') {
+      // subKind 3 = curb (mats[o+7] = 0.3)
       mats[o] = 0.30;
       mats[o + 1] = 0.30;
       mats[o + 2] = 0.31;
       mats[o + 3] = 1.0;
       mats[o + 4] = 0.0;
-      mats[o + 5] = 0.72;
+      mats[o + 5] = 0.62;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.0;
-    } else if (n === 'marking' || n === 'crosswalk' || n === 'line') {
-      mats[o] = 0.84;
-      mats[o + 1] = 0.81;
-      mats[o + 2] = 0.70;
+      mats[o + 7] = 0.3;
+    } else if (n === 'marking' || n === 'line') {
+      // subKind 4 = marking (mats[o+7] = 0.4)
+      mats[o] = 0.82;
+      mats[o + 1] = 0.82;
+      mats[o + 2] = 0.80;
       mats[o + 3] = 1.0;
       mats[o + 4] = 0.0;
-      mats[o + 5] = 0.42;
-      mats[o + 6] = 0.06;
-      mats[o + 7] = 0.0;
+      mats[o + 5] = 0.45;
+      mats[o + 6] = 0.035;
+      mats[o + 7] = 0.4;
+    } else if (n === 'crosswalk') {
+      // subKind 5 = crosswalk zebra bars (mats[o+7] = 0.5)
+      mats[o] = 0.82;
+      mats[o + 1] = 0.82;
+      mats[o + 2] = 0.80;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.45;
+      mats[o + 6] = 0.035;
+      mats[o + 7] = 0.5;
+    } else if (n === 'plaza') {
+      // subKind 6 = plaza (mats[o+7] = 0.6)
+      mats[o] = 0.22;
+      mats[o + 1] = 0.20;
+      mats[o + 2] = 0.18;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.55;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.6;
     } else if (n === 'grass' || n === 'park') {
+      // subKind 7 = grass (mats[o+7] = 0.7)
       mats[o] = 0.055;
-      mats[o + 1] = 0.135;
-      mats[o + 2] = 0.048;
+      mats[o + 1] = 0.115;
+      mats[o + 2] = 0.035;
       mats[o + 3] = 1.0;
       mats[o + 4] = 0.0;
       mats[o + 5] = 0.90;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.0;
+      mats[o + 7] = 0.7;
     } else if (n === 'water') {
-      mats[o] = 0.015;
-      mats[o + 1] = 0.038;
-      mats[o + 2] = 0.068;
+      // subKind 8 = water (mats[o+7] = 0.8)
+      mats[o] = 0.008;
+      mats[o + 1] = 0.026;
+      mats[o + 2] = 0.04;
       mats[o + 3] = 1.0;
-      mats[o + 4] = 0.08;
-      mats[o + 5] = 0.08;
+      mats[o + 4] = 0.05;
+      mats[o + 5] = 0.05;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.92;
+      mats[o + 7] = 0.8;
     } else if (n === 'facade') {
-      // Architectural glass & stone facade (SurfaceKind.CityBuilding adds procedural lit window grid)
-      mats[o] = 0.16;
-      mats[o + 1] = 0.19;
-      mats[o + 2] = 0.24;
+      // Legacy facade (mats[o+7] = 0.1 -> evalLegacyFacade)
+      mats[o] = 1.0;
+      mats[o + 1] = 1.0;
+      mats[o + 2] = 1.0;
       mats[o + 3] = 1.0;
-      mats[o + 4] = 0.28;
-      mats[o + 5] = 0.30;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.78;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.35;
+      mats[o + 7] = 0.1;
     } else if (n === 'roof') {
-      mats[o] = 0.075;
-      mats[o + 1] = 0.08;
-      mats[o + 2] = 0.09;
+      // Legacy roof (mats[o+7] = 0.2 -> evalLegacyRoof)
+      mats[o] = 1.0;
+      mats[o + 1] = 1.0;
+      mats[o + 2] = 1.0;
       mats[o + 3] = 1.0;
-      mats[o + 4] = 0.04;
-      mats[o + 5] = 0.86;
+      mats[o + 4] = 0.06;
+      mats[o + 5] = 0.90;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 0.0;
+      mats[o + 7] = 0.2;
     } else if (info.isPaint) {
       if (paintRgb) {
         mats[o] = paintRgb[0];
@@ -177,28 +203,38 @@ function applyGlbManifestToOgMesh(parsed: ParsedOgMesh, manifest: GlbManifest | 
         mats[o + 2] = paintRgb[2];
       }
       mats[o + 3] = 1.0;
-      mats[o + 4] = 0.28; // Rich glossy candy-apple car lacquer (not over-dark metallic chrome!)
-      mats[o + 5] = 0.09;
+      mats[o + 4] = 0.36; // Sleek deep legacy metallic car lacquer (no white roof washout)
+      mats[o + 5] = 0.12;
       mats[o + 6] = 0.0;
-      mats[o + 7] = 1.0; // Mirror-gloss UE 5.8 Substrate automotive clearcoat
+      mats[o + 7] = 0.78;
+    } else if (n.includes('plate') || n.includes('badge') || n.includes('emblem')) {
+      // Crisp illuminated white-silver rear license plate (never washed red by taillights)
+      mats[o] = 0.76;
+      mats[o + 1] = 0.75;
+      mats[o + 2] = 0.72;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.12;
+      mats[o + 5] = 0.36;
+      mats[o + 6] = 0.28;
+      mats[o + 7] = 0.25;
     } else if (n.includes('tail') || n.includes('brake_light') || n.includes('rear_light')) {
       mats[o] = 1.0;
-      mats[o + 1] = 0.03;
-      mats[o + 2] = 0.015;
+      mats[o + 1] = 0.04;
+      mats[o + 2] = 0.02;
       mats[o + 3] = 1.0;
       mats[o + 4] = 0.05;
-      mats[o + 5] = 0.08;
-      mats[o + 6] = 7.5; // Razor-sharp crimson LED taillight blade
-      mats[o + 7] = 1.0;
-    } else if (n.includes('beam') || n.includes('drl') || n.includes('headlight') && !info.isGlass) {
+      mats[o + 5] = 0.10;
+      mats[o + 6] = 3.2; // Restrained crisp red legacy taillight blade (never over-blooms)
+      mats[o + 7] = 0.6;
+    } else if (n.includes('beam') || n.includes('drl') || (n.includes('headlight') && !info.isGlass)) {
       mats[o] = 0.96;
       mats[o + 1] = 0.98;
       mats[o + 2] = 1.0;
       mats[o + 3] = 1.0;
       mats[o + 4] = 0.0;
-      mats[o + 5] = 0.08;
-      mats[o + 6] = 8.5; // Crisp xenon/LED DRL blades
-      mats[o + 7] = 1.0;
+      mats[o + 5] = 0.10;
+      mats[o + 6] = 4.2;
+      mats[o + 7] = 0.6;
     } else if (info.isCarbon) {
       mats[o] = 0.05;
       mats[o + 1] = 0.052;

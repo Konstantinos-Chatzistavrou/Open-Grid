@@ -11,8 +11,6 @@ import {
   MAX_AMBIENT_LIGHTS,
   Matrix4,
   SurfaceKind,
-  buildOgMeshFromPrimitives,
-  parseOgMesh,
   type MeshAssetHandle,
 } from '@open-grid/webgpu-renderer';
 import type { CityInfo } from '../cities';
@@ -26,6 +24,21 @@ import { TrafficCollision } from '../trafficCollision';
 import { TrafficSim } from '../trafficSim';
 import { buildOgMeshFromShapeArrays } from './AssetBridge';
 import type { CustomWorldRuntime } from './CustomGameSession';
+import {
+  NYC_TREE_SPECIES,
+  buildNycBenchMesh,
+  buildNycBusMesh,
+  buildNycHydrantMesh,
+  buildNycKioskMesh,
+  buildNycLampMesh,
+  buildNycSignalMesh,
+  buildNycSubwayMesh,
+  buildNycTreeMesh,
+  buildNycWasteMesh,
+  buildSignQuadMesh,
+  nycTreeSpeciesOf,
+  type NycTreeSpecies,
+} from './NycPropMeshes';
 import type { WebGPUGameBackend } from './WebGPUGameBackend';
 
 interface TileIndexEntry {
@@ -55,7 +68,17 @@ interface ColJson {
 }
 
 interface PropsJson {
-  lamp?: [number, number, number][];
+  z?: number;
+  lamp?: number[][];
+  tree?: number[][];
+  signal?: number[][];
+  hydrant?: number[][];
+  bench?: number[][];
+  bus_stop?: number[][];
+  subway_entrance?: number[][];
+  kiosk?: number[][];
+  waste?: number[][];
+  sign?: number[][];
 }
 
 // Realistic linear sRGB car & pedestrian palettes (NYC yellow cabs + modern sedans/SUVs)
@@ -83,46 +106,21 @@ const PED_COLORS: readonly [number, number, number][] = [
 
 const KERB_HEIGHT = 0.15;
 
-// Vibrant Times Square neon billboard colors (linear HDR RGB)
-const BILLBOARD_PALETTE: readonly [number, number, number][] = [
-  [0.10, 0.52, 1.45], // electric blue
-  [1.45, 0.10, 0.16], // crimson neon
-  [0.08, 1.25, 1.35], // cyber cyan
-  [1.35, 0.12, 0.85], // hot magenta
-  [1.45, 0.72, 0.08], // golden Times Square amber
-  [0.12, 1.25, 0.48], // emerald neon
-];
+// Colour (rgb 0..1) pooled lights use for big Times Square signs (matches web/src/scene/nyc/signage.ts SIGN_LIGHT)
+const SIGN_LIGHT_RGB: Record<number, readonly [number, number, number]> = {
+  0: [0.95, 0.75, 0.48], 1: [1.0, 0.38, 0.32], 2: [0.25, 0.85, 0.75], 3: [0.42, 0.75, 1.0],
+  4: [1.0, 0.22, 0.25], 5: [0.95, 0.55, 0.28], 6: [0.55, 0.78, 1.0], 7: [0.95, 0.68, 0.38],
+};
 
-/** Builds a 1x1x1 emissive billboard box [-1..1] with high emissive intensity for Times Square LEDs & signals. */
-function buildEmissiveBoxOgMesh(emissivePower = 3.4): ReturnType<typeof parseOgMesh> {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const faces: readonly [number[], number[][]] [] = [
-    [[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]],
-    [[0, 0, -1], [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]],
-    [[1, 0, 0], [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]]],
-    [[-1, 0, 0], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]]],
-    [[0, 1, 0], [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]]],
-    [[0, -1, 0], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]],
-  ];
-  for (const [n, verts] of faces) {
-    const base = positions.length / 3;
-    const fuv = [[0, 0], [1, 0], [1, 1], [0, 1]];
-    for (let i = 0; i < 4; i++) {
-      positions.push(verts[i][0], verts[i][1], verts[i][2]);
-      normals.push(n[0], n[1], n[2]);
-      uvs.push(fuv[i][0], fuv[i][1]);
-    }
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-  return parseOgMesh(
-    buildOgMeshFromPrimitives(
-      [{ positions, normals, uvs, indices, materialIndex: 0 }],
-      [{ baseColor: [1, 1, 1, 1], metallic: 0.0, roughness: 0.2, emissive: emissivePower, clearcoat: 0.3 }],
-    ),
-  );
+/** Writes exact legacy signage.ts writeMatrix(x, y, z, yaw, sx, sy, sz) into a Matrix4. */
+function setPropMatrix(m: Matrix4, x: number, y: number, z: number, yaw: number, sx = 1, sy = 1, sz = 1): void {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const a = m.elements;
+  a[0] = sx * c; a[1] = 0; a[2] = -sx * s; a[3] = 0;
+  a[4] = 0; a[5] = sy; a[6] = 0; a[7] = 0;
+  a[8] = sz * s; a[9] = 0; a[10] = sz * c; a[11] = 0;
+  a[12] = x; a[13] = z; a[14] = -y; a[15] = 1;
 }
 
 async function fetchJsonOptional<T>(url: string): Promise<T | null> {
@@ -178,14 +176,29 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
   let tileCount = 0;
   let buildingCount = 0;
   const lampList: number[] = []; // flat [x, y, z, r, g, b, intensity, range]
-  const billboardAsset: MeshAssetHandle | null = backend.renderer
-    ? backend.renderer.registerMeshletAsset(buildEmissiveBoxOgMesh(2.8), 'og-times-square-billboard')
-    : null;
-  const signalAsset: MeshAssetHandle | null = backend.renderer
-    ? backend.renderer.registerMeshletAsset(buildEmissiveBoxOgMesh(4.6), 'og-traffic-signal')
-    : null;
 
-  // 2. Stream real 1:1 city tiles around spawn (3x3 near ground+buildings+colliders+lamps + outer ring far skyline)
+  // Register exact legacy NYC street furniture & Times Square sign meshlets once
+  const rdr = backend.renderer;
+  const nycLampAsset = rdr ? rdr.registerMeshletAsset(buildNycLampMesh(), 'nyc-lamp') : null;
+  const nycSignalRAsset = rdr ? rdr.registerMeshletAsset(buildNycSignalMesh(1), 'nyc-signal-r') : null;
+  const nycSignalLAsset = rdr ? rdr.registerMeshletAsset(buildNycSignalMesh(-1), 'nyc-signal-l') : null;
+  const nycSubwayAsset = rdr ? rdr.registerMeshletAsset(buildNycSubwayMesh(), 'nyc-subway') : null;
+  const nycHydrantAsset = rdr ? rdr.registerMeshletAsset(buildNycHydrantMesh(), 'nyc-hydrant') : null;
+  const nycBenchAsset = rdr ? rdr.registerMeshletAsset(buildNycBenchMesh(), 'nyc-bench') : null;
+  const nycBusAsset = rdr ? rdr.registerMeshletAsset(buildNycBusMesh(), 'nyc-bus') : null;
+  const nycKioskAsset = rdr ? rdr.registerMeshletAsset(buildNycKioskMesh(), 'nyc-kiosk') : null;
+  const nycWasteAsset = rdr ? rdr.registerMeshletAsset(buildNycWasteMesh(), 'nyc-waste') : null;
+  const nycSignQuadAsset = rdr ? rdr.registerMeshletAsset(buildSignQuadMesh(), 'nyc-sign-quad') : null;
+  const nycTreeAssets: Partial<Record<NycTreeSpecies, MeshAssetHandle>> = {};
+  if (rdr) {
+    for (const sp of NYC_TREE_SPECIES) {
+      nycTreeAssets[sp.id] = rdr.registerMeshletAsset(buildNycTreeMesh(sp.id), `nyc-tree-${sp.id}`);
+    }
+  }
+
+  // 2. Stream real 1:1 city tiles around spawn:
+  //    - 3x3 near tiles (.ground.glb + .bld.glb + .col.json + ALL .props.json street trees/signals/signs/lamps)
+  //    - 9x9 outer .far.glb skyline ring (~1000 m horizon, matching streamer.ts farLoad = 1000 m!)
   if (tileIndex && assets) {
     const tileSize = tileIndex.tile || 256;
     const spawnIx = Math.floor(spawn.x / tileSize);
@@ -193,24 +206,21 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
 
     const nearKeys: string[] = [];
     const farKeys: string[] = [];
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      for (let dy = -4; dy <= 4; dy++) {
         const key = `${spawnIx + dx}_${spawnIy + dy}`;
         if (!tileIndex.tiles[key]) continue;
         if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) nearKeys.push(key);
-        else farKeys.push(key);
+        else if (Math.hypot(dx, dy) <= 3.65) farKeys.push(key);
       }
     }
 
-    const lampAsset = backend.getLampAsset();
-    const lampMat = new Matrix4();
-    const bbMat = new Matrix4();
-    const placedLampGrid = new Set<string>();
-    const placedBbGrid = new Set<string>();
+    const propMat = new Matrix4();
+    const placedLampLightGrid = new Set<string>();
     const spawnCoreX = spawn.x;
     const spawnCoreY = -spawn.z;
 
-    // Load 3x3 near tiles (real Manhattan roads + buildings + colliders + streetlamps)
+    // Load 3x3 near tiles (real Manhattan roads + buildings + colliders + ALL legacy street props)
     await runPool(nearKeys, 4, async (key) => {
       const entry = tileIndex.tiles[key];
       const hasGround = entry.files.includes(`${key}.ground.glb`);
@@ -233,12 +243,11 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
         world.addStaticInstance(groundHandle, identity, [1, 1, 1], SurfaceKind.RoadDeck, false);
       }
       if (bldHandle) {
-        world.addStaticInstance(bldHandle, identity, [1, 1, 1], SurfaceKind.CityBuilding, true);
+        world.addStaticInstance(bldHandle, identity, [1, 1, 1], SurfaceKind.CityBuilding, false);
         tileCount++;
       }
 
       if (colJson?.buildings) {
-        let bbIdx = 0;
         for (const b of colJson.buildings) {
           // Guard against concave courtyard OBBs overlapping the player spawn street
           const dSpawn = Math.hypot(b.cx - spawnCoreX, b.cy - spawnCoreY);
@@ -252,93 +261,104 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
             wallSurface,
           );
           buildingCount++;
+        }
+      }
 
-          // Mount glowing Times Square LED billboards cleanly ABOVE ground-floor storefronts (y >= 11 m)
-          const height = b.z1 - b.z0;
-          if (billboardAsset && height >= 20 && b.hx >= 6 && b.hy >= 5 && dSpawn < 420) {
-            const cellK = `${Math.round(b.cx / 42)}_${Math.round(b.cy / 42)}`;
-            if (!placedBbGrid.has(cellK)) {
-              placedBbGrid.add(cellK);
-              const cosY = Math.cos(b.yaw);
-              const sinY = Math.sin(b.yaw);
-              const faces = [
-                { ox: 0, oz: b.hy + 0.35, w: Math.min(b.hx * 0.68, 8.2), rot: b.yaw },
-                { ox: 0, oz: -(b.hy + 0.35), w: Math.min(b.hx * 0.68, 8.2), rot: b.yaw + Math.PI },
-              ];
-              for (const f of faces) {
-                const wx = b.cx + f.ox * cosY + f.oz * sinY;
-                const wz = -b.cy - f.ox * sinY + f.oz * cosY;
-                const bbH = Math.min(height * 0.18, 4.4);
-                const bbY = Math.max(11.5, Math.min(height - bbH - 1.5, 13.5 + (bbIdx % 3) * 4.2));
-                const c = BILLBOARD_PALETTE[(bbIdx + Math.abs(Math.round(wx))) % BILLBOARD_PALETTE.length];
-                const rh = f.rot * 0.5;
-                bbMat.compose(
-                  { x: wx, y: bbY, z: wz } as never,
-                  { x: 0, y: Math.sin(rh), z: 0, w: Math.cos(rh) } as never,
-                  { x: f.w, y: bbH, z: 0.22 } as never,
-                );
-                world.addStaticInstance(billboardAsset, bbMat, c, SurfaceKind.EmissiveLamp, false, 700 + bbIdx);
-                if (dSpawn < 260 && bbIdx % 2 === 0) {
-                  lampList.push(wx, Math.max(6.5, bbY - 2.5), wz, c[0], c[1], c[2], 30.0, 24.0);
-                }
-                bbIdx++;
-              }
+      if (propsJson) {
+        const gz = propsJson.z ?? 0;
+
+        // 2a. Cobra-head streetlamps + warm sodium avenue point lights
+        if (propsJson.lamp && nycLampAsset) {
+          for (let i = 0; i < propsJson.lamp.length; i++) {
+            const r = propsJson.lamp[i];
+            const lx = r[0], ly = r[1], heading = r[2] ?? 0;
+            setPropMatrix(propMat, lx, ly, gz, heading, 1, 1, 1);
+            world.addStaticInstance(nycLampAsset, propMat, [1, 1, 1], SurfaceKind.LegacyProp, false, i + 1, 7.5);
+
+            const cellKey = `${Math.round(lx / 20)}_${Math.round(ly / 20)}`;
+            if (!placedLampLightGrid.has(cellKey)) {
+              placedLampLightGrid.add(cellKey);
+              const armX = lx + Math.cos(heading) * 2.25;
+              const armY = ly + Math.sin(heading) * 2.25;
+              lampList.push(armX, gz + 8.6, -armY, 1.0, 0.58, 0.24, 68.0, 26.0);
             }
           }
         }
-      }
 
-      if (propsJson?.lamp) {
-        for (let i = 0; i < propsJson.lamp.length; i++) {
-          const [lx, ly, heading] = propsJson.lamp[i];
-          const wx = lx;
-          const wz = -ly;
-          // Thin streetlamps to a clean ~22 m spatial cell for rich golden-amber avenue pools
-          const cellKey = `${Math.round(wx / 22)}_${Math.round(wz / 22)}`;
-          if (placedLampGrid.has(cellKey)) continue;
-          placedLampGrid.add(cellKey);
-
-          const isWarm = (Math.abs(Math.round(wx * 0.1 + wz * 0.1)) % 4) !== 0;
-          if (isWarm) {
-            // Iconic Manhattan warm golden-orange sodium streetlamp pool (tight 26 m radius for deep contrast & fast froxels)
-            lampList.push(wx, 7.2, wz, 1.0, 0.52, 0.15, 48.0, 26.0);
-          } else {
-            // Crisp cool LED avenue streetlamp accent
-            lampList.push(wx, 7.2, wz, 0.72, 0.86, 1.0, 38.0, 24.0);
+        // 2b. Real NYC Street Trees (all 5 NYC Street Tree Census species)
+        if (propsJson.tree) {
+          for (let i = 0; i < propsJson.tree.length; i++) {
+            const r = propsJson.tree[i];
+            const tx = r[0], ty = r[1], yaw = r[2] ?? 0, sc = r[3] ?? 1;
+            const sp = nycTreeSpeciesOf(tx, ty);
+            const asset = nycTreeAssets[sp];
+            if (!asset) continue;
+            const hTree = Math.abs(Math.sin(tx * 12.9898 + ty * 78.233) * 43758.5453) % 1;
+            const sy = sc * (0.9 + 0.2 * ((Math.abs(yaw) * 7) % 1));
+            setPropMatrix(propMat, tx, ty, gz, yaw, sc, sy, sc);
+            world.addStaticInstance(asset, propMat, [hTree, -1.0, 0], SurfaceKind.LegacyProp, false, i + 1, 1.0);
           }
+        }
 
-          if (lampAsset) {
-            const half = heading * 0.5;
-            lampMat.compose(
-              { x: wx, y: 0, z: wz } as never,
-              { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } as never,
-              { x: 1, y: 1, z: 1 } as never,
-            );
-            world.addStaticInstance(lampAsset, lampMat, [1.0, 0.78, 0.42], SurfaceKind.EmissiveLamp, false);
-          }
-          // Add occasional glowing green/red intersection traffic signal lamps near street corners
-          if (signalAsset && (i % 9 === 0)) {
-            const green = (i & 1) === 0;
-            const half = heading * 0.5;
-            bbMat.compose(
-              { x: wx, y: 5.2, z: wz } as never,
-              { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } as never,
-              { x: 0.24, y: 0.24, z: 0.24 } as never,
-            );
+        // 2c. Real Animated NYC Traffic Signals (yellow poles + mast arms + cycling red/amber/green lenses)
+        if (propsJson.signal && nycSignalRAsset && nycSignalLAsset) {
+          for (let i = 0; i < propsJson.signal.length; i++) {
+            const r = propsJson.signal[i];
+            const sx = r[0], sy = r[1], heading = r[2] ?? 0;
+            const side = (r[3] ?? 1) >= 0 ? 1 : -1;
+            const group = r[4] ?? 0;
+            const phase = r[5] ?? 0;
+            setPropMatrix(propMat, sx, sy, gz, heading, 1, 1, 1);
             world.addStaticInstance(
-              signalAsset,
-              bbMat,
-              green ? [0.12, 1.6, 0.42] : [1.6, 0.12, 0.08],
-              SurfaceKind.EmissiveLamp,
+              side > 0 ? nycSignalRAsset : nycSignalLAsset,
+              propMat,
+              [-1.0, group, phase],
+              SurfaceKind.LegacyProp,
               false,
+              i + 1,
+              1.0,
             );
           }
         }
+
+        // 2d. Real Times Square LED Megascreens & Street-Level Neon Shop Signs (signAtlasTex!)
+        if (propsJson.sign && nycSignQuadAsset) {
+          for (let i = 0; i < propsJson.sign.length; i++) {
+            const r = propsJson.sign[i];
+            const sx = r[0], sy = r[1], sz = (r[2] ?? 6) + gz, yaw = r[3] ?? 0;
+            const w = r[4] ?? 4, h = r[5] ?? 2, kind = r[6] ?? 0;
+            const seed = (Math.abs(sx) * 0.137 + Math.abs(sy) * 0.291) % 1;
+            setPropMatrix(propMat, sx, sy, sz, yaw + Math.PI / 2, w, h, 1);
+            world.addStaticInstance(nycSignQuadAsset, propMat, [kind, seed, 0], SurfaceKind.SignAtlas, false, i + 1, 1.0);
+
+            // Big Times Square billboards (kind 0..7) cast subtle colored light onto the street below
+            if (kind < 8 && Math.hypot(sx - spawnCoreX, sy - spawnCoreY) < 260 && (i & 1) === 0) {
+              const lc = SIGN_LIGHT_RGB[kind] ?? SIGN_LIGHT_RGB[0];
+              lampList.push(sx, Math.max(gz + 6, sz - 2), -sy, lc[0], lc[1], lc[2], 24.0, 24.0);
+            }
+          }
+        }
+
+        // 2e. Subway entrances (green iron railings + glowing green globes), kiosks, bus shelters, hydrants, benches, waste
+        const placeSimple = (rows: number[][] | undefined, asset: MeshAssetHandle | null, glowGain: number) => {
+          if (!rows || !asset) return;
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            setPropMatrix(propMat, r[0], r[1], gz, r[2] ?? 0, 1, 1, 1);
+            world.addStaticInstance(asset, propMat, [1, 1, 1], SurfaceKind.LegacyProp, false, i + 1, glowGain);
+          }
+        };
+        placeSimple(propsJson.subway_entrance, nycSubwayAsset, 5.0);
+        placeSimple(propsJson.bus_stop, nycBusAsset, 3.0);
+        placeSimple(propsJson.kiosk, nycKioskAsset, 3.5);
+        placeSimple(propsJson.hydrant, nycHydrantAsset, 0.0);
+        placeSimple(propsJson.bench, nycBenchAsset, 0.0);
+        placeSimple(propsJson.waste, nycWasteAsset, 0.0);
       }
     });
 
-    // Load outer skyline ring (.far.glb, non-shadow-casting for ultra-fast iGPU skyline!)
-    await runPool(farKeys, 6, async (key) => {
+    // Load full 9x9 outer skyline ring (.far.glb, up to ~1000 m matching streamer.ts so horizon NEVER cuts off!)
+    await runPool(farKeys, 8, async (key) => {
       const entry = tileIndex.tiles[key];
       if (!entry.files.includes(`${key}.far.glb`)) return;
       const farHandle = await assets
@@ -452,7 +472,7 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
   let hasPrevPos = false;
   let lastLampUpdateX = 1e9;
   let lastLampUpdateZ = 1e9;
-  const MAX_STREETLAMP_LIGHTS = 48;
+  const MAX_STREETLAMP_LIGHTS = 36;
   const nearestLampIdx = new Int32Array(MAX_STREETLAMP_LIGHTS);
   const nearestLampDist2 = new Float32Array(MAX_STREETLAMP_LIGHTS);
   let nearestLampCount = 0;

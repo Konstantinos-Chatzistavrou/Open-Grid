@@ -345,12 +345,13 @@ export async function bootCustomWebGPUSession(
   let gameMode: 'race' | 'free' = opts.mode ?? 'race';
 
   const backend = new WebGPUGameBackend();
-  const [, , , catalogData, routeData] = await Promise.all([
+  const [, , , catalogData, routeData, cityIndexData] = await Promise.all([
     backend.init(canvas, opts),
     loadCore(),
     loadRapier(),
     fetchJson<{ cars: CatalogCarEntry[] }>('/data/cars/catalog.json'),
     fetchJson<RouteFile>(city.route),
+    fetchJson<{ spawn?: { x: number; y: number; z?: number; heading: number } }>(`${city.base}/index.json`).catch(() => null),
   ]);
 
   setLoadingStatus('Loading hero cars, rivals & meshlets…', 38);
@@ -431,7 +432,7 @@ export async function bootCustomWebGPUSession(
   }
 
   const routeSampler = buildRouteSampler(routeData);
-  const s0 = routeData.samples[0] ?? { x: 0, y: 0, z: 0, heading: 0 };
+  const s0 = cityIndexData?.spawn ?? routeData.samples[0] ?? { x: 0, y: 0, z: 0, heading: 0 };
   const spawnX = s0.x;
   const spawnZ = -s0.y;
   const spawnY = s0.z ?? 0;

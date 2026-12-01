@@ -172,9 +172,12 @@ function collectGeometry(document, warnings) {
 
   /** Flat vertex data, FLOATS_PER_VERTEX floats per vertex. */
   const vertexData = [];
+  /** Optional per-vertex aux vec4 (COLOR_0 / packed _BLD) when GLB carries vertex attributes. */
+  const auxData = [];
+  let hasAuxAttr = false;
   const dedupe = new Map();
   const primitives = [];
-  const scratchF32 = new Float32Array(FLOATS_PER_VERTEX);
+  const scratchF32 = new Float32Array(FLOATS_PER_VERTEX + 4);
   const scratchU32 = new Uint32Array(scratchF32.buffer);
 
   let sourceTriangles = 0;
@@ -185,11 +188,11 @@ function collectGeometry(document, warnings) {
   let mirroredNodes = 0;
 
   function vertexKey() {
-    // Exact bit pattern of the 8 floats: identical records dedupe, nothing else does.
-    return `${scratchU32[0]},${scratchU32[1]},${scratchU32[2]},${scratchU32[3]},${scratchU32[4]},${scratchU32[5]},${scratchU32[6]},${scratchU32[7]}`;
+    // Exact bit pattern of the 12 floats (pos, u, norm, v, aux4): identical records dedupe, nothing else does.
+    return `${scratchU32[0]},${scratchU32[1]},${scratchU32[2]},${scratchU32[3]},${scratchU32[4]},${scratchU32[5]},${scratchU32[6]},${scratchU32[7]},${scratchU32[8]},${scratchU32[9]},${scratchU32[10]},${scratchU32[11]}`;
   }
 
-  function emitVertex(px, py, pz, nx, ny, nz, u, v) {
+  function emitVertex(px, py, pz, nx, ny, nz, u, v, a0 = 1, a1 = 1, a2 = 1, a3 = 1) {
     scratchF32[0] = px;
     scratchF32[1] = py;
     scratchF32[2] = pz;
@@ -198,11 +201,16 @@ function collectGeometry(document, warnings) {
     scratchF32[5] = ny;
     scratchF32[6] = nz;
     scratchF32[7] = v;
+    scratchF32[8] = a0;
+    scratchF32[9] = a1;
+    scratchF32[10] = a2;
+    scratchF32[11] = a3;
     const key = vertexKey();
     const existing = dedupe.get(key);
     if (existing !== undefined) return existing;
     const index = vertexData.length / FLOATS_PER_VERTEX;
     vertexData.push(px, py, pz, u, nx, ny, nz, v);
+    auxData.push(a0, a1, a2, a3);
     dedupe.set(key, index);
     return index;
   }
@@ -210,8 +218,41 @@ function collectGeometry(document, warnings) {
   const positionScratch = [0, 0, 0];
   const normalScratch = [0, 0, 0];
   const uvScratch = [0, 0];
+  const colorScratch = [1, 1, 1, 1];
+  const bldScratch = [0, 0, 0, 0];
   const worldPosition = [0, 0, 0];
   const worldNormal = [0, 0, 0];
+
+  function packAux(colorAttr, bldAttr, idx, outAux) {
+    let r = 1, g = 1, b = 1, a = 1;
+    if (colorAttr) {
+      colorScratch[0] = 1; colorScratch[1] = 1; colorScratch[2] = 1; colorScratch[3] = 1;
+      colorAttr.getElement(idx, colorScratch);
+      r = colorScratch[0]; g = colorScratch[1]; b = colorScratch[2];
+      a = colorAttr.getElementSize() >= 4 ? colorScratch[3] : 1;
+    }
+    if (bldAttr) {
+      bldScratch[0] = 0; bldScratch[1] = 0; bldScratch[2] = 0; bldScratch[3] = 0;
+      bldAttr.getElement(idx, bldScratch);
+      const r8 = Math.max(0, Math.min(255, Math.round(r * 255)));
+      const g8 = Math.max(0, Math.min(255, Math.round(g * 255)));
+      const b8 = Math.max(0, Math.min(255, Math.round(b * 255)));
+      const a8 = Math.max(0, Math.min(255, Math.round(a * 255)));
+      const seed = Math.max(0, Math.min(0.9999, bldScratch[0]));
+      const floors = Math.max(0, Math.floor(bldScratch[1]));
+      const kind = Math.max(0, Math.min(15, Math.round(bldScratch[2])));
+      outAux[0] = r8 + g8 * 256 + b8 * 65536;
+      outAux[1] = a8 + seed;
+      outAux[2] = floors * 16 + kind;
+      outAux[3] = bldScratch[3];
+    } else {
+      outAux[0] = r;
+      outAux[1] = g;
+      outAux[2] = b;
+      outAux[3] = a;
+    }
+  }
+  const auxScratch = [1, 1, 1, 1];
 
   const defaultScene = root.getDefaultScene() || root.listScenes()[0] || null;
   const roots = defaultScene ? defaultScene.listChildren() : root.listNodes();
@@ -238,6 +279,9 @@ function collectGeometry(document, warnings) {
         }
         const normalAttribute = prim.getAttribute('NORMAL');
         const uvAttribute = prim.getAttribute('TEXCOORD_0');
+        const colorAttribute = prim.getAttribute('COLOR_0');
+        const bldAttribute = prim.getAttribute('_BLD');
+        if (colorAttribute || bldAttribute) hasAuxAttr = true;
         if (!uvAttribute) missingUvs++;
 
         const vertexCount = position.getCount();
@@ -269,6 +313,7 @@ function collectGeometry(document, warnings) {
               u = uvScratch[0];
               v = uvScratch[1];
             }
+            packAux(colorAttribute, bldAttribute, i, auxScratch);
             remap[i] = emitVertex(
               worldPosition[0],
               worldPosition[1],
@@ -278,6 +323,10 @@ function collectGeometry(document, warnings) {
               worldNormal[2],
               u,
               v,
+              auxScratch[0],
+              auxScratch[1],
+              auxScratch[2],
+              auxScratch[3],
             );
           }
           for (let t = 0; t < triangleCount; t++) {
@@ -340,6 +389,7 @@ function collectGeometry(document, warnings) {
                 u = uvScratch[0];
                 v = uvScratch[1];
               }
+              packAux(colorAttribute, bldAttribute, index, auxScratch);
               indices[t * 3 + slot] = emitVertex(
                 worldPositions[index * 3],
                 worldPositions[index * 3 + 1],
@@ -349,6 +399,10 @@ function collectGeometry(document, warnings) {
                 nz,
                 u,
                 v,
+                auxScratch[0],
+                auxScratch[1],
+                auxScratch[2],
+                auxScratch[3],
               );
             }
           }
@@ -366,6 +420,7 @@ function collectGeometry(document, warnings) {
 
   return {
     vertices: Float32Array.from(vertexData),
+    aux: hasAuxAttr ? Float32Array.from(auxData) : null,
     vertexCount: vertexData.length / FLOATS_PER_VERTEX,
     primitives,
     materials,
@@ -795,7 +850,7 @@ async function main() {
   if (options.v2) {
     flags |= OGMESH_FLAG_HAS_LOD_DAG | OGMESH_FLAG_HAS_TANGENTS;
     lodMetaFloats = Float32Array.from(lodMetaList);
-    tangentFloats = computeTangents(vertices, vertexCount, primitives);
+    tangentFloats = geometry.aux ?? computeTangents(vertices, vertexCount, primitives);
   }
 
   const { bytes, layout } = assemble({

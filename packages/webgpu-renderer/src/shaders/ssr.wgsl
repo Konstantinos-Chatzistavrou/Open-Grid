@@ -38,6 +38,8 @@ struct SsrParams {
   frameIndex: u32,
   resetHistory: u32,
   pad: u32,
+  planarViewProj: mat4x4<f32>,
+  carPosIntensity: vec4<f32>, // xyz = playerCarPos, w = planarIntensity (0 = off)
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -50,6 +52,7 @@ struct SsrParams {
 @group(0) @binding(7) var histSsrTex: texture_2d<f32>;
 @group(0) @binding(8) var envCubeTex: texture_cube<f32>;
 @group(0) @binding(9) var linearSampler: sampler;
+@group(0) @binding(10) var planarTex: texture_2d<f32>;
 
 struct VsOut {
   @builtin(position) pos: vec4<f32>,
@@ -75,6 +78,23 @@ const PI: f32 = 3.14159265359;
 fn ign(pixel: vec2<f32>, frameIdx: u32) -> f32 {
   let p = pixel + vec2<f32>(f32(frameIdx % 64u) * 5.588238, f32(frameIdx % 64u) * 2.718281);
   return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+fn ssrHash21(p: vec2<f32>) -> f32 {
+  var q = fract(p * vec2<f32>(0.1031, 0.1030));
+  q = q + dot(q, q.yx + 33.33);
+  return fract((q.x + q.y) * q.x);
+}
+
+fn ssrNoise(p: vec2<f32>) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(ssrHash21(i), ssrHash21(i + vec2<f32>(1.0, 0.0)), u.x),
+    mix(ssrHash21(i + vec2<f32>(0.0, 1.0)), ssrHash21(i + vec2<f32>(1.0, 1.0)), u.x),
+    u.y,
+  );
 }
 
 fn reconstructWorldPos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
@@ -115,20 +135,64 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
 
   let nr = textureLoad(normalRoughTex, fullCoord, 0);
   let roughness = clamp(nr.w, 0.04, 1.0);
+  let worldPos = reconstructWorldPos(fin.uv, depth);
+  let linearZ = frame.cameraPos.w / max(depth, 1e-6);
+  var N = normalize(nr.xyz * 2.0 - 1.0 + vec3<f32>(0.0, 1e-5, 0.0));
+  let isRoad = abs(worldPos.y) < 0.25 && N.y > 0.88;
+  let planarInt = sp.carPosIntensity.w;
+
+  // Legacy 1:1 Hybrid Planar + SSR Wet-Road Reflection path (exact port of web/src/fx/depthFx.ts + road_reflections.wgsl)
+  if (planarInt > 0.01) {
+    if (!isRoad || linearZ > 210.0) {
+      return vec4<f32>(0.0);
+    }
+    let V = normalize(frame.cameraPos.xyz - worldPos);
+    let cdx = worldPos.x - sp.carPosIntensity.x;
+    let cdz = worldPos.z - sp.carPosIntensity.z;
+    let carDist2 = cdx * cdx + cdz * cdz;
+    let underChassis = smoothstep(2.05 * 2.05, 0.85 * 0.85, carDist2);
+    let roadSpecOcc = 1.0 - underChassis * 0.88;
+
+    let wp = vec2<f32>(worldPos.x, -worldPos.z);
+    let pLo = ssrNoise(wp * 0.068 + vec2<f32>(3.1, 9.4));
+    let pMid = ssrNoise(wp * 0.19 + vec2<f32>(5.3, 1.7));
+    let pud = smoothstep(0.50, 0.68, pLo * 0.72 + pMid * 0.28);
+    // High-frequency wet asphalt micro-shimmer matching legacy road_reflections.wgsl (crisp mirror-on-asphalt, not wide waves)
+    let rMicro = (ssrNoise(wp * 6.8) * 0.65 + ssrNoise(wp * 15.5) * 0.35) - 0.5;
+    let rippleX = rMicro * 0.0085 * (1.0 - pud * 0.72);
+    let nRoad = normalize(vec3<f32>(rippleX, 1.0, rippleX));
+    let ndotv = clamp(abs(dot(nRoad, V)), 0.0, 1.0);
+    let fresnel = pow(1.0 - ndotv, 2.4);
+    let wetWeight = mix(mix(0.06, 0.32, fresnel), mix(0.58, 0.96, fresnel), pud) * roadSpecOcc;
+
+    // Project road point through mirrored planar reflection camera
+    let pClip = sp.planarViewProj * vec4<f32>(worldPos, 1.0);
+    let invW = 1.0 / max(pClip.w, 0.001);
+    let pNdc = pClip.xy * invW;
+    let pUvRaw = vec2<f32>(pNdc.x * 0.5 + 0.5, 0.5 - pNdc.y * 0.5);
+    let pUv = pUvRaw + vec2<f32>(rippleX * 0.68, rippleX * 1.12);
+    let inBounds = step(0.005, pUv.x) * step(pUv.x, 0.995) * step(0.005, pUv.y) * step(pUv.y, 0.995) * step(0.05, pClip.w);
+    let pSample0 = textureSampleLevel(planarTex, linearSampler, clamp(pUv, vec2<f32>(0.002), vec2<f32>(0.998)), 0.0).rgb;
+    let streakOff = mix(0.012, 0.003, pud);
+    let pSample1 = textureSampleLevel(planarTex, linearSampler, clamp(pUv + vec2<f32>(0.0, streakOff), vec2<f32>(0.002), vec2<f32>(0.998)), 0.0).rgb;
+    let pSample2 = textureSampleLevel(planarTex, linearSampler, clamp(pUv - vec2<f32>(0.0, streakOff), vec2<f32>(0.002), vec2<f32>(0.998)), 0.0).rgb;
+    let pSample = pSample0 * 0.50 + (pSample1 + pSample2) * 0.25;
+    let pLuma = dot(pSample, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let pSafe = pSample * min(1.0, 6.5 / max(pLuma, 0.001));
+    let distFade = 1.0 - smoothstep(55.0, 195.0, linearZ);
+    let planarRgb = pSafe * (wetWeight * inBounds * distFade * planarInt);
+    return vec4<f32>(max(planarRgb, vec3<f32>(0.0)), clamp(wetWeight * inBounds * distFade, 0.0, 1.0));
+  }
+
   // Skip matte surfaces (> 0.62 roughness) — they use cubemap IBL + SSGI instead
   if (roughness > 0.62) {
     return vec4<f32>(0.0);
   }
-
-  let worldPos = reconstructWorldPos(fin.uv, depth);
-  let linearZ = frame.cameraPos.w / max(depth, 1e-6);
   if (linearZ > 220.0) {
     return vec4<f32>(0.0);
   }
 
-  var N = normalize(nr.xyz * 2.0 - 1.0 + vec3<f32>(0.0, 1e-5, 0.0));
   // Subtle micro water ripple on flat wet asphalt puddles
-  let isRoad = abs(worldPos.y) < 0.12 && N.y > 0.92;
   if (isRoad && frame.sunColorWetness.w > 0.05) {
     let t = frame.camForward.w;
     let rip = sin(worldPos.x * 5.2 + t * 1.4) * cos(worldPos.z * 2.1 - t * 1.1);

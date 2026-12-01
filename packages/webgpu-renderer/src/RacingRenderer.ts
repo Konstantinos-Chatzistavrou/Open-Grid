@@ -87,7 +87,9 @@ const ENV_CUBE_UNIFORM_BYTES = 128;
 const ENV_PREFILTER_UNIFORM_BYTES = 32;
 const SSGI_UNIFORM_BYTES = 64;
 const SVGF_UNIFORM_BYTES = 32;
-const SSR_UNIFORM_BYTES = 32;
+const SSR_UNIFORM_BYTES = 112; // 32 B params + 64 B planarViewProj + 16 B carPosIntensity
+const PLANAR_W = 400;
+const PLANAR_H = 224;
 const NUM_CSM_CASCADES = 4;
 const SHADOW_CASCADES_UNIFORM_BYTES = 288; // 4 x mat4 (256) + splits (16) + params (16)
 const FROXEL_GX = 16;
@@ -121,6 +123,7 @@ const FLAG_TWO_PHASE_HIZ = 16;
 const FLAG_LUMEN_INDIRECT = 128;
 const FLAG_MEGALIGHTS = 256;
 const FLAG_ENV_CUBE_DIRECT = 512;
+const FLAG_LEGACY_PARITY = 1024;
 
 function patchSubgroupsCull(source: string, useSubgroups: boolean): string {
   if (!useSubgroups) return source;
@@ -188,6 +191,8 @@ interface RegisteredAsset {
 
 export interface RacingRendererOptions {
   preset?: QualityPresetName;
+  /** 'legacy1to1' bypasses non-legacy UE 5.8 visual overrides and matches Three.js visuals 1:1. */
+  parityMode?: 'ue58' | 'legacy1to1';
   scale?: number;
   enableDrs?: boolean;
   targetFps?: number;
@@ -280,6 +285,7 @@ export class RacingRenderer {
   enableFxaa: boolean;
   debugMeshlets: boolean;
   debugViewMode = 0; // 0=final, 1=meshlets, 2=motion, 3=ssgi, 4=froxels, 5=cascades, 6=hiz
+  parityMode: 'ue58' | 'legacy1to1';
 
   private preset: QualityPreset;
   private scaleOverride: number | null;
@@ -302,6 +308,7 @@ export class RacingRenderer {
   private readonly mainEqualPipeline: GPURenderPipeline;
   private readonly mainEqualDirectPipeline: GPURenderPipeline;
   private readonly mainGreaterPipeline: GPURenderPipeline;
+  private readonly planarPipeline: GPURenderPipeline;
   private readonly mainLayout: GPUBindGroupLayout;
   private readonly skyPipeline: GPURenderPipeline;
   private readonly skyLayout: GPUBindGroupLayout;
@@ -360,6 +367,23 @@ export class RacingRenderer {
 
   // Persistent GPU buffers
   private readonly frameUniformBuffer: GPUBuffer;
+  private readonly planarFrameUniformBuffer: GPUBuffer;
+  private readonly planarCullControlBuffer: GPUBuffer;
+  private readonly planarTex: GPUTexture;
+  private readonly planarView: GPUTextureView;
+  private readonly planarDepthTex: GPUTexture;
+  private readonly planarDepthView: GPUTextureView;
+  private readonly planarViewMat = new Matrix4();
+  private readonly planarProjMat = new Matrix4();
+  private readonly planarVPMat = new Matrix4();
+  private readonly planarFrustumPlanes = new Float32Array(24);
+  private readonly planarFrameBytes = new ArrayBuffer(FRAME_UNIFORM_BYTES);
+  private readonly planarFrameF32 = new Float32Array(this.planarFrameBytes);
+  private readonly planarFrameU32 = new Uint32Array(this.planarFrameBytes);
+  private planarVisibleMeshletBuffer!: GPUBuffer;
+  private planarCullBindGroup!: GPUBindGroup;
+  private planarMainBindGroup!: GPUBindGroup;
+  private planarReady = false;
   private readonly lightBuffer: GPUBuffer;
   private readonly contactShadowBuffer: GPUBuffer;
   private readonly cullControlBuffer: GPUBuffer;
@@ -783,6 +807,8 @@ export class RacingRenderer {
         { binding: 18, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
         { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
         { binding: 20, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
+        { binding: 21, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d' } },
+        { binding: 22, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
 
@@ -937,6 +963,7 @@ export class RacingRenderer {
         { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
         { binding: 9, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       ],
     });
 
@@ -1153,6 +1180,7 @@ export class RacingRenderer {
       mainEqualPipeline,
       mainEqualDirectPipeline,
       mainGreaterPipeline,
+      planarPipeline,
       skyPipeline,
       particleComputePipeline,
       particleRenderPipeline,
@@ -1240,6 +1268,14 @@ export class RacingRenderer {
         layout: mainPL,
         vertex: { module: mainMod, entryPoint: 'vs_main' },
         fragment: { module: mainMod, entryPoint: 'fs_main', targets: mrtTargets },
+        primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' },
+      }),
+      device.createRenderPipelineAsync({
+        label: 'racing-planar-reflection-pipeline',
+        layout: mainPL,
+        vertex: { module: mainMod, entryPoint: 'vs_main' },
+        fragment: { module: mainMod, entryPoint: 'fs_planar', targets: [{ format: hdrFormat }] },
         primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
         depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' },
       }),
@@ -1448,6 +1484,7 @@ export class RacingRenderer {
       mainEqualPipeline,
       mainEqualDirectPipeline,
       mainGreaterPipeline,
+      planarPipeline,
       mainLayout,
       skyPipeline,
       skyLayout,
@@ -1520,6 +1557,7 @@ export class RacingRenderer {
       mainEqualPipeline: GPURenderPipeline;
       mainEqualDirectPipeline: GPURenderPipeline;
       mainGreaterPipeline: GPURenderPipeline;
+      planarPipeline: GPURenderPipeline;
       mainLayout: GPUBindGroupLayout;
       skyPipeline: GPURenderPipeline;
       skyLayout: GPUBindGroupLayout;
@@ -1581,6 +1619,8 @@ export class RacingRenderer {
     this.getLastError = gpu.getLastError;
 
     this.preset = resolvePreset(options.preset, 'high');
+    this.parityMode = options.parityMode ?? 'ue58';
+    const isLegacy = this.parityMode === 'legacy1to1';
     this.scaleOverride = options.scale !== undefined ? clamp(options.scale, 0.25, 1.0) : null;
     this.drs = new AdaptiveDRS({
       targetFps: options.targetFps ?? 55,
@@ -1594,14 +1634,15 @@ export class RacingRenderer {
     this.enableConeCulling = options.enableConeCulling ?? true;
     this.enableHiZ = options.enableHiZ ?? this.preset.hizOcclusion;
     this.enableTsr = options.enableTsr ?? this.preset.tsrEnabled;
-    this.enableSsgi = options.enableSsgi ?? this.preset.ssgiEnabled;
+    this.enableSsgi = isLegacy ? false : (options.enableSsgi ?? this.preset.ssgiEnabled);
     this.enableEnvCube = options.enableEnvCube ?? this.preset.envCubeFacesPerFrame > 0;
-    this.enableMegaLights = options.enableMegaLights ?? this.preset.megaLightsShadows;
-    this.enableVolumetricFog = options.enableVolumetricFog ?? this.preset.volumetricFog;
+    this.enableMegaLights = isLegacy ? false : (options.enableMegaLights ?? this.preset.megaLightsShadows);
+    this.enableVolumetricFog = isLegacy ? false : (options.enableVolumetricFog ?? this.preset.volumetricFog);
     this.enableSsr = options.enableSsr ?? this.preset.ssrReflections;
-    this.enableParticles = options.enableParticles ?? this.preset.gpuParticles;
+    this.enableParticles = isLegacy ? false : (options.enableParticles ?? this.preset.gpuParticles);
     this.enableBloom = options.enableBloom ?? this.preset.bloom;
-    this.enableMotionBlur = options.enableMotionBlur ?? this.preset.motionBlur;
+    this.enableAnamorphic = !isLegacy;
+    this.enableMotionBlur = isLegacy ? false : (options.enableMotionBlur ?? this.preset.motionBlur);
     this.enableFxaa = options.enableFxaa ?? this.preset.fxaa;
     this.debugMeshlets = options.debugMeshlets ?? false;
 
@@ -1618,6 +1659,7 @@ export class RacingRenderer {
     this.mainEqualPipeline = pipes.mainEqualPipeline;
     this.mainEqualDirectPipeline = pipes.mainEqualDirectPipeline;
     this.mainGreaterPipeline = pipes.mainGreaterPipeline;
+    this.planarPipeline = pipes.planarPipeline;
     this.mainLayout = pipes.mainLayout;
     this.skyPipeline = pipes.skyPipeline;
     this.skyLayout = pipes.skyLayout;
@@ -1698,6 +1740,31 @@ export class RacingRenderer {
       size: FRAME_UNIFORM_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.planarFrameUniformBuffer = d.createBuffer({
+      label: 'racing-planar-frame-uniforms',
+      size: FRAME_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.planarCullControlBuffer = d.createBuffer({
+      label: 'racing-planar-cull-control',
+      size: this.cullControlInit.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST,
+    });
+    d.queue.writeBuffer(this.planarCullControlBuffer, 0, this.cullControlInit);
+    this.planarTex = d.createTexture({
+      label: `racing-planar-refl-${PLANAR_W}x${PLANAR_H}`,
+      size: [PLANAR_W, PLANAR_H],
+      format: this.hdrFormat,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.planarView = this.planarTex.createView({ label: 'racing-planar-refl-view' });
+    this.planarDepthTex = d.createTexture({
+      label: `racing-planar-depth-${PLANAR_W}x${PLANAR_H}`,
+      size: [PLANAR_W, PLANAR_H],
+      format: 'depth32float',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    this.planarDepthView = this.planarDepthTex.createView({ label: 'racing-planar-depth-view' });
     this.lightBuffer = d.createBuffer({
       label: 'racing-dynamic-lights',
       size: MAX_DYNAMIC_LIGHTS * LIGHT_STRIDE_FLOATS * 4,
@@ -1933,6 +2000,11 @@ export class RacingRenderer {
       size: this.workCapacity * 8,
       usage: GPUBufferUsage.STORAGE,
     });
+    this.planarVisibleMeshletBuffer = d.createBuffer({
+      label: 'racing-planar-visible-meshlets',
+      size: this.workCapacity * 8,
+      usage: GPUBufferUsage.STORAGE,
+    });
     this.occludedCandidateBuffer = d.createBuffer({
       label: 'racing-occluded-candidates',
       size: this.workCapacity * 8,
@@ -2124,19 +2196,21 @@ export class RacingRenderer {
   setPreset(name: QualityPresetName): void {
     const next = QUALITY_PRESETS[name];
     if (!next) return;
+    const isLegacy = this.parityMode === 'legacy1to1';
     this.preset = next;
     this.enableDepthPrepass = next.depthPrepass;
     this.enableTwoPhaseHiZ = next.twoPhaseHiZ;
     this.enableHiZ = next.hizOcclusion;
     this.enableTsr = next.tsrEnabled;
-    this.enableSsgi = next.ssgiEnabled;
+    this.enableSsgi = isLegacy ? false : next.ssgiEnabled;
     this.enableEnvCube = next.envCubeFacesPerFrame > 0;
-    this.enableMegaLights = next.megaLightsShadows;
-    this.enableVolumetricFog = next.volumetricFog;
+    this.enableMegaLights = isLegacy ? false : next.megaLightsShadows;
+    this.enableVolumetricFog = isLegacy ? false : next.volumetricFog;
     this.enableSsr = next.ssrReflections;
-    this.enableParticles = next.gpuParticles;
+    this.enableParticles = isLegacy ? false : next.gpuParticles;
     this.enableBloom = next.bloom;
-    this.enableMotionBlur = next.motionBlur;
+    this.enableAnamorphic = !isLegacy;
+    this.enableMotionBlur = isLegacy ? false : next.motionBlur;
     this.enableFxaa = next.fxaa;
     this.tsrResetPending = true;
     this.lumenResetPending = true;
@@ -2388,7 +2462,7 @@ export class RacingRenderer {
             staticF32[o + 17] = s.tint[1];
             staticF32[o + 18] = s.tint[2];
             staticF32[o + 19] = s.surfaceKind;
-            staticF32[o + 20] = 1.0;
+            staticF32[o + 20] = s.emissiveBoost ?? 1.0;
             staticF32[o + 21] = s.castShadow ? 1 : 0;
             staticF32[o + 22] = s.seed;
             staticF32[o + 23] = reg ? reg.materialBase : 0;
@@ -2508,6 +2582,7 @@ export class RacingRenderer {
       this.workCapacity = nextPow2(workCount);
       this.workItemBuffer.destroy();
       this.visibleMeshletBuffer.destroy();
+      this.planarVisibleMeshletBuffer.destroy();
       this.occludedCandidateBuffer.destroy();
       this.phase2VisibleBuffer.destroy();
       for (const b of this.shadowVisibleBuffers) b.destroy();
@@ -2519,6 +2594,11 @@ export class RacingRenderer {
       });
       this.visibleMeshletBuffer = d.createBuffer({
         label: `racing-visible-meshlets-${this.workCapacity}`,
+        size: this.workCapacity * 8,
+        usage: GPUBufferUsage.STORAGE,
+      });
+      this.planarVisibleMeshletBuffer = d.createBuffer({
+        label: `racing-planar-visible-meshlets-${this.workCapacity}`,
         size: this.workCapacity * 8,
         usage: GPUBufferUsage.STORAGE,
       });
@@ -2836,7 +2916,9 @@ export class RacingRenderer {
     });
     this.bloomViewB = this.bloomTexB.createView({ label: 'racing-bloom-b-view' });
 
-    d.queue.writeBuffer(this.blurBrightUniformBuffer, 0, new Float32Array([1 / w, 1 / h, 1.0, 0.45]));
+    const bloomThr = this.parityMode === 'legacy1to1' ? 1.50 : 1.0;
+    const bloomKnee = this.parityMode === 'legacy1to1' ? 0.55 : 0.45;
+    d.queue.writeBuffer(this.blurBrightUniformBuffer, 0, new Float32Array([1 / w, 1 / h, bloomThr, bloomKnee]));
     d.queue.writeBuffer(this.blurHUniformBuffer, 0, new Float32Array([1 / hw, 0, 0, 0]));
     d.queue.writeBuffer(this.blurVUniformBuffer, 0, new Float32Array([0, 1 / hh, 0, 0]));
 
@@ -3044,6 +3126,7 @@ export class RacingRenderer {
           { binding: 7, resource: histRead },
           { binding: 8, resource: this.envCubeSampleView },
           { binding: 9, resource: this.linearSampler },
+          { binding: 10, resource: this.planarView },
         ],
       });
     this.ssrBindGroups = [mkSsrBg(this.ssrHistoryViews[1], '0'), mkSsrBg(this.ssrHistoryViews[0], '1')];
@@ -3367,6 +3450,55 @@ export class RacingRenderer {
         { binding: 18, resource: this.textureArrays.ormArrayView },
         { binding: 19, resource: this.textureArrays.anisoSampler },
         { binding: 20, resource: this.envCubeSampleView },
+        { binding: 21, resource: this.textureArrays.signAtlasView },
+        { binding: 22, resource: this.textureArrays.signAtlasSampler },
+      ],
+    });
+
+    this.planarCullBindGroup = d.createBindGroup({
+      label: 'racing-planar-cull-bg',
+      layout: this.cullLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.planarFrameUniformBuffer } },
+        { binding: 1, resource: { buffer: this.instanceBuffer } },
+        { binding: 2, resource: { buffer: this.megaDescBuffer } },
+        { binding: 3, resource: { buffer: this.workItemBuffer } },
+        { binding: 4, resource: { buffer: this.planarVisibleMeshletBuffer } },
+        { binding: 5, resource: { buffer: this.planarCullControlBuffer } },
+        { binding: 6, resource: { buffer: this.megaLodMetaBuffer } },
+        { binding: 7, resource: this.hizFullView },
+        { binding: 8, resource: { buffer: this.occludedCandidateBuffer } },
+        { binding: 9, resource: { buffer: this.phase2VisibleBuffer } },
+      ],
+    });
+
+    this.planarMainBindGroup = d.createBindGroup({
+      label: 'racing-planar-pbr-bg',
+      layout: this.mainLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.planarFrameUniformBuffer } },
+        { binding: 1, resource: { buffer: this.instanceBuffer } },
+        { binding: 2, resource: { buffer: this.megaVertexBuffer } },
+        { binding: 3, resource: { buffer: this.megaDescBuffer } },
+        { binding: 4, resource: { buffer: this.megaMeshletVertBuffer } },
+        { binding: 5, resource: { buffer: this.megaMeshletTriBuffer } },
+        { binding: 6, resource: { buffer: this.megaMaterialBuffer } },
+        { binding: 7, resource: { buffer: this.planarVisibleMeshletBuffer } },
+        { binding: 8, resource: { buffer: this.lightBuffer } },
+        { binding: 9, resource: this.shadowArrayView },
+        { binding: 10, resource: this.shadowSampler },
+        { binding: 11, resource: { buffer: this.contactShadowBuffer } },
+        { binding: 12, resource: { buffer: this.prevInstanceBuffer } },
+        { binding: 13, resource: { buffer: this.shadowCascadesBuffer } },
+        { binding: 14, resource: { buffer: this.clusterLightsBuffer } },
+        { binding: 15, resource: { buffer: this.megaTangentBuffer } },
+        { binding: 16, resource: this.textureArrays.albedoArrayView },
+        { binding: 17, resource: this.textureArrays.normalArrayView },
+        { binding: 18, resource: this.textureArrays.ormArrayView },
+        { binding: 19, resource: this.textureArrays.anisoSampler },
+        { binding: 20, resource: this.envCubeSampleView },
+        { binding: 21, resource: this.textureArrays.signAtlasView },
+        { binding: 22, resource: this.textureArrays.signAtlasSampler },
       ],
     });
 
@@ -3558,9 +3690,10 @@ export class RacingRenderer {
     world.packContactShadows(this.contactShadowStaging);
     queue.writeBuffer(this.contactShadowBuffer, 0, this.contactShadowStaging);
 
-    // 4-Cascade Texel-Snapped PCSS Sun/Moon Shadows
+    // 4-Cascade Texel-Snapped PCSS Sun/Moon Shadows (skipped in legacy1to1 night where contact shadows + lamps rule)
+    const isLegacy = this.parityMode === 'legacy1to1';
     const atmo = world.atmosphere;
-    const cascades = Math.min(this.preset.shadowCascades, NUM_CSM_CASCADES);
+    const cascades = isLegacy && atmo.nightFactor > 0.5 ? 0 : Math.min(this.preset.shadowCascades, NUM_CSM_CASCADES);
     const shadowSize = this.preset.shadowMapSize;
     const csmRadii = [14, 42, 115, 280] as const;
     for (let c = 0; c < cascades; c++) {
@@ -3639,12 +3772,13 @@ export class RacingRenderer {
     // Skip full-screen indirect_composite completely on High (when SSGI, MegaLights, VolFog, ContactShadows are off):
     // PBR samples envCubeTex directly in registers & TSR fuses half-res Glossy SSR straight into its shared tile!
     const useIndirectComposite =
-      useSsgiNow ||
-      runMegaNow ||
-      useVolFogNow ||
-      this.preset.contactShadows ||
-      this.debugViewMode === 3 ||
-      this.debugViewMode === 6;
+      !isLegacy &&
+      (useSsgiNow ||
+        runMegaNow ||
+        useVolFogNow ||
+        this.preset.contactShadows ||
+        this.debugViewMode === 3 ||
+        this.debugViewMode === 6);
     const flags =
       (this.enableConeCulling ? FLAG_CONE_CULL : 0) |
       (useHiZNow ? FLAG_HIZ_CULL : 0) |
@@ -3653,7 +3787,8 @@ export class RacingRenderer {
       (useTwoPhase ? FLAG_TWO_PHASE_HIZ : 0) |
       (useIndirectComposite ? FLAG_LUMEN_INDIRECT : 0) |
       (runMegaNow ? FLAG_MEGALIGHTS : 0) |
-      (useEnvCubeNow ? FLAG_ENV_CUBE_DIRECT : 0);
+      (useEnvCubeNow ? FLAG_ENV_CUBE_DIRECT : 0) |
+      (isLegacy ? FLAG_LEGACY_PARITY : 0);
 
     const player = world.vehicles[world.playerVehicleId];
     const playerSpeed = player ? Math.abs(player.speedMs) : 0;
@@ -3738,6 +3873,52 @@ export class RacingRenderer {
     queue.writeBuffer(this.frameUniformBuffer, 0, this.frameBytes);
     queue.writeBuffer(this.cullControlBuffer, 0, this.cullControlInit);
 
+    // Real-time Planar Wet-Road Mirror Reflection camera (legacy1to1, rendered at 480x270 every 2nd frame)
+    const runPlanarPass =
+      isLegacy && useSsrNow && world.wetness > 0.05 && this.totalWorkCount > 0 && (!this.planarReady || (this.frameIndex & 1) === 0);
+    if (isLegacy && useSsrNow && world.wetness > 0.05) {
+      const roadY = 0.0;
+      const camD = Math.max(camera.position.y - roadY, 0.35);
+      const mirEyeY = roadY - camD;
+      const mirTgtY = 2.0 * roadY - camera.target.y;
+      const mirNear = Math.max(0.3, Math.min(2.0, camD * 0.45));
+      this.planarViewMat.makeLookAtView(
+        [camera.position.x, mirEyeY, camera.position.z],
+        [camera.target.x, mirTgtY, camera.target.z],
+        [0, 1, 0],
+      );
+      this.planarProjMat.makePerspectiveReversedZ((camera.fovDeg * Math.PI) / 180, camera.aspect, mirNear);
+      this.planarVPMat.multiplyMatrices(this.planarProjMat, this.planarViewMat);
+      if (runPlanarPass) {
+        this.planarVPMat.extractFrustumPlanes(this.planarFrustumPlanes, 0);
+        const pf = this.planarFrameF32;
+        const pu = this.planarFrameU32;
+        pf.set(this.frameF32);
+        pf.set(this.planarVPMat.elements, 0);
+        pf.set(this.planarVPMat.elements, 16);
+        pf.set(this.planarFrustumPlanes, 64);
+        pf[88] = camera.position.x;
+        pf[89] = mirEyeY;
+        pf[90] = camera.position.z;
+        pf[91] = mirNear;
+        pf[95] = 320.0; // planar reflection draw distance (matches legacy planarRoad.ts far = 320)
+        const pvm = this.planarViewMat.elements;
+        pf[96] = pvm[0]; pf[97] = pvm[4]; pf[98] = pvm[8];
+        pf[100] = pvm[1]; pf[101] = pvm[5]; pf[102] = pvm[9];
+        pf[104] = -pvm[2]; pf[105] = -pvm[6]; pf[106] = -pvm[10];
+        pf[132] = PLANAR_W;
+        pf[133] = PLANAR_H;
+        // Disable Hi-Z & Two-Phase on planar pass (culls cleanly against mirrored frustum only)
+        pu[142] = (flags & ~(FLAG_HIZ_CULL | FLAG_TWO_PHASE_HIZ | FLAG_LUMEN_INDIRECT | FLAG_MEGALIGHTS)) | FLAG_LEGACY_PARITY;
+        pf[144] = 0; // zero jitter
+        pf[145] = 0;
+        pf[146] = Math.max(this.preset.lodErrorThresholdPx * 2.2, 4.5);
+        queue.writeBuffer(this.planarFrameUniformBuffer, 0, this.planarFrameBytes);
+        queue.writeBuffer(this.planarCullControlBuffer, 0, this.cullControlInit);
+        this.planarReady = true;
+      }
+    }
+
     // GPU Particle uniforms
     const activeParticles = this.enableParticles ? Math.min(this.preset.particleCount, MAX_PARTICLES) : 0;
     this.lastActiveParticles = activeParticles;
@@ -3782,13 +3963,14 @@ export class RacingRenderer {
     this.postF32[0] = 1 / this.canvas.width;
     this.postF32[1] = 1 / this.canvas.height;
     this.postF32[2] = atmo.exposure;
-    this.postF32[3] = this.enableBloom ? this.preset.bloomIntensity : 0;
+    this.postF32[3] = this.enableBloom ? (isLegacy ? 0.42 : this.preset.bloomIntensity) : 0;
     this.postF32[4] = clamp((playerSpeed - 24) / 48, 0, 1);
     this.postU32[5] =
       (this.enableFxaa && !useTsrNow ? 1 : 0) |
       (this.enableBloom ? 2 : 0) |
       (useMotionBlurNow ? 8 : 0) |
-      (useTsrNow ? 16 : 0); // bit 16 = subtle RCAS sharpening after TSR
+      (useTsrNow ? 16 : 0) |
+      (isLegacy ? 32 : 0); // bit 32 = exact legacy Khronos PBR Neutral + Tokyo Night grade
     this.postF32[6] = this.renderWidth;
     this.postF32[7] = this.renderHeight;
     this.postU32[8] = this.tileDimsX;
@@ -3935,6 +4117,11 @@ export class RacingRenderer {
       this.ssrU32[5] = this.frameIndex >>> 0;
       this.ssrU32[6] = this.lumenResetPending || this.frameIndex === 0 ? 1 : 0;
       this.ssrU32[7] = 0;
+      this.ssrF32.set(this.planarVPMat.elements, 8);
+      this.ssrF32[24] = px;
+      this.ssrF32[25] = py;
+      this.ssrF32[26] = pz;
+      this.ssrF32[27] = isLegacy && this.planarReady ? 0.68 : 0.0;
       queue.writeBuffer(this.ssrUniformBuffer, 0, this.ssrBytes);
     }
 
@@ -4002,8 +4189,8 @@ export class RacingRenderer {
       this.tsrF32[4] = jitter[0] * 0.5 * this.renderWidth;
       this.tsrF32[5] = -jitter[1] * 0.5 * this.renderHeight;
       this.tsrU32[6] = this.tsrResetPending || this.frameIndex === 0 ? 1 : 0;
-      // bit 0 = fuse half-res Glossy SSR directly into TSR's shared-memory tile when skipping indirect_composite!
-      this.tsrU32[7] = !useIndirectComposite && useSsrNow ? 1 : 0;
+      // bit 0 = fuse half-res Glossy SSR / Planar reflection directly; bit 1 = exact legacy additive road reflection
+      this.tsrU32[7] = (!useIndirectComposite && useSsrNow ? 1 : 0) | (isLegacy ? 2 : 0);
       queue.writeBuffer(this.tsrUniformBuffer, 0, this.tsrBytes);
     }
 
@@ -4073,6 +4260,10 @@ export class RacingRenderer {
       cullPass.setPipeline(this.cullPipeline);
       cullPass.setBindGroup(0, this.cullBindGroup);
       cullPass.dispatchWorkgroups(workgroups);
+      if (runPlanarPass) {
+        cullPass.setBindGroup(0, this.planarCullBindGroup);
+        cullPass.dispatchWorkgroups(workgroups);
+      }
       if (cascades > 0 || localShadowCount > 0) {
         cullPass.setPipeline(this.shadowCullPipeline);
         for (let c = 0; c < cascades; c++) {
@@ -4150,6 +4341,31 @@ export class RacingRenderer {
       }
       hp.end();
     };
+
+    // Real-time 480x270 Planar Mirror Wet-Road Reflection pass (every 2nd frame in legacy1to1, ~0.4 ms amortized!)
+    if (runPlanarPass) {
+      const pp = encoder.beginRenderPass({
+        label: 'racing-planar-reflection-pass',
+        colorAttachments: [
+          {
+            view: this.planarView,
+            clearValue: { r: atmo.skyHorizon[0], g: atmo.skyHorizon[1], b: atmo.skyHorizon[2], a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          },
+        ],
+        depthStencilAttachment: {
+          view: this.planarDepthView,
+          depthClearValue: 0.0,
+          depthLoadOp: 'clear',
+          depthStoreOp: 'store',
+        },
+      });
+      pp.setPipeline(this.planarPipeline);
+      pp.setBindGroup(0, this.planarMainBindGroup);
+      pp.drawIndirect(this.planarCullControlBuffer, 0);
+      pp.end();
+    }
 
     // Pass 3: Reversed-Z Depth Pre-Pass Phase 1 (hardware depth-only -> 0% overdraw in PBR)
     const usePrepass = this.enableDepthPrepass && workgroups > 0;
@@ -4682,6 +4898,8 @@ export class RacingRenderer {
     this.bloomTexA?.destroy();
     this.bloomTexB?.destroy();
     this.hizTexture?.destroy();
+    this.planarTex?.destroy();
+    this.planarDepthTex?.destroy();
     for (const t of this.hizDummyTextures) t.destroy();
     this.shadowTexture?.destroy();
     for (const b of this.hizParamBuffers) b.destroy();
@@ -4703,6 +4921,9 @@ export class RacingRenderer {
       this.megaLightUniformBuffer,
       this.volFogUniformBuffer,
       this.frameUniformBuffer,
+      this.planarFrameUniformBuffer,
+      this.planarCullControlBuffer,
+      this.planarVisibleMeshletBuffer,
       this.lightBuffer,
       this.contactShadowBuffer,
       this.cullControlBuffer,

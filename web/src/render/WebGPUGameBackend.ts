@@ -31,6 +31,7 @@ import type {
   SimFrameSnapshot,
 } from './RenderBackend';
 import { AssetBridge } from './AssetBridge';
+import { uploadLegacyCityTextures } from './KitTextureBridge';
 
 function parseHexLinear(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -69,11 +70,15 @@ export class WebGPUGameBackend implements RenderBackend {
 
     const renderer = await RacingRenderer.create(canvas, {
       preset: opts.quality as QualityPresetName,
+      parityMode: 'legacy1to1',
       scale: opts.scale,
     });
     this.renderer = renderer;
     this.assets = new AssetBridge(renderer);
+    this.world.legacyParity = true;
     this.world.setTimeOfDay(opts.atmosphere as TimeOfDayPreset);
+    // Upload exact legacy 2048x2048 Sign Atlas + Kit v1 scanned KTX2 PBR materials
+    await uploadLegacyCityTextures(renderer, 'nyc');
 
     this.unitCubeAsset = renderer.registerMeshletAsset(buildUnitCubeOgMesh(), 'og-unit-cube');
     this.towerAsset = renderer.registerMeshletAsset(buildTowerOgMesh(), 'og-city-tower');

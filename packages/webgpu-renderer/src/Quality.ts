@@ -270,3 +270,20 @@ export const ATMOSPHERE_PRESETS: Readonly<Record<TimeOfDayPreset, AtmosphereSett
     rainIntensity: 0.0,
   },
 };
+
+/** Exact 1:1 legacy Three.js NYC night atmosphere (web/src/scene/nyc/atmosphere.ts + threeLegacyApp.ts). */
+export const LEGACY_NIGHT_ATMOSPHERE: AtmosphereSettings = {
+  name: 'night',
+  sunDirection: [-0.40, 0.82, 0.28],
+  sunColor: [0.44, 0.53, 0.75],
+  sunIntensity: 0.04,
+  skyHorizon: [0.085, 0.048, 0.042],
+  skyZenith: [0.005, 0.008, 0.018],
+  groundBounce: [0.035, 0.030, 0.038],
+  fogColor: [0.036, 0.026, 0.032],
+  fogDensity: 0.0020,
+  exposure: 1.54,
+  nightFactor: 1.0,
+  wetness: 0.45,
+  rainIntensity: 0.0,
+};

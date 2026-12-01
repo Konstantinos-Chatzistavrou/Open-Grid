@@ -138,7 +138,7 @@ function attachOgMeshMiddleware(middlewares: { use: (route: string, fn: (req: In
       if (existing) return existing;
 
       const job = (async () => {
-        const srcMtime = fs.statSync(srcGlb).mtimeMs;
+        const srcMtime = Math.max(fs.statSync(srcGlb).mtimeMs, fs.statSync(PACKER_SCRIPT).mtimeMs);
         if (fs.existsSync(outOgMesh) && fs.statSync(outOgMesh).mtimeMs >= srcMtime) {
           return outOgMesh;
         }

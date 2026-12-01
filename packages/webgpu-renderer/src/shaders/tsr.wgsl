@@ -115,8 +115,9 @@ fn fs_tsr(fin: VsOut) -> @location(0) vec4<f32> {
   let invRender = 1.0 / max(tsr.renderSize, vec2<f32>(1.0));
   let baseCoord = clamp(vec2<i32>(floor(uv * tsr.renderSize)), vec2<i32>(0), maxCoord);
   let fuseSsr = (tsr.flags & 1u) != 0u;
+  let legacyAddRefl = (tsr.flags & 2u) != 0u;
 
-  // On High fast path (`fuseSsr`), evaluate smooth half-res Glossy SSR ONCE at center pixel!
+  // On High fast path (`fuseSsr`), evaluate smooth half-res Glossy SSR / Planar road reflection ONCE at center pixel!
   var ssrMul = 1.0;
   var ssrAdd = vec3<f32>(0.0);
   var ssrReact = 0.0;
@@ -124,7 +125,13 @@ fn fs_tsr(fin: VsOut) -> @location(0) vec4<f32> {
     let centerD = textureLoad(depthTex, baseCoord, 0);
     if (centerD > 1e-5) {
       let ssr = textureSampleLevel(ssrTex, linearSampler, uv, 0.0);
-      if (ssr.a > 0.01) {
+      if (legacyAddRefl) {
+        // Exact legacy depthFx.ts additive wet-road reflection (`base + refl`), keeping zebra crosswalks crisp!
+        if (ssr.a > 0.005) {
+          ssrAdd = ssr.rgb;
+          ssrReact = clamp(ssr.a * 0.25, 0.0, 0.45);
+        }
+      } else if (ssr.a > 0.01) {
         let rough = textureLoad(normalRoughTex, baseCoord, 0).w;
         let gloss = smoothstep(0.62, 0.05, rough);
         let w = clamp(ssr.a * gloss * 0.88, 0.0, 0.94);

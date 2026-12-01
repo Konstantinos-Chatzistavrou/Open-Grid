@@ -89,11 +89,11 @@ fn evalAvenueEnvironment(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
         let isLit = step(0.48, litSeed) * inPane * step(2.5, hp.y);
         let warm = hash21(winCell * 1.7 + vec2<f32>(3.0, 11.0));
         let winCol = mix(vec3<f32>(0.45, 0.72, 1.15), vec3<f32>(1.15, 0.84, 0.48), warm);
-        let facade = baseDark + winCol * (isLit * mix(0.25, 2.2, night));
-        // Neon storefront accent strip at ground level
+        let facade = baseDark + winCol * (isLit * mix(0.20, 0.75, night));
+        // Subtle storefront accent strip at ground level
         let neonBand = step(2.2, hp.y) * step(hp.y, 3.2) * night;
-        let neonCol = mix(vec3<f32>(0.08, 0.75, 1.2), vec3<f32>(1.2, 0.18, 0.55), bHash);
-        let wallCol = facade + neonCol * (neonBand * 1.4);
+        let neonCol = mix(vec3<f32>(0.08, 0.55, 0.85), vec3<f32>(0.95, 0.52, 0.18), bHash);
+        let wallCol = facade + neonCol * (neonBand * 0.55);
         let fog = 1.0 - exp(-t * ec.fogColorDensity.w * 1.6);
         col = mix(wallCol, ec.fogColorDensity.rgb, clamp(fog, 0.0, 0.92));
       }
@@ -142,12 +142,12 @@ fn evalAvenueEnvironment(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let a2 = alignment * alignment;
     let a4 = a2 * a2;
     let a16 = a4 * a4 * a4 * a4;
-    let bulb = a16 * a16 * a16 * 2.2 + a16 * 0.22;
+    let bulb = a16 * a16 * a16 * 1.2 + a16 * 0.14;
     let atten = clamp(1.0 - (dist2 * invDist) / max(L.posRange.w * 1.8, 25.0), 0.0, 1.0);
-    col = col + L.colorInt.rgb * (L.colorInt.w * bulb * atten * 0.035);
+    col = col + L.colorInt.rgb * (L.colorInt.w * bulb * atten * 0.016);
   }
 
-  return clamp(col, vec3<f32>(0.0), vec3<f32>(24.0));
+  return clamp(col, vec3<f32>(0.0), vec3<f32>(8.0));
 }
 
 @compute @workgroup_size(8, 8, 1)
