@@ -1,0 +1,90 @@
+// sky.wgsl — Procedural Night / Dusk / Day sky dome rendered at depth == 0.0 (Reversed-Z infinite far).
+// Uses `depthCompare: 'equal'` so sky fragments ONLY execute on uncovered background pixels (zero overdraw).
+
+struct FrameUniforms {
+  viewProj: mat4x4<f32>,
+  prevViewProj: mat4x4<f32>,
+  shadowViewProj0: mat4x4<f32>,
+  shadowViewProj1: mat4x4<f32>,
+  frustumPlanes: array<vec4<f32>, 6>,
+  cameraPos: vec4<f32>,
+  prevCameraPos: vec4<f32>,
+  camRight: vec4<f32>,   // xyz = right, w = tanHalfFov * aspect
+  camUp: vec4<f32>,      // xyz = up, w = tanHalfFov
+  camForward: vec4<f32>, // xyz = forward, w = timeSec
+  sunDirIntensity: vec4<f32>,
+  sunColorWetness: vec4<f32>,
+  skyHorizonNight: vec4<f32>,
+  skyZenithExposure: vec4<f32>,
+  groundFogDensity: vec4<f32>,
+  fogColorSpeed: vec4<f32>,
+  screenParams: vec4<f32>,
+  shadowParams: vec4<f32>,
+  counts: vec4<u32>,
+};
+
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+struct SkyVsOut {
+  @builtin(position) clipPos: vec4<f32>,
+  @location(0) ndc: vec2<f32>,
+};
+
+@vertex
+fn vs_sky(@builtin(vertex_index) vid: u32) -> SkyVsOut {
+  // Fullscreen triangle at depth = 0.0 (Reversed-Z far plane)
+  var pos = array<vec2<f32>, 3>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>(3.0, -1.0),
+    vec2<f32>(-1.0, 3.0),
+  );
+  let p = pos[vid];
+  var out: SkyVsOut;
+  out.clipPos = vec4<f32>(p, 0.0, 1.0);
+  out.ndc = p;
+  return out;
+}
+
+fn hash31(p: vec3<f32>) -> f32 {
+  var q = fract(p * 0.1031);
+  q = q + dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
+@fragment
+fn fs_sky(fin: SkyVsOut) -> @location(0) vec4<f32> {
+  let ray = normalize(
+    frame.camForward.xyz +
+    frame.camRight.xyz * (fin.ndc.x * frame.camRight.w) +
+    frame.camUp.xyz * (fin.ndc.y * frame.camUp.w),
+  );
+
+  let h = clamp(ray.y, -1.0, 1.0);
+  let horizon = frame.skyHorizonNight.rgb;
+  let zenith = frame.skyZenithExposure.rgb;
+  let night = frame.skyHorizonNight.w;
+
+  var sky = mix(horizon, zenith, pow(max(h, 0.0), 0.55));
+  // Subtle warm atmospheric city-glow band along the horizon at night/dusk
+  let cityGlow = exp(-max(h, 0.0) * 9.5) * vec3<f32>(0.085, 0.062, 0.055) * night;
+  sky = sky + cityGlow;
+
+  // Sun / Moon disc + Rayleigh/Mie scattering halo
+  let sunDir = normalize(frame.sunDirIntensity.xyz);
+  let sd = dot(ray, sunDir);
+  let disc = smoothstep(0.9986, 0.9995, sd);
+  let halo = pow(max(sd, 0.0), 32.0) * 0.45 + pow(max(sd, 0.0), 4.0) * 0.08;
+  sky = sky + frame.sunColorWetness.rgb * frame.sunDirIntensity.w * (disc * 8.0 + halo);
+
+  // Subtle stars at night above the horizon
+  if (night > 0.25 && h > 0.06) {
+    let cell = floor(ray * 260.0);
+    let r = hash31(cell);
+    let star = smoothstep(0.9965, 0.9997, r) * smoothstep(0.06, 0.35, h) * night;
+    sky = sky + vec3<f32>(0.75, 0.85, 1.0) * star * 1.4;
+  }
+
+  let below = mix(horizon, frame.fogColorSpeed.rgb, clamp(-h * 4.0, 0.0, 1.0));
+  sky = select(below, sky, h >= 0.0);
+  return vec4<f32>(sky, 1.0);
+}
