@@ -85,7 +85,9 @@ export class WebGPUGameBackend implements RenderBackend {
   async loadSession(worldSpec: SessionWorldSpec): Promise<void> {
     if (!this.renderer || !this.unitCubeAsset || !this.fallbackCarAsset) return;
     this.world.clearStaticWorld();
+    this.world.clearDynamicProps();
     this.world.vehicles.length = 0;
+    this.world.ambientPointLightCount = 0;
     this.world.dynamicTopologyVersion++;
 
     // Baseline flat ground deck (upgraded to full circuits & 1:1 city tiles in Phase 4)
@@ -113,15 +115,53 @@ export class WebGPUGameBackend implements RenderBackend {
           console.warn(`[AssetBridge] Failed to stream ${v.glbPath}, using fallback GT mesh:`, err);
         }
       }
+      // Under exact Rapier quaternions (+Z forward), hero GLBs need bodyYawOffset = 0 while
+      // the procedural fallback GT car (-Z forward) needs bodyYawOffset = Math.PI.
+      const yawOffset = v.bodyYawOffset ?? (useSeparateWheels ? Math.PI : 0);
       const slot = this.world.addVehicle({
         bodyAsset,
         wheelAsset: useSeparateWheels ? this.wheelAsset : null,
         paintTint: useSeparateWheels ? parseHexLinear(v.paintHex) : [1, 1, 1],
-        bodyYawOffset: v.bodyYawOffset ?? Math.PI,
+        bodyYawOffset: yawOffset,
         emitHeadlights: v.isPlayer || i < 4,
         emitTaillight: true,
       });
       if (v.isPlayer) this.world.playerVehicleId = slot;
+    }
+    this.renderer.invalidateHiZ();
+  }
+
+  /** Hot-swaps the player vehicle mesh at runtime and evicts unpinned assets to keep VRAM flat. */
+  async swapPlayerCar(spec: SessionWorldSpec['vehicles'][number]): Promise<void> {
+    if (!this.renderer || !this.assets || !this.fallbackCarAsset) return;
+    const playerId = this.world.playerVehicleId;
+    if (playerId >= this.world.vehicles.length) return;
+
+    this.assets.evictUnpinned();
+    let bodyAsset = this.fallbackCarAsset;
+    let useSeparateWheels = true;
+    if (spec.glbPath) {
+      try {
+        bodyAsset = await this.assets.loadGlbAsset(spec.glbPath, {
+          paintHex: spec.paintHex,
+          pinned: false,
+          label: spec.id,
+        });
+        useSeparateWheels = false;
+      } catch (err) {
+        console.warn(`[AssetBridge] Failed to swap ${spec.glbPath}, falling back to GT mesh:`, err);
+      }
+    }
+    const v = this.world.vehicles[playerId];
+    const tint = useSeparateWheels ? parseHexLinear(spec.paintHex) : ([1, 1, 1] as const);
+    v.paintTint[0] = tint[0];
+    v.paintTint[1] = tint[1];
+    v.paintTint[2] = tint[2];
+    const yawOffset = spec.bodyYawOffset ?? (useSeparateWheels ? Math.PI : 0);
+    this.world.swapVehicleBody(playerId, bodyAsset, !useSeparateWheels, yawOffset);
+    if (useSeparateWheels && this.wheelAsset) {
+      v.wheelAsset = this.wheelAsset;
+      this.world.dynamicTopologyVersion++;
     }
     this.renderer.invalidateHiZ();
   }
@@ -149,6 +189,11 @@ export class WebGPUGameBackend implements RenderBackend {
           yaw: v.yaw,
           pitch: v.pitch,
           roll: v.roll,
+          qx: v.qx,
+          qy: v.qy,
+          qz: v.qz,
+          qw: v.qw,
+          useQuat: true,
           steerAngle: v.steerAngle,
           wheelSpin: v.wheelSpin,
           speedMs: v.speedMs,

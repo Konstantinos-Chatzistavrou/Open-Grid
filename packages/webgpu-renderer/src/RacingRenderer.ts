@@ -2347,6 +2347,10 @@ export class RacingRenderer {
           if (wReg) dynWork += wReg.meshletCount * v.wheelLayout.length;
         }
       }
+      for (let i = 0; i < world.dynamicProps.length; i++) {
+        const pReg = this.assets.get(world.dynamicProps[i].asset.id);
+        if (pReg) dynWork += pReg.meshletCount;
+      }
 
       const grew = this.ensureCapacity(Math.max(1, staticCount + dynCount), Math.max(1, staticWork + dynWork));
       const forceStaticUpload = needStatic || grew;
@@ -2444,6 +2448,17 @@ export class RacingRenderer {
               instIdx++;
             }
           }
+        }
+        for (let i = 0; i < world.dynamicProps.length; i++) {
+          const pReg = this.assets.get(world.dynamicProps[i].asset.id);
+          if (pReg) {
+            for (let k = 0; k < pReg.meshletCount; k++) {
+              dynWorkU32[wCursor * 2] = instIdx;
+              dynWorkU32[wCursor * 2 + 1] = pReg.meshletBase + k;
+              wCursor++;
+            }
+          }
+          instIdx++;
         }
         this.device.queue.writeBuffer(this.workItemBuffer, this.staticWorkCount * 8, dynWorkU32);
       }
@@ -3453,11 +3468,11 @@ export class RacingRenderer {
             const o = slot * SKIDMARK_STRIDE_FLOATS;
             const s = this.skidmarkStaging;
             s[o] = x0;
-            s[o + 1] = 0;
+            s[o + 1] = v.y;
             s[o + 2] = z0;
             s[o + 3] = skidIntensity;
             s[o + 4] = x1;
-            s[o + 5] = 0;
+            s[o + 5] = v.y;
             s[o + 6] = z1;
             s[o + 7] = skidIntensity;
             s[o + 8] = prx;

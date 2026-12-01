@@ -68,6 +68,12 @@ export interface VehiclePose {
   yaw: number;
   pitch?: number;
   roll?: number;
+  /** Optional world-space chassis quaternion (overrides Euler pitch/yaw/roll for mesh transform). */
+  qx?: number;
+  qy?: number;
+  qz?: number;
+  qw?: number;
+  useQuat?: boolean;
   steerAngle?: number;
   wheelSpin?: number;
   speedMs?: number;
@@ -95,6 +101,11 @@ export interface VehicleSlot {
   yaw: number;
   pitch: number;
   roll: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+  useQuat: boolean;
   steerAngle: number;
   wheelSpin: number;
   speedMs: number;
@@ -102,6 +113,31 @@ export interface VehicleSlot {
   brakeHeat: number;
   throttle: number;
   slipRatio: number;
+}
+
+export interface DynamicPropSpec {
+  readonly asset: MeshAssetHandle;
+  readonly surfaceKind?: SurfaceKindValue;
+  readonly castShadow?: boolean;
+  readonly tint?: Vec3Tuple;
+  readonly emissiveBoost?: number;
+}
+
+export interface DynamicPropSlot {
+  readonly id: number;
+  asset: MeshAssetHandle;
+  surfaceKind: SurfaceKindValue;
+  castShadow: boolean;
+  visible: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  readonly tint: [number, number, number];
+  emissiveBoost: number;
 }
 
 export interface StaticInstanceDesc {
@@ -170,8 +206,10 @@ export class RacingWorld {
   readonly staticInstances: StaticInstanceDesc[] = [];
   staticVersion = 1;
 
-  // Dynamic racing vehicles (player + rivals + traffic)
+  // Dynamic racing vehicles (player + rivals)
   readonly vehicles: VehicleSlot[] = [];
+  // Dynamic pooled props (traffic cars, pedestrians, moving gates) updated in-place with 0 allocs
+  readonly dynamicProps: DynamicPropSlot[] = [];
   dynamicTopologyVersion = 1;
 
   // Rolling streetlamp/neon/strobe light positions (flat [x, y, z, r, g, b, intensity, range] per slot)
@@ -242,6 +280,11 @@ export class RacingWorld {
       yaw: 0,
       pitch: 0,
       roll: 0,
+      qx: 0,
+      qy: 0,
+      qz: 0,
+      qw: 1,
+      useQuat: false,
       steerAngle: 0,
       wheelSpin: 0,
       speedMs: 0,
@@ -281,6 +324,13 @@ export class RacingWorld {
     v.yaw = pose.yaw;
     v.pitch = pose.pitch ?? 0;
     v.roll = pose.roll ?? 0;
+    v.useQuat = pose.useQuat ?? false;
+    if (v.useQuat) {
+      v.qx = pose.qx ?? 0;
+      v.qy = pose.qy ?? 0;
+      v.qz = pose.qz ?? 0;
+      v.qw = pose.qw ?? 1;
+    }
     v.steerAngle = pose.steerAngle ?? 0;
     v.wheelSpin = pose.wheelSpin ?? 0;
     v.speedMs = pose.speedMs ?? 0;
@@ -288,6 +338,67 @@ export class RacingWorld {
     v.brakeHeat = pose.brakeHeat ?? 0;
     v.throttle = pose.throttle ?? 0;
     v.slipRatio = pose.slipRatio ?? 0;
+  }
+
+  /** Registers a pooled dynamic prop (traffic vehicle, pedestrian, animated barrier). */
+  addDynamicProp(spec: DynamicPropSpec): number {
+    const id = this.dynamicProps.length;
+    const tint = spec.tint ?? [1, 1, 1];
+    this.dynamicProps.push({
+      id,
+      asset: spec.asset,
+      surfaceKind: spec.surfaceKind ?? SurfaceKind.StandardPBR,
+      castShadow: spec.castShadow ?? true,
+      visible: false,
+      x: 0,
+      y: -1000,
+      z: 0,
+      yaw: 0,
+      sx: 0,
+      sy: 0,
+      sz: 0,
+      tint: [tint[0], tint[1], tint[2]],
+      emissiveBoost: spec.emissiveBoost ?? 1.0,
+    });
+    this.dynamicTopologyVersion++;
+    return id;
+  }
+
+  /** Allocation-free per-frame pose update for a pooled dynamic prop. */
+  setDynamicPropPose(
+    propId: number,
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+    visible = true,
+    tintR?: number,
+    tintG?: number,
+    tintB?: number,
+    emissiveBoost?: number,
+  ): void {
+    const p = this.dynamicProps[propId];
+    if (!p) return;
+    p.visible = visible;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.yaw = yaw;
+    p.sx = visible ? sx : 0;
+    p.sy = visible ? sy : 0;
+    p.sz = visible ? sz : 0;
+    if (tintR !== undefined) p.tint[0] = tintR;
+    if (tintG !== undefined) p.tint[1] = tintG;
+    if (tintB !== undefined) p.tint[2] = tintB;
+    if (emissiveBoost !== undefined) p.emissiveBoost = emissiveBoost;
+  }
+
+  clearDynamicProps(): void {
+    this.dynamicProps.length = 0;
+    this.dynamicTopologyVersion++;
   }
 
   /** Sets a pooled ambient/streetlamp/neon point light slot (0..223) with zero allocations. */
@@ -315,13 +426,14 @@ export class RacingWorld {
     if (slot + 1 > this.ambientPointLightCount) this.ambientPointLightCount = slot + 1;
   }
 
-  /** Counts how many dynamic GPU instance records the current vehicles require. */
+  /** Counts how many dynamic GPU instance records the current vehicles + props require. */
   countDynamicInstances(): number {
     let n = 0;
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       n += 1 + (v.wheelAsset ? v.wheelLayout.length : 0);
     }
+    n += this.dynamicProps.length;
     return n;
   }
 
@@ -382,16 +494,21 @@ export class RacingWorld {
 
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
-      // Vehicle root transform (chassis with pitch/roll suspension)
+      // Vehicle root transform (exact quaternion from physics engine, or Euler pitch/yaw/roll)
       this.tmpPos.set(v.x, v.y, v.z);
-      this.tmpQuat.setFromEuler({ x: v.pitch, y: v.yaw, z: v.roll, order: 'YXZ' } as never);
-      this.tmpScale.set(1, 1, 1);
+      if (v.useQuat) {
+        this.tmpQuat.set(v.qx, v.qy, v.qz, v.qw);
+      } else {
+        this.tmpQuat.setFromEuler({ x: v.pitch, y: v.yaw, z: v.roll, order: 'YXZ' } as never);
+      }
+      this.tmpScale.set(v.visible ? 1 : 0, v.visible ? 1 : 0, v.visible ? 1 : 0);
       this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
 
-      // Apply optional bodyYawOffset (e.g. PI for hero GLBs facing +Z)
+      // Apply optional bodyYawOffset (e.g. PI for hero GLBs facing +Z under -Z convention)
       if (Math.abs(v.bodyYawOffset) > 1e-4) {
         this.tmpPos.set(0, 0, 0);
         this.tmpQuat.setFromEuler({ x: 0, y: v.bodyYawOffset, z: 0, order: 'YXZ' } as never);
+        this.tmpScale.set(1, 1, 1);
         this.tmpWheelMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
         this.tmpFinalMat.multiplyMatrices(this.tmpMat, this.tmpWheelMat);
       } else {
@@ -417,6 +534,7 @@ export class RacingWorld {
 
       if (v.wheelAsset) {
         const wheelMatBase = getMaterialBase(v.wheelAsset.id);
+        this.tmpScale.set(1, 1, 1);
         for (let w = 0; w < v.wheelLayout.length; w++) {
           const wl = v.wheelLayout[w];
           this.tmpPos.set(wl.x, wl.y, wl.z);
@@ -444,6 +562,36 @@ export class RacingWorld {
           );
         }
       }
+    }
+
+    // Dynamic pooled props (traffic cars, pedestrians, moving street props)
+    for (let i = 0; i < this.dynamicProps.length; i++) {
+      const p = this.dynamicProps[i];
+      if (!p.visible) {
+        this.tmpPos.set(0, -1000, 0);
+        this.tmpQuat.set(0, 0, 0, 1);
+        this.tmpScale.set(0, 0, 0);
+      } else {
+        this.tmpPos.set(p.x, p.y, p.z);
+        const half = p.yaw * 0.5;
+        this.tmpQuat.set(0, Math.sin(half), 0, Math.cos(half));
+        this.tmpScale.set(p.sx, p.sy, p.sz);
+      }
+      this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      writeMat(
+        cursor++,
+        this.tmpMat.elements,
+        p.tint[0],
+        p.tint[1],
+        p.tint[2],
+        p.surfaceKind,
+        p.emissiveBoost,
+        p.visible && p.castShadow ? 1 : 0,
+        30000 + p.id,
+        getMaterialBase(p.asset.id),
+        0,
+        0,
+      );
     }
     return cursor - baseInstanceIndex;
   }
