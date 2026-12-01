@@ -158,13 +158,21 @@ fn vs_particles(
   return out;
 }
 
+struct ParticleFsOut {
+  @location(0) color: vec4<f32>,
+  @location(4) reactive: f32,
+};
+
 @fragment
-fn fs_particles(fin: VsOut) -> @location(0) vec4<f32> {
+fn fs_particles(fin: VsOut) -> ParticleFsOut {
+  var out: ParticleFsOut;
   if (fin.kind > 0.5) {
     // Rain streak: crisp horizontal core, soft vertical ends
     let core = exp(-fin.localUv.x * fin.localUv.x * 7.0) * (1.0 - fin.localUv.y * fin.localUv.y);
     let a = clamp(core * fin.colorAlpha.a, 0.0, 1.0);
-    return vec4<f32>(fin.colorAlpha.rgb * a, a);
+    out.color = vec4<f32>(fin.colorAlpha.rgb * a, a);
+    out.reactive = clamp(a * 1.4, 0.0, 1.0);
+    return out;
   }
   // Soft radial mist / tyre smoke puff
   let r2 = dot(fin.localUv, fin.localUv);
@@ -173,5 +181,7 @@ fn fs_particles(fin: VsOut) -> @location(0) vec4<f32> {
   }
   let puff = (1.0 - r2) * (1.0 - r2);
   let a = clamp(puff * fin.colorAlpha.a, 0.0, 0.65);
-  return vec4<f32>(fin.colorAlpha.rgb * a, a);
+  out.color = vec4<f32>(fin.colorAlpha.rgb * a, a);
+  out.reactive = clamp(a * 1.1, 0.0, 1.0);
+  return out;
 }

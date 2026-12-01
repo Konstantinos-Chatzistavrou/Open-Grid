@@ -78,9 +78,9 @@ fn fresnelSchlickRoughness(cosTheta: f32, F0: vec3<f32>, roughness: f32) -> vec3
   return F0 + (max(vec3<f32>(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-// 12-Step Screen-Space Contact Shadow raymarch toward sun/moon (grilles, splitters, spoilers, wipers, curbs)
+// 6-Step IGN-Jittered Screen-Space Contact Shadow raymarch toward sun/moon (converges cleanly under 16-sample TSR!)
 fn evalScreenSpaceContactShadow(worldPos: vec3<f32>, N: vec3<f32>, linearZ: f32, pixelPos: vec2<f32>) -> f32 {
-  if (linearZ > 36.0) {
+  if (linearZ > 24.0) {
     return 1.0;
   }
   let sunDir = normalize(frame.sunDirIntensity.xyz);
@@ -88,13 +88,13 @@ fn evalScreenSpaceContactShadow(worldPos: vec3<f32>, N: vec3<f32>, linearZ: f32,
     return 1.0;
   }
   let jitter = fract(52.9829189 * fract(dot(pixelPos, vec2<f32>(0.06711056, 0.00583715))));
-  let rayLen = clamp(0.18 + linearZ * 0.022, 0.20, 1.25);
-  let stepLen = rayLen / 12.0;
+  let rayLen = clamp(0.16 + linearZ * 0.020, 0.18, 0.90);
+  let stepLen = rayLen * (1.0 / 6.0);
   let origin = worldPos + N * (0.015 + linearZ * 0.0008);
   let dims = vec2<i32>(frame.screenParams.xy);
 
-  for (var i = 1; i <= 12; i = i + 1) {
-    let t = (f32(i) - 0.5 + jitter * 0.5) * stepLen;
+  for (var i = 1; i <= 6; i = i + 1) {
+    let t = (f32(i) - 0.5 + jitter * 0.6) * stepLen;
     let p = origin + sunDir * t;
     let clip = frame.viewProj * vec4<f32>(p, 1.0);
     if (clip.w <= 0.05) {
@@ -113,9 +113,9 @@ fn evalScreenSpaceContactShadow(worldPos: vec3<f32>, N: vec3<f32>, linearZ: f32,
     let rayZ = frame.cameraPos.w / max(ndc.z, 1e-6);
     let sceneZ = frame.cameraPos.w / max(sceneD, 1e-6);
     let delta = rayZ - sceneZ;
-    let thickness = clamp(0.08 + linearZ * 0.008, 0.08, 0.42);
+    let thickness = clamp(0.08 + linearZ * 0.008, 0.08, 0.36);
     if (delta > 0.015 && delta < thickness) {
-      let distFade = 1.0 - smoothstep(22.0, 36.0, linearZ);
+      let distFade = 1.0 - smoothstep(15.0, 24.0, linearZ);
       return 1.0 - 0.58 * distFade;
     }
   }
@@ -165,7 +165,7 @@ fn fs_composite(fin: VsOut) -> @location(0) vec4<f32> {
 
   let nr = textureLoad(normalRoughTex, coord, 0);
   let am = textureLoad(albedoMetalTex, coord, 0);
-  let N = normalize(nr.xyz + vec3<f32>(0.0, 1e-5, 0.0));
+  let N = normalize(nr.xyz * 2.0 - 1.0 + vec3<f32>(0.0, 1e-5, 0.0));
   let roughness = clamp(nr.w, 0.04, 1.0);
   let albedo = am.rgb;
   let metallic = am.a;

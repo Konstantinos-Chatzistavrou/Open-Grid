@@ -73,7 +73,7 @@ const MAX_PARTICLES = 4096;
 const MAX_SKIDMARKS = 1024;
 const SKIDMARK_STRIDE_FLOATS = 16; // 4 x vec4<f32> = 64 bytes
 const SKIDMARK_STRIDE_BYTES = SKIDMARK_STRIDE_FLOATS * 4;
-const POST_UNIFORM_BYTES = 32;
+const POST_UNIFORM_BYTES = 48;
 const TSR_UNIFORM_BYTES = 32;
 const MOTION_BLUR_UNIFORM_BYTES = 32;
 const DOF_UNIFORM_BYTES = 32;
@@ -108,7 +108,7 @@ const VOL_FOG_Z_NEAR = 0.5;
 const VOL_FOG_Z_FAR = 220.0;
 const COMPOSITE_UNIFORM_BYTES = 32;
 const BLUR_UNIFORM_BYTES = 16;
-const HIZ_PARAM_BYTES = 16;
+const HIZ_PARAM_BYTES = 32;
 const WORKGROUP_SIZE = 64;
 const MAX_TRIS_PER_MESHLET = 124;
 const MESHLET_DRAW_VERTICES = MAX_TRIS_PER_MESHLET * 3; // 372
@@ -120,6 +120,7 @@ const FLAG_WET_REFLECTIONS = 8;
 const FLAG_TWO_PHASE_HIZ = 16;
 const FLAG_LUMEN_INDIRECT = 128;
 const FLAG_MEGALIGHTS = 256;
+const FLAG_ENV_CUBE_DIRECT = 512;
 
 function patchSubgroupsCull(source: string, useSubgroups: boolean): string {
   if (!useSubgroups) return source;
@@ -285,6 +286,7 @@ export class RacingRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly device: GPUDevice;
   private readonly context: GPUCanvasContext;
+  private readonly hdrFormat: GPUTextureFormat;
 
   // Pipelines & layouts
   private readonly cullPipeline: GPUComputePipeline;
@@ -298,6 +300,7 @@ export class RacingRenderer {
   private readonly depthPrepassPipeline: GPURenderPipeline;
   private readonly depthPrepassLayout: GPUBindGroupLayout;
   private readonly mainEqualPipeline: GPURenderPipeline;
+  private readonly mainEqualDirectPipeline: GPURenderPipeline;
   private readonly mainGreaterPipeline: GPURenderPipeline;
   private readonly mainLayout: GPUBindGroupLayout;
   private readonly skyPipeline: GPURenderPipeline;
@@ -345,8 +348,6 @@ export class RacingRenderer {
   private readonly tsrLayout: GPUBindGroupLayout;
   private readonly tileMaxPipeline: GPUComputePipeline;
   private readonly tileMaxLayout: GPUBindGroupLayout;
-  private readonly motionBlurPipeline: GPURenderPipeline;
-  private readonly motionBlurLayout: GPUBindGroupLayout;
   private readonly dofPipeline: GPURenderPipeline;
   private readonly dofLayout: GPUBindGroupLayout;
   private readonly postPipeline: GPURenderPipeline;
@@ -354,6 +355,7 @@ export class RacingRenderer {
 
   // Samplers
   private readonly linearSampler: GPUSampler;
+  private readonly nearestSampler: GPUSampler;
   private readonly shadowSampler: GPUSampler;
 
   // Persistent GPU buffers
@@ -396,7 +398,7 @@ export class RacingRenderer {
   private readonly envPrefilterUniformBuffers: GPUBuffer[];
   private readonly ssgiUniformBuffer: GPUBuffer;
   private readonly svgfTemporalUniformBuffer: GPUBuffer;
-  private readonly svgfAtrousUniformBuffers: [GPUBuffer, GPUBuffer, GPUBuffer];
+  private readonly svgfAtrousUniformBuffers: [GPUBuffer, GPUBuffer, GPUBuffer, GPUBuffer]; // steps: 1, 2, 4, 3(ultra)
   private readonly ssrUniformBuffer: GPUBuffer;
   private readonly compositeUniformBuffer: GPUBuffer;
   private readonly tsrUniformBuffer: GPUBuffer;
@@ -454,6 +456,8 @@ export class RacingRenderer {
   private normalRoughView!: GPUTextureView;
   private albedoMetalTexture!: GPUTexture;
   private albedoMetalView!: GPUTextureView;
+  private reactiveTexture!: GPUTexture;
+  private reactiveView!: GPUTextureView;
   private readonly clipmapTexture: GPUTexture;
   private readonly clipmapStorageView: GPUTextureView;
   private readonly clipmapSampleView: GPUTextureView;
@@ -489,8 +493,6 @@ export class RacingRenderer {
   private tsrHistoryViews!: [GPUTextureView, GPUTextureView];
   private tsrHistoryIdx = 0;
   private tsrResetPending = true;
-  private motionBlurTexture!: GPUTexture;
-  private motionBlurView!: GPUTextureView;
   private dofTexture!: GPUTexture;
   private dofView!: GPUTextureView;
   private tileMaxBuffer!: GPUBuffer;
@@ -503,9 +505,11 @@ export class RacingRenderer {
   private hizTexture!: GPUTexture;
   private hizFullView!: GPUTextureView;
   private hizMipViews: GPUTextureView[] = [];
+  private readonly hizDummyTextures: [GPUTexture, GPUTexture, GPUTexture];
+  private readonly hizDummyViews: [GPUTextureView, GPUTextureView, GPUTextureView];
   private hizParamBuffers: GPUBuffer[] = [];
   private hizInitBindGroup!: GPUBindGroup;
-  private hizDownBindGroups: GPUBindGroup[] = [];
+  private hizSpdBatches: Array<{ bg: GPUBindGroup; wgx: number; wgy: number }> = [];
   private hizWidth = 1;
   private hizHeight = 1;
   private hizMipCount = 1;
@@ -535,10 +539,13 @@ export class RacingRenderer {
   private readonly envCubeRenderBindGroup: GPUBindGroup;
   private readonly envCubePrefilterBindGroups: GPUBindGroup[];
   private ssgiBindGroup!: GPUBindGroup;
-  private svgfTemporalBindGroups!: [GPUBindGroup, GPUBindGroup];
-  private svgfAtrousPass1BindGroups!: [GPUBindGroup, GPUBindGroup]; // temp -> hist[write]
-  private svgfAtrousPass2BindGroups!: [GPUBindGroup, GPUBindGroup]; // hist[write] -> temp
-  private svgfAtrousPass3BindGroups!: [GPUBindGroup, GPUBindGroup]; // temp -> hist[write]
+  private svgfTemporalBindGroups!: [GPUBindGroup, GPUBindGroup];       // writes svgfTemp (3-pass Cinematic)
+  private svgfTemporalDirectBindGroups!: [GPUBindGroup, GPUBindGroup]; // writes hist[w] (2-pass Ultra)
+  private svgfAtrousPass1BindGroups!: [GPUBindGroup, GPUBindGroup];    // step 1: temp -> hist[write]
+  private svgfAtrousPass2BindGroups!: [GPUBindGroup, GPUBindGroup];    // step 2: hist[write] -> temp
+  private svgfAtrousPass3BindGroups!: [GPUBindGroup, GPUBindGroup];    // step 4: temp -> hist[write]
+  private svgfAtrousUltra1BindGroups!: [GPUBindGroup, GPUBindGroup];   // step 1: hist[write] -> temp
+  private svgfAtrousUltra2BindGroups!: [GPUBindGroup, GPUBindGroup];   // step 3: temp -> hist[write]
   private megaLightsBindGroups!: [GPUBindGroup, GPUBindGroup];
   private volFogInjectBindGroups!: [GPUBindGroup, GPUBindGroup];
   private readonly volFogIntegrateBindGroups: [GPUBindGroup, GPUBindGroup];
@@ -546,14 +553,14 @@ export class RacingRenderer {
   private indirectCompositeBindGroups!: [GPUBindGroup, GPUBindGroup];
   private glassBindGroup!: GPUBindGroup;
   private readonly skidmarkBindGroup: GPUBindGroup;
-  private bloomBrightBindGroup!: GPUBindGroup;
+  private bloomBrightBindGroups!: [GPUBindGroup, GPUBindGroup]; // 0=hdrDirect(High), 1=hdrComposite(Ultra/Cin)
   private bloomHBindGroup!: GPUBindGroup;
   private bloomVBindGroup!: GPUBindGroup;
-  private tsrBindGroups!: [GPUBindGroup, GPUBindGroup];
+  private tsrDirectBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // High path [tsrW*2 + ssrW]
+  private tsrCompositeBindGroups!: [GPUBindGroup, GPUBindGroup]; // Ultra/Cin path (reads hdrCompositeView)
   private tileMaxBindGroup!: GPUBindGroup;
-  private motionBlurBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr
-  private dofBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr, 3=mb
-  private postBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdr, 3=mb, 4=dof
+  private dofBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdrDir, 3=hdrComp
+  private postBindGroups!: [GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup, GPUBindGroup]; // 0=tsr0, 1=tsr1, 2=hdrDir, 3=hdrComp, 4=dof
 
   // Profiler & scratch typed arrays (zero per-frame heap allocation)
   private readonly profiler: MeshletProfiler;
@@ -775,6 +782,7 @@ export class RacingRenderer {
         { binding: 17, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
         { binding: 18, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
         { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 20, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
       ],
     });
 
@@ -800,20 +808,27 @@ export class RacingRenderer {
     });
 
     const hizInitLayout = device.createBindGroupLayout({
-      label: 'racing-hiz-init-bgl',
+      label: 'racing-hiz-init-spd-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'depth' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'non-filtering' } },
       ],
     });
 
     const hizDownLayout = device.createBindGroupLayout({
-      label: 'racing-hiz-down-bgl',
+      label: 'racing-hiz-down-spd-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'unfilterable-float' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'r32float' } },
       ],
     });
 
@@ -1050,7 +1065,10 @@ export class RacingRenderer {
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
-        { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
 
@@ -1060,18 +1078,6 @@ export class RacingRenderer {
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-      ],
-    });
-
-    const motionBlurLayout = device.createBindGroupLayout({
-      label: 'racing-mb-bgl',
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
-        { binding: 4, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
-        { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
 
@@ -1086,36 +1092,55 @@ export class RacingRenderer {
     });
 
     const postLayout = device.createBindGroupLayout({
-      label: 'racing-post-bgl',
+      label: 'racing-post-fused-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-        { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 5, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+        { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
 
+    const hdrFormat: GPUTextureFormat = gpu.features.rg11b10ufloatRenderable ? 'rg11b10ufloat' : 'rgba16float';
     const cullPL = device.createPipelineLayout({ label: 'racing-cull-pl', bindGroupLayouts: [cullLayout] });
     const mainPL = device.createPipelineLayout({ label: 'racing-pbr-pl', bindGroupLayouts: [mainLayout] });
 
     const mrtTargets: GPUColorTargetState[] = [
-      { format: 'rgba16float' },
+      { format: hdrFormat },
       { format: 'rg16float' },
-      { format: 'rgba16float' },
       { format: 'rgba8unorm' },
+      { format: 'rgba8unorm' },
+      { format: 'r8unorm' },
+    ];
+    // High direct path skips indirect_composite -> mask out unused albedoMetal MRT (saves 4 B/px RTW bandwidth!)
+    const mrtTargetsDirect: GPUColorTargetState[] = [
+      { format: hdrFormat },
+      { format: 'rg16float' },
+      { format: 'rgba8unorm' },
+      { format: 'rgba8unorm', writeMask: 0 },
+      { format: 'r8unorm' },
     ];
     const particleTargets: GPUColorTargetState[] = [
       {
-        format: 'rgba16float',
+        format: hdrFormat,
         blend: {
           color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
         },
       },
       { format: 'rg16float', writeMask: 0 },
-      { format: 'rgba16float', writeMask: 0 },
       { format: 'rgba8unorm', writeMask: 0 },
+      { format: 'rgba8unorm', writeMask: 0 },
+      {
+        format: 'r8unorm',
+        blend: {
+          color: { srcFactor: 'one', dstFactor: 'one', operation: 'max' },
+          alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'max' },
+        },
+      },
     ];
 
     const [
@@ -1126,6 +1151,7 @@ export class RacingRenderer {
       shadowPipeline,
       depthPrepassPipeline,
       mainEqualPipeline,
+      mainEqualDirectPipeline,
       mainGreaterPipeline,
       skyPipeline,
       particleComputePipeline,
@@ -1150,7 +1176,6 @@ export class RacingRenderer {
       bloomBlurPipeline,
       tsrPipeline,
       tileMaxPipeline,
-      motionBlurPipeline,
       dofPipeline,
       postPipeline,
     ] = await Promise.all([
@@ -1198,7 +1223,15 @@ export class RacingRenderer {
         label: 'racing-pbr-equal-pipeline',
         layout: mainPL,
         vertex: { module: mainMod, entryPoint: 'vs_main' },
-        fragment: { module: mainMod, entryPoint: 'fs_main', targets: mrtTargets },
+        fragment: { module: mainMod, entryPoint: 'fs_main_earlyz', targets: mrtTargets },
+        primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: false, depthCompare: 'equal' },
+      }),
+      device.createRenderPipelineAsync({
+        label: 'racing-pbr-equal-direct-pipeline',
+        layout: mainPL,
+        vertex: { module: mainMod, entryPoint: 'vs_main' },
+        fragment: { module: mainMod, entryPoint: 'fs_main_earlyz', targets: mrtTargetsDirect },
         primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
         depthStencil: { format: 'depth32float', depthWriteEnabled: false, depthCompare: 'equal' },
       }),
@@ -1241,9 +1274,9 @@ export class RacingRenderer {
         compute: { module: hizMod, entryPoint: 'init_from_depth' },
       }),
       device.createComputePipelineAsync({
-        label: 'racing-hiz-down-pipeline',
+        label: 'racing-hiz-down-spd-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-hiz-down-pl', bindGroupLayouts: [hizDownLayout] }),
-        compute: { module: hizMod, entryPoint: 'downsample_hiz' },
+        compute: { module: hizMod, entryPoint: 'downsample_hiz_spd' },
       }),
       device.createComputePipelineAsync({
         label: 'racing-clipmap-pipeline',
@@ -1315,7 +1348,7 @@ export class RacingRenderer {
           bindGroupLayouts: [indirectCompositeLayout],
         }),
         vertex: { module: compositeMod, entryPoint: 'vs_composite' },
-        fragment: { module: compositeMod, entryPoint: 'fs_composite', targets: [{ format: 'rgba16float' }] },
+        fragment: { module: compositeMod, entryPoint: 'fs_composite', targets: [{ format: hdrFormat }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createRenderPipelineAsync({
@@ -1327,10 +1360,10 @@ export class RacingRenderer {
           entryPoint: 'fs_glass',
           targets: [
             {
-              format: 'rgba16float',
+              format: hdrFormat,
               blend: {
                 color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
               },
             },
           ],
@@ -1347,7 +1380,7 @@ export class RacingRenderer {
           entryPoint: 'fs_skid',
           targets: [
             {
-              format: 'rgba16float',
+              format: hdrFormat,
               blend: {
                 color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
                 alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
@@ -1362,21 +1395,21 @@ export class RacingRenderer {
         label: 'racing-bloom-bright-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-bloom-bright-pl', bindGroupLayouts: [bloomLayout] }),
         vertex: { module: bloomMod, entryPoint: 'vs_fullscreen' },
-        fragment: { module: bloomMod, entryPoint: 'fs_bright', targets: [{ format: 'rgba16float' }] },
+        fragment: { module: bloomMod, entryPoint: 'fs_bright', targets: [{ format: hdrFormat }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createRenderPipelineAsync({
         label: 'racing-bloom-blur-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-bloom-blur-pl', bindGroupLayouts: [bloomLayout] }),
         vertex: { module: bloomMod, entryPoint: 'vs_fullscreen' },
-        fragment: { module: bloomMod, entryPoint: 'fs_blur', targets: [{ format: 'rgba16float' }] },
+        fragment: { module: bloomMod, entryPoint: 'fs_blur', targets: [{ format: hdrFormat }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createRenderPipelineAsync({
         label: 'racing-tsr-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-tsr-pl', bindGroupLayouts: [tsrLayout] }),
         vertex: { module: tsrMod, entryPoint: 'vs_tsr' },
-        fragment: { module: tsrMod, entryPoint: 'fs_tsr', targets: [{ format: 'rgba16float' }] },
+        fragment: { module: tsrMod, entryPoint: 'fs_tsr', targets: [{ format: hdrFormat }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createComputePipelineAsync({
@@ -1385,17 +1418,10 @@ export class RacingRenderer {
         compute: { module: mbMod, entryPoint: 'cs_tile_max' },
       }),
       device.createRenderPipelineAsync({
-        label: 'racing-motion-blur-pipeline',
-        layout: device.createPipelineLayout({ label: 'racing-mb-pl', bindGroupLayouts: [motionBlurLayout] }),
-        vertex: { module: mbMod, entryPoint: 'vs_mb' },
-        fragment: { module: mbMod, entryPoint: 'fs_motion_blur', targets: [{ format: 'rgba16float' }] },
-        primitive: { topology: 'triangle-list', cullMode: 'none' },
-      }),
-      device.createRenderPipelineAsync({
         label: 'racing-dof-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-dof-pl', bindGroupLayouts: [dofLayout] }),
         vertex: { module: dofMod, entryPoint: 'vs_dof' },
-        fragment: { module: dofMod, entryPoint: 'fs_dof', targets: [{ format: 'rgba16float' }] },
+        fragment: { module: dofMod, entryPoint: 'fs_dof', targets: [{ format: hdrFormat }] },
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createRenderPipelineAsync({
@@ -1408,6 +1434,7 @@ export class RacingRenderer {
     ]);
 
     return new RacingRenderer(canvas, gpu, options, {
+      hdrFormat,
       cullPipeline,
       preparePhase2Pipeline,
       cullPhase2Pipeline,
@@ -1419,6 +1446,7 @@ export class RacingRenderer {
       depthPrepassPipeline,
       depthPrepassLayout,
       mainEqualPipeline,
+      mainEqualDirectPipeline,
       mainGreaterPipeline,
       mainLayout,
       skyPipeline,
@@ -1466,8 +1494,6 @@ export class RacingRenderer {
       tsrLayout,
       tileMaxPipeline,
       tileMaxLayout,
-      motionBlurPipeline,
-      motionBlurLayout,
       dofPipeline,
       dofLayout,
       postPipeline,
@@ -1480,6 +1506,7 @@ export class RacingRenderer {
     gpu: WebGPUContext,
     options: RacingRendererOptions,
     pipes: {
+      hdrFormat: GPUTextureFormat;
       cullPipeline: GPUComputePipeline;
       preparePhase2Pipeline: GPUComputePipeline;
       cullPhase2Pipeline: GPUComputePipeline;
@@ -1491,6 +1518,7 @@ export class RacingRenderer {
       depthPrepassPipeline: GPURenderPipeline;
       depthPrepassLayout: GPUBindGroupLayout;
       mainEqualPipeline: GPURenderPipeline;
+      mainEqualDirectPipeline: GPURenderPipeline;
       mainGreaterPipeline: GPURenderPipeline;
       mainLayout: GPUBindGroupLayout;
       skyPipeline: GPURenderPipeline;
@@ -1538,8 +1566,6 @@ export class RacingRenderer {
       tsrLayout: GPUBindGroupLayout;
       tileMaxPipeline: GPUComputePipeline;
       tileMaxLayout: GPUBindGroupLayout;
-      motionBlurPipeline: GPURenderPipeline;
-      motionBlurLayout: GPUBindGroupLayout;
       dofPipeline: GPURenderPipeline;
       dofLayout: GPUBindGroupLayout;
       postPipeline: GPURenderPipeline;
@@ -1551,6 +1577,7 @@ export class RacingRenderer {
     this.context = gpu.context;
     this.gpuInfo = gpu.gpuInfo;
     this.features = gpu.features;
+    this.hdrFormat = pipes.hdrFormat;
     this.getLastError = gpu.getLastError;
 
     this.preset = resolvePreset(options.preset, 'high');
@@ -1589,6 +1616,7 @@ export class RacingRenderer {
     this.depthPrepassPipeline = pipes.depthPrepassPipeline;
     this.depthPrepassLayout = pipes.depthPrepassLayout;
     this.mainEqualPipeline = pipes.mainEqualPipeline;
+    this.mainEqualDirectPipeline = pipes.mainEqualDirectPipeline;
     this.mainGreaterPipeline = pipes.mainGreaterPipeline;
     this.mainLayout = pipes.mainLayout;
     this.skyPipeline = pipes.skyPipeline;
@@ -1636,8 +1664,6 @@ export class RacingRenderer {
     this.tsrLayout = pipes.tsrLayout;
     this.tileMaxPipeline = pipes.tileMaxPipeline;
     this.tileMaxLayout = pipes.tileMaxLayout;
-    this.motionBlurPipeline = pipes.motionBlurPipeline;
-    this.motionBlurLayout = pipes.motionBlurLayout;
     this.dofPipeline = pipes.dofPipeline;
     this.dofLayout = pipes.dofLayout;
     this.postPipeline = pipes.postPipeline;
@@ -1649,6 +1675,14 @@ export class RacingRenderer {
       magFilter: 'linear',
       minFilter: 'linear',
       mipmapFilter: 'linear',
+      addressModeU: 'clamp-to-edge',
+      addressModeV: 'clamp-to-edge',
+    });
+    this.nearestSampler = d.createSampler({
+      label: 'racing-nearest-sampler',
+      magFilter: 'nearest',
+      minFilter: 'nearest',
+      mipmapFilter: 'nearest',
       addressModeU: 'clamp-to-edge',
       addressModeV: 'clamp-to-edge',
     });
@@ -1834,6 +1868,21 @@ export class RacingRenderer {
       d.createBuffer({ label: 'racing-svgf-atrous-u-1', size: SVGF_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
       d.createBuffer({ label: 'racing-svgf-atrous-u-2', size: SVGF_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
       d.createBuffer({ label: 'racing-svgf-atrous-u-4', size: SVGF_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+      d.createBuffer({ label: 'racing-svgf-atrous-u-3', size: SVGF_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+    ];
+    // 3 tiny 1x1 dummy r32float storage textures for unused SPD Hi-Z mip slots (prevents storage texture aliasing)
+    const mkHizDummy = (i: number) =>
+      d.createTexture({
+        label: `racing-hiz-dummy-${i}`,
+        size: [1, 1],
+        format: 'r32float',
+        usage: GPUTextureUsage.STORAGE_BINDING,
+      });
+    this.hizDummyTextures = [mkHizDummy(0), mkHizDummy(1), mkHizDummy(2)];
+    this.hizDummyViews = [
+      this.hizDummyTextures[0].createView({ label: 'racing-hiz-dummy-v0' }),
+      this.hizDummyTextures[1].createView({ label: 'racing-hiz-dummy-v1' }),
+      this.hizDummyTextures[2].createView({ label: 'racing-hiz-dummy-v2' }),
     ];
     this.ssrUniformBuffer = d.createBuffer({
       label: 'racing-ssr-u',
@@ -2497,8 +2546,12 @@ export class RacingRenderer {
     this.effectiveScale = scale;
     const displayW = Math.max(2, Math.floor(this.canvas.clientWidth * dpr));
     const displayH = Math.max(2, Math.floor(this.canvas.clientHeight * dpr));
-    const w = Math.max(2, Math.floor(displayW * scale));
-    const h = Math.max(2, Math.floor(displayH * scale));
+    // When upscaling via TSR (scale < 1.0), align internal render dimensions to 16 px so
+    // half-res Hi-Z is a multiple of 8 -> fused SPD init writes mips 0..3 in ONE dispatch!
+    const rawW = Math.max(2, Math.floor(displayW * scale));
+    const rawH = Math.max(2, Math.floor(displayH * scale));
+    const w = scale < 0.999 ? Math.max(16, Math.round(rawW / 16) * 16) : rawW;
+    const h = scale < 0.999 ? Math.max(16, Math.round(rawH / 16) * 16) : rawH;
     if (
       this.depthTexture &&
       displayW === this.canvas.width &&
@@ -2522,6 +2575,7 @@ export class RacingRenderer {
     this.velocityTexture?.destroy();
     this.normalRoughTexture?.destroy();
     this.albedoMetalTexture?.destroy();
+    this.reactiveTexture?.destroy();
     this.ssgiRawTexture?.destroy();
     if (this.svgfHistoryTex) {
       this.svgfHistoryTex[0].destroy();
@@ -2540,7 +2594,6 @@ export class RacingRenderer {
       this.tsrHistoryTex[0].destroy();
       this.tsrHistoryTex[1].destroy();
     }
-    this.motionBlurTexture?.destroy();
     this.dofTexture?.destroy();
     this.tileMaxBuffer?.destroy();
     this.bloomTexA?.destroy();
@@ -2558,25 +2611,25 @@ export class RacingRenderer {
     this.depthView = this.depthTexture.createView({ label: 'racing-depth32f-view' });
 
     this.hdrTexture = d.createTexture({
-      label: 'racing-hdr-rgba16f',
+      label: `racing-hdr-${this.hdrFormat}`,
       size: [w, h],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
     });
     this.hdrView = this.hdrTexture.createView({ label: 'racing-hdr-view' });
 
     this.hdrCompositeTexture = d.createTexture({
-      label: 'racing-hdr-composite-rgba16f',
+      label: `racing-hdr-composite-${this.hdrFormat}`,
       size: [w, h],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
     });
     this.hdrCompositeView = this.hdrCompositeTexture.createView({ label: 'racing-hdr-composite-view' });
 
     this.prevHdrTexture = d.createTexture({
-      label: 'racing-prev-hdr-rgba16f',
+      label: `racing-prev-hdr-${this.hdrFormat}`,
       size: [w, h],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
     this.prevHdrView = this.prevHdrTexture.createView({ label: 'racing-prev-hdr-view' });
@@ -2590,9 +2643,9 @@ export class RacingRenderer {
     this.velocityView = this.velocityTexture.createView({ label: 'racing-velocity-view' });
 
     this.normalRoughTexture = d.createTexture({
-      label: 'racing-normal-rough-rgba16f',
+      label: 'racing-normal-rough-rgba8',
       size: [w, h],
-      format: 'rgba16float',
+      format: 'rgba8unorm',
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.normalRoughView = this.normalRoughTexture.createView({ label: 'racing-normal-rough-view' });
@@ -2605,16 +2658,25 @@ export class RacingRenderer {
     });
     this.albedoMetalView = this.albedoMetalTexture.createView({ label: 'racing-albedo-metal-view' });
 
+    this.reactiveTexture = d.createTexture({
+      label: 'racing-reactive-r8',
+      size: [w, h],
+      format: 'r8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.reactiveView = this.reactiveTexture.createView({ label: 'racing-reactive-view' });
+
+    // Full display-res TSR ping-pong history in rg11b10ufloat (4 B/px — halves TSR + Post VRAM bandwidth!)
     const tsr0 = d.createTexture({
-      label: 'racing-tsr-hist-0',
+      label: `racing-tsr-hist-0-${this.hdrFormat}`,
       size: [displayW, displayH],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     const tsr1 = d.createTexture({
-      label: 'racing-tsr-hist-1',
+      label: `racing-tsr-hist-1-${this.hdrFormat}`,
       size: [displayW, displayH],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.tsrHistoryTex = [tsr0, tsr1];
@@ -2624,18 +2686,10 @@ export class RacingRenderer {
     ];
     this.tsrResetPending = true;
 
-    this.motionBlurTexture = d.createTexture({
-      label: 'racing-motion-blur-rgba16f',
-      size: [displayW, displayH],
-      format: 'rgba16float',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    });
-    this.motionBlurView = this.motionBlurTexture.createView({ label: 'racing-motion-blur-view' });
-
     this.dofTexture = d.createTexture({
-      label: 'racing-dof-rgba16f',
+      label: `racing-dof-${this.hdrFormat}`,
       size: [displayW, displayH],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.dofView = this.dofTexture.createView({ label: 'racing-dof-view' });
@@ -2654,9 +2708,9 @@ export class RacingRenderer {
     this.halfWidth = hw;
     this.halfHeight = hh;
 
-    // Pre-populate static À-Trous step uniforms (only change on resize -> saves 3 queue.writeBuffer/frame)
-    const atrousSteps = [1, 2, 4];
-    for (let i = 0; i < 3; i++) {
+    // Pre-populate static À-Trous step uniforms (0..2 = Cinematic [1,2,4], 3 = Ultra step 3)
+    const atrousSteps = [1, 2, 4, 3];
+    for (let i = 0; i < 4; i++) {
       this.svgfF32[0] = hw;
       this.svgfF32[1] = hh;
       this.svgfF32[2] = w;
@@ -2739,16 +2793,16 @@ export class RacingRenderer {
     this.lumenResetPending = true;
 
     this.bloomTexA = d.createTexture({
-      label: 'racing-bloom-a',
+      label: `racing-bloom-a-${this.hdrFormat}`,
       size: [hw, hh],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.bloomViewA = this.bloomTexA.createView({ label: 'racing-bloom-a-view' });
     this.bloomTexB = d.createTexture({
-      label: 'racing-bloom-b',
+      label: `racing-bloom-b-${this.hdrFormat}`,
       size: [hw, hh],
-      format: 'rgba16float',
+      format: this.hdrFormat,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.bloomViewB = this.bloomTexB.createView({ label: 'racing-bloom-b-view' });
@@ -2757,12 +2811,16 @@ export class RacingRenderer {
     d.queue.writeBuffer(this.blurHUniformBuffer, 0, new Float32Array([1 / hw, 0, 0, 0]));
     d.queue.writeBuffer(this.blurVUniformBuffer, 0, new Float32Array([0, 1 / hh, 0, 0]));
 
-    this.hizWidth = hw;
-    this.hizHeight = hh;
-    this.hizMipCount = Math.max(1, Math.floor(Math.log2(Math.max(hw, hh))) + 1);
+    // Exact power-of-2 512x512 Hi-Z pyramid: hardware `textureGather` + 4-mip SPD builds ALL 10 mips
+    // in ONLY 3 dispatches total (512->64, 32->4, 2->1) — cutting Intel L3 barrier stalls in half!
+    const hizW = Math.min(512, Math.max(64, 1 << Math.floor(Math.log2(Math.max(hw, 64)))));
+    const hizH = Math.min(512, Math.max(64, 1 << Math.ceil(Math.log2(Math.max(hh, 64)))));
+    this.hizWidth = hizW;
+    this.hizHeight = hizH;
+    this.hizMipCount = Math.max(1, Math.floor(Math.log2(Math.max(hizW, hizH))) + 1);
     this.hizTexture = d.createTexture({
       label: 'racing-hiz-pyramid',
-      size: [hw, hh],
+      size: [hizW, hizH],
       mipLevelCount: this.hizMipCount,
       format: 'r32float',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
@@ -2779,49 +2837,92 @@ export class RacingRenderer {
       );
     }
 
+    // Batch 0 (`init_from_depth`): depth -> mip 0 (+ mips 1..3 in-workgroup while dims are even or 1!)
+    let initCount = 1;
+    let initEndW = hizW;
+    let initEndH = hizH;
+    while (initCount < 4 && initCount < this.hizMipCount) {
+      if ((initEndW > 1 && (initEndW & 1) !== 0) || (initEndH > 1 && (initEndH & 1) !== 0)) {
+        break;
+      }
+      initEndW = Math.max(1, initEndW >> 1);
+      initEndH = Math.max(1, initEndH >> 1);
+      initCount++;
+    }
     const initBuf = d.createBuffer({
-      label: 'racing-hiz-p0',
+      label: `racing-hiz-init-p0x${initCount}`,
       size: HIZ_PARAM_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    d.queue.writeBuffer(initBuf, 0, new Uint32Array([w, h, hw, hh]));
+    d.queue.writeBuffer(initBuf, 0, new Uint32Array([w, h, hizW, hizH, initCount, 0, 0, 0]));
     this.hizParamBuffers.push(initBuf);
+    const initDstView = (slot: number): GPUTextureView =>
+      slot < initCount ? this.hizMipViews[slot] : this.hizDummyViews[slot - 1];
     this.hizInitBindGroup = d.createBindGroup({
-      label: 'racing-hiz-init-bg',
+      label: `racing-hiz-init-spd-bg-0x${initCount}`,
       layout: this.hizInitLayout,
       entries: [
         { binding: 0, resource: { buffer: initBuf } },
         { binding: 1, resource: this.depthView },
-        { binding: 2, resource: this.hizMipViews[0] },
+        { binding: 2, resource: initDstView(0) },
+        { binding: 3, resource: initDstView(1) },
+        { binding: 4, resource: initDstView(2) },
+        { binding: 5, resource: initDstView(3) },
+        { binding: 6, resource: this.nearestSampler },
       ],
     });
 
-    this.hizDownBindGroups = [];
-    let sw = hw;
-    let sh = hh;
-    for (let m = 1; m < this.hizMipCount; m++) {
-      const dw = Math.max(1, sw >> 1);
-      const dh = Math.max(1, sh >> 1);
+    // Remaining tail SPD batches (starting from the last mip written by init_from_depth!)
+    this.hizSpdBatches = [];
+    let srcMip = initCount - 1;
+    let sw = initEndW;
+    let sh = initEndH;
+    while (srcMip + 1 < this.hizMipCount) {
+      const dst0W = Math.max(1, sw >> 1);
+      const dst0H = Math.max(1, sh >> 1);
+      let count = 1;
+      let curW = dst0W;
+      let curH = dst0H;
+      while (count < 4 && srcMip + count + 1 < this.hizMipCount) {
+        if ((curW > 1 && (curW & 1) !== 0) || (curH > 1 && (curH & 1) !== 0)) {
+          break;
+        }
+        curW = Math.max(1, curW >> 1);
+        curH = Math.max(1, curH >> 1);
+        count++;
+      }
+
       const pBuf = d.createBuffer({
-        label: `racing-hiz-p${m}`,
+        label: `racing-hiz-spd-p${srcMip + 1}`,
         size: HIZ_PARAM_BYTES,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
-      d.queue.writeBuffer(pBuf, 0, new Uint32Array([sw, sh, dw, dh]));
+      d.queue.writeBuffer(pBuf, 0, new Uint32Array([sw, sh, dst0W, dst0H, count, 0, 0, 0]));
       this.hizParamBuffers.push(pBuf);
-      this.hizDownBindGroups.push(
-        d.createBindGroup({
-          label: `racing-hiz-down-bg-${m}`,
+
+      const dstView = (slot: number): GPUTextureView =>
+        slot < count ? this.hizMipViews[srcMip + 1 + slot] : this.hizDummyViews[slot - 1];
+
+      this.hizSpdBatches.push({
+        bg: d.createBindGroup({
+          label: `racing-hiz-spd-bg-${srcMip + 1}x${count}`,
           layout: this.hizDownLayout,
           entries: [
             { binding: 0, resource: { buffer: pBuf } },
-            { binding: 1, resource: this.hizMipViews[m - 1] },
-            { binding: 2, resource: this.hizMipViews[m] },
+            { binding: 1, resource: this.hizMipViews[srcMip] },
+            { binding: 2, resource: dstView(0) },
+            { binding: 3, resource: dstView(1) },
+            { binding: 4, resource: dstView(2) },
+            { binding: 5, resource: dstView(3) },
           ],
         }),
-      );
-      sw = dw;
-      sh = dh;
+        wgx: Math.ceil(dst0W / 8),
+        wgy: Math.ceil(dst0H / 8),
+      });
+
+      srcMip += count;
+      sw = curW;
+      sh = curH;
     }
 
     this.ssgiBindGroup = d.createBindGroup({
@@ -2840,7 +2941,7 @@ export class RacingRenderer {
       ],
     });
 
-    const mkSvgfTempBg = (histRead: GPUTextureView, tag: string) =>
+    const mkSvgfTempBg = (histRead: GPUTextureView, outWrite: GPUTextureView, tag: string) =>
       d.createBindGroup({
         label: `racing-svgf-temporal-bg-${tag}`,
         layout: this.svgfTemporalLayout,
@@ -2852,11 +2953,19 @@ export class RacingRenderer {
           { binding: 4, resource: this.depthView },
           { binding: 5, resource: this.normalRoughView },
           { binding: 6, resource: this.linearSampler },
-          { binding: 7, resource: this.svgfTempView },
+          { binding: 7, resource: outWrite },
         ],
       });
-    // index 0 writes to svgfHistory[0] (reads hist[1]); index 1 writes to svgfHistory[1] (reads hist[0])
-    this.svgfTemporalBindGroups = [mkSvgfTempBg(this.svgfHistoryViews[1], '0'), mkSvgfTempBg(this.svgfHistoryViews[0], '1')];
+    // Cinematic 3-pass: temporal -> svgfTemp -> step 1 -> hist[w] -> step 2 -> svgfTemp -> step 4 -> hist[w]
+    this.svgfTemporalBindGroups = [
+      mkSvgfTempBg(this.svgfHistoryViews[1], this.svgfTempView, 'c0'),
+      mkSvgfTempBg(this.svgfHistoryViews[0], this.svgfTempView, 'c1'),
+    ];
+    // Ultra 2-pass: temporal -> hist[w] -> step 1 -> svgfTemp -> step 3 -> hist[w]
+    this.svgfTemporalDirectBindGroups = [
+      mkSvgfTempBg(this.svgfHistoryViews[1], this.svgfHistoryViews[0], 'u0'),
+      mkSvgfTempBg(this.svgfHistoryViews[0], this.svgfHistoryViews[1], 'u1'),
+    ];
 
     const mkAtrousBg = (uBuf: GPUBuffer, src: GPUTextureView, dst: GPUTextureView, tag: string) =>
       d.createBindGroup({
@@ -2881,6 +2990,14 @@ export class RacingRenderer {
     this.svgfAtrousPass3BindGroups = [
       mkAtrousBg(this.svgfAtrousUniformBuffers[2], this.svgfTempView, this.svgfHistoryViews[0], 'p3-0'),
       mkAtrousBg(this.svgfAtrousUniformBuffers[2], this.svgfTempView, this.svgfHistoryViews[1], 'p3-1'),
+    ];
+    this.svgfAtrousUltra1BindGroups = [
+      mkAtrousBg(this.svgfAtrousUniformBuffers[0], this.svgfHistoryViews[0], this.svgfTempView, 'u1-0'),
+      mkAtrousBg(this.svgfAtrousUniformBuffers[0], this.svgfHistoryViews[1], this.svgfTempView, 'u1-1'),
+    ];
+    this.svgfAtrousUltra2BindGroups = [
+      mkAtrousBg(this.svgfAtrousUniformBuffers[3], this.svgfTempView, this.svgfHistoryViews[0], 'u2-0'),
+      mkAtrousBg(this.svgfAtrousUniformBuffers[3], this.svgfTempView, this.svgfHistoryViews[1], 'u2-1'),
     ];
 
     const mkSsrBg = (histRead: GPUTextureView, tag: string) =>
@@ -2951,15 +3068,17 @@ export class RacingRenderer {
       mkCompBg(this.svgfHistoryViews[1], this.ssrHistoryViews[1], this.megaLightHistoryViews[1], '1'),
     ];
 
-    this.bloomBrightBindGroup = d.createBindGroup({
-      label: 'racing-bloom-bright-bg',
-      layout: this.bloomLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.blurBrightUniformBuffer } },
-        { binding: 1, resource: this.hdrCompositeView },
-        { binding: 2, resource: this.linearSampler },
-      ],
-    });
+    const mkBloomBrightBg = (srcView: GPUTextureView, tag: string) =>
+      d.createBindGroup({
+        label: `racing-bloom-bright-bg-${tag}`,
+        layout: this.bloomLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.blurBrightUniformBuffer } },
+          { binding: 1, resource: srcView },
+          { binding: 2, resource: this.linearSampler },
+        ],
+      });
+    this.bloomBrightBindGroups = [mkBloomBrightBg(this.hdrView, 'direct'), mkBloomBrightBg(this.hdrCompositeView, 'comp')];
     this.bloomHBindGroup = d.createBindGroup({
       label: 'racing-bloom-h-bg',
       layout: this.bloomLayout,
@@ -2979,21 +3098,39 @@ export class RacingRenderer {
       ],
     });
 
-    const mkTsrBg = (histView: GPUTextureView, tag: string) =>
+    const mkTsrBg = (
+      currView: GPUTextureView,
+      histRead: GPUTextureView,
+      ssrView: GPUTextureView,
+      tag: string,
+    ) =>
       d.createBindGroup({
         label: `racing-tsr-bg-${tag}`,
         layout: this.tsrLayout,
         entries: [
           { binding: 0, resource: { buffer: this.tsrUniformBuffer } },
-          { binding: 1, resource: this.hdrCompositeView },
-          { binding: 2, resource: histView },
+          { binding: 1, resource: currView },
+          { binding: 2, resource: histRead },
           { binding: 3, resource: this.velocityView },
           { binding: 4, resource: this.depthView },
-          { binding: 5, resource: this.linearSampler },
+          { binding: 5, resource: this.reactiveView },
+          { binding: 6, resource: ssrView },
+          { binding: 7, resource: this.normalRoughView },
+          { binding: 8, resource: this.linearSampler },
         ],
       });
-    // index 0 writes to tsrHistory[0] (reads tsrHistory[1]), index 1 writes to tsrHistory[1] (reads tsrHistory[0])
-    this.tsrBindGroups = [mkTsrBg(this.tsrHistoryViews[1], '0'), mkTsrBg(this.tsrHistoryViews[0], '1')];
+    // High direct path: index = tsrWriteIdx * 2 + lumenWriteIdx
+    this.tsrDirectBindGroups = [
+      mkTsrBg(this.hdrView, this.tsrHistoryViews[1], this.ssrHistoryViews[0], 'd0s0'),
+      mkTsrBg(this.hdrView, this.tsrHistoryViews[1], this.ssrHistoryViews[1], 'd0s1'),
+      mkTsrBg(this.hdrView, this.tsrHistoryViews[0], this.ssrHistoryViews[0], 'd1s0'),
+      mkTsrBg(this.hdrView, this.tsrHistoryViews[0], this.ssrHistoryViews[1], 'd1s1'),
+    ];
+    // Ultra/Cinematic composite path: index = tsrWriteIdx
+    this.tsrCompositeBindGroups = [
+      mkTsrBg(this.hdrCompositeView, this.tsrHistoryViews[1], this.ssrHistoryViews[0], 'c0'),
+      mkTsrBg(this.hdrCompositeView, this.tsrHistoryViews[0], this.ssrHistoryViews[0], 'c1'),
+    ];
 
     this.tileMaxBindGroup = d.createBindGroup({
       label: 'racing-tilemax-bg',
@@ -3004,25 +3141,6 @@ export class RacingRenderer {
         { binding: 2, resource: { buffer: this.tileMaxBuffer } },
       ],
     });
-
-    const mkMbBg = (srcView: GPUTextureView, tag: string) =>
-      d.createBindGroup({
-        label: `racing-mb-bg-${tag}`,
-        layout: this.motionBlurLayout,
-        entries: [
-          { binding: 0, resource: { buffer: this.motionBlurUniformBuffer } },
-          { binding: 1, resource: srcView },
-          { binding: 2, resource: this.velocityView },
-          { binding: 3, resource: this.depthView },
-          { binding: 4, resource: { buffer: this.tileMaxBuffer } },
-          { binding: 5, resource: this.linearSampler },
-        ],
-      });
-    this.motionBlurBindGroups = [
-      mkMbBg(this.tsrHistoryViews[0], 'tsr0'),
-      mkMbBg(this.tsrHistoryViews[1], 'tsr1'),
-      mkMbBg(this.hdrCompositeView, 'hdr'),
-    ];
 
     const mkDofBg = (srcView: GPUTextureView, tag: string) =>
       d.createBindGroup({
@@ -3038,8 +3156,8 @@ export class RacingRenderer {
     this.dofBindGroups = [
       mkDofBg(this.tsrHistoryViews[0], 'tsr0'),
       mkDofBg(this.tsrHistoryViews[1], 'tsr1'),
-      mkDofBg(this.hdrCompositeView, 'hdr'),
-      mkDofBg(this.motionBlurView, 'mb'),
+      mkDofBg(this.hdrView, 'hdr-dir'),
+      mkDofBg(this.hdrCompositeView, 'hdr-comp'),
     ];
 
     const mkPostBg = (srcView: GPUTextureView, tag: string) =>
@@ -3050,15 +3168,17 @@ export class RacingRenderer {
           { binding: 0, resource: { buffer: this.postUniformBuffer } },
           { binding: 1, resource: srcView },
           { binding: 2, resource: this.bloomViewA },
-          { binding: 3, resource: this.ssrHistoryViews[0] },
-          { binding: 4, resource: this.linearSampler },
+          { binding: 3, resource: this.velocityView },
+          { binding: 4, resource: this.depthView },
+          { binding: 5, resource: { buffer: this.tileMaxBuffer } },
+          { binding: 6, resource: this.linearSampler },
         ],
       });
     this.postBindGroups = [
       mkPostBg(this.tsrHistoryViews[0], 'tsr0'),
       mkPostBg(this.tsrHistoryViews[1], 'tsr1'),
-      mkPostBg(this.hdrCompositeView, 'hdr'),
-      mkPostBg(this.motionBlurView, 'mb'),
+      mkPostBg(this.hdrView, 'hdr-dir'),
+      mkPostBg(this.hdrCompositeView, 'hdr-comp'),
       mkPostBg(this.dofView, 'dof'),
     ];
 
@@ -3217,6 +3337,7 @@ export class RacingRenderer {
         { binding: 17, resource: this.textureArrays.normalArrayView },
         { binding: 18, resource: this.textureArrays.ormArrayView },
         { binding: 19, resource: this.textureArrays.anisoSampler },
+        { binding: 20, resource: this.envCubeSampleView },
       ],
     });
 
@@ -3232,7 +3353,7 @@ export class RacingRenderer {
         { binding: 5, resource: { buffer: this.megaMeshletTriBuffer } },
         { binding: 6, resource: { buffer: this.megaMaterialBuffer } },
         { binding: 7, resource: { buffer: this.visibleMeshletBuffer } },
-        { binding: 8, resource: this.hdrView },
+        { binding: 8, resource: this.prevHdrView },
         { binding: 9, resource: this.envCubeSampleView },
         { binding: 10, resource: this.linearSampler },
       ],
@@ -3280,6 +3401,9 @@ export class RacingRenderer {
 
   private updateSkidmarks(world: RacingWorld): void {
     const queue = this.device.queue;
+    let dirtyMin = MAX_SKIDMARKS;
+    let dirtyMax = -1;
+    let wrapped = false;
     for (let i = 0; i < world.vehicles.length; i++) {
       const v = world.vehicles[i];
       if (!v.visible) continue;
@@ -3308,7 +3432,10 @@ export class RacingRenderer {
           const stamp = (x0: number, z0: number, x1: number, z1: number, prx: number, prz: number): void => {
             const slot = this.skidCursor;
             this.skidCursor = (this.skidCursor + 1) % MAX_SKIDMARKS;
+            if (this.skidCursor === 0) wrapped = true;
             if (this.skidActiveCount < MAX_SKIDMARKS) this.skidActiveCount++;
+            if (slot < dirtyMin) dirtyMin = slot;
+            if (slot > dirtyMax) dirtyMax = slot;
             const o = slot * SKIDMARK_STRIDE_FLOATS;
             const s = this.skidmarkStaging;
             s[o] = x0;
@@ -3327,13 +3454,6 @@ export class RacingRenderer {
             s[o + 13] = 0;
             s[o + 14] = rz;
             s[o + 15] = world.wetness;
-            queue.writeBuffer(
-              this.skidmarkBuffer,
-              slot * SKIDMARK_STRIDE_BYTES,
-              s.buffer,
-              o * 4,
-              SKIDMARK_STRIDE_BYTES,
-            );
           };
           stamp(prev[0], prev[1], lx, lz, prev[4], prev[5]);
           stamp(prev[2], prev[3], rxp, rzp, prev[4], prev[5]);
@@ -3360,6 +3480,20 @@ export class RacingRenderer {
         prev[3] = rzp;
         prev[4] = rx;
         prev[5] = rz;
+      }
+    }
+    if (dirtyMax >= dirtyMin) {
+      if (wrapped) {
+        queue.writeBuffer(this.skidmarkBuffer, 0, this.skidmarkStaging);
+      } else {
+        const count = dirtyMax - dirtyMin + 1;
+        queue.writeBuffer(
+          this.skidmarkBuffer,
+          dirtyMin * SKIDMARK_STRIDE_BYTES,
+          this.skidmarkStaging.buffer,
+          dirtyMin * SKIDMARK_STRIDE_BYTES,
+          count * SKIDMARK_STRIDE_BYTES,
+        );
       }
     }
   }
@@ -3472,15 +3606,25 @@ export class RacingRenderer {
     const useEnvCubeNow = this.enableEnvCube && !this.debugMeshlets && this.debugViewMode === 0;
     const useSsrNow = this.enableSsr && !this.debugMeshlets && this.debugViewMode === 0;
     const useVolFogNow = this.enableVolumetricFog && !this.debugMeshlets && this.debugViewMode === 0;
-    const useLumenIndirect = useSsgiNow || useEnvCubeNow || useSsrNow;
+    const runMegaNow = useMegaLightsNow && localShadowCount > 0;
+    // Skip full-screen indirect_composite completely on High (when SSGI, MegaLights, VolFog, ContactShadows are off):
+    // PBR samples envCubeTex directly in registers & TSR fuses half-res Glossy SSR straight into its shared tile!
+    const useIndirectComposite =
+      useSsgiNow ||
+      runMegaNow ||
+      useVolFogNow ||
+      this.preset.contactShadows ||
+      this.debugViewMode === 3 ||
+      this.debugViewMode === 6;
     const flags =
       (this.enableConeCulling ? FLAG_CONE_CULL : 0) |
       (useHiZNow ? FLAG_HIZ_CULL : 0) |
       (this.debugMeshlets ? FLAG_DEBUG_MESHLETS : 0) |
       (world.wetness > 0.05 ? FLAG_WET_REFLECTIONS : 0) |
       (useTwoPhase ? FLAG_TWO_PHASE_HIZ : 0) |
-      (useLumenIndirect ? FLAG_LUMEN_INDIRECT : 0) |
-      (useMegaLightsNow && localShadowCount > 0 ? FLAG_MEGALIGHTS : 0);
+      (useIndirectComposite ? FLAG_LUMEN_INDIRECT : 0) |
+      (runMegaNow ? FLAG_MEGALIGHTS : 0) |
+      (useEnvCubeNow ? FLAG_ENV_CUBE_DIRECT : 0);
 
     const player = world.vehicles[world.playerVehicleId];
     const playerSpeed = player ? Math.abs(player.speedMs) : 0;
@@ -3603,7 +3747,7 @@ export class RacingRenderer {
       queue.writeBuffer(this.particleUniformBuffer, 0, this.particleBytes);
     }
 
-    // Post-processing uniforms (display resolution; SSR is now integrated in Indirect Composite BEFORE Bloom/TSR)
+    // Post-processing uniforms (Fused Motion Blur + RCAS/FXAA + CA + Bloom + AgX + IGN Dither, 48 bytes)
     const useMotionBlurNow =
       this.enableMotionBlur && !this.debugMeshlets && this.debugViewMode === 0 && !this.tsrResetPending;
     this.postF32[0] = 1 / this.canvas.width;
@@ -3616,6 +3760,12 @@ export class RacingRenderer {
       (this.enableBloom ? 2 : 0) |
       (useMotionBlurNow ? 8 : 0) |
       (useTsrNow ? 16 : 0); // bit 16 = subtle RCAS sharpening after TSR
+    this.postF32[6] = this.renderWidth;
+    this.postF32[7] = this.renderHeight;
+    this.postU32[8] = this.tileDimsX;
+    this.postU32[9] = this.tileDimsY;
+    this.postF32[10] = 0.52; // ~180° cinema shutter
+    this.postF32[11] = 0;
     queue.writeBuffer(this.postUniformBuffer, 0, this.postBytes);
 
     // Phase 3 Software Lumen uniforms (Clipmap, Dynamic Car Cubemap, SSGI, SVGF, Glossy SSR, Composite)
@@ -3731,7 +3881,8 @@ export class RacingRenderer {
       this.ssgiU32[12] = rays;
       this.ssgiU32[13] = rays >= 2 ? 7 : 6;
       this.ssgiU32[14] = this.frameIndex >>> 0;
-      this.ssgiU32[15] = 1;
+      // Ultra: temporal checkerboard SSGI (params.w = 2) filled by SVGF; Cinematic: full non-checkerboard (1)
+      this.ssgiU32[15] = this.preset.name === 'ultra' ? 2 : 1;
       queue.writeBuffer(this.ssgiUniformBuffer, 0, this.ssgiBytes);
 
       const resetGi = this.lumenResetPending || this.frameIndex === 0 ? 1 : 0;
@@ -3751,7 +3902,7 @@ export class RacingRenderer {
       this.ssrF32[1] = this.halfHeight;
       this.ssrF32[2] = this.renderWidth;
       this.ssrF32[3] = this.renderHeight;
-      this.ssrU32[4] = this.preset.ssgiRays >= 4 ? 16 : 12;
+      this.ssrU32[4] = this.preset.name === 'cinematic' ? 14 : this.preset.name === 'ultra' ? 11 : 8;
       this.ssrU32[5] = this.frameIndex >>> 0;
       this.ssrU32[6] = this.lumenResetPending || this.frameIndex === 0 ? 1 : 0;
       this.ssrU32[7] = 0;
@@ -3822,7 +3973,8 @@ export class RacingRenderer {
       this.tsrF32[4] = jitter[0] * 0.5 * this.renderWidth;
       this.tsrF32[5] = -jitter[1] * 0.5 * this.renderHeight;
       this.tsrU32[6] = this.tsrResetPending || this.frameIndex === 0 ? 1 : 0;
-      this.tsrU32[7] = 0;
+      // bit 0 = fuse half-res Glossy SSR directly into TSR's shared-memory tile when skipping indirect_composite!
+      this.tsrU32[7] = !useIndirectComposite && useSsrNow ? 1 : 0;
       queue.writeBuffer(this.tsrUniformBuffer, 0, this.tsrBytes);
     }
 
@@ -3962,15 +4114,10 @@ export class RacingRenderer {
       hp.setBindGroup(0, this.hizInitBindGroup);
       hp.dispatchWorkgroups(Math.ceil(this.hizWidth / 8), Math.ceil(this.hizHeight / 8));
       hp.setPipeline(this.hizDownPipeline);
-      let sw = this.hizWidth;
-      let sh = this.hizHeight;
-      for (let m = 1; m < this.hizMipCount; m++) {
-        const dw = Math.max(1, sw >> 1);
-        const dh = Math.max(1, sh >> 1);
-        hp.setBindGroup(0, this.hizDownBindGroups[m - 1]);
-        hp.dispatchWorkgroups(Math.ceil(dw / 8), Math.ceil(dh / 8));
-        sw = dw;
-        sh = dh;
+      for (let i = 0; i < this.hizSpdBatches.length; i++) {
+        const batch = this.hizSpdBatches[i];
+        hp.setBindGroup(0, batch.bg);
+        hp.dispatchWorkgroups(batch.wgx, batch.wgy);
       }
       hp.end();
     };
@@ -4031,13 +4178,13 @@ export class RacingRenderer {
       }
     }
 
-    // Pass 4: HDR Main Meshlet PBR (4-MRT: HDR+Reactive, Velocity, Normal+Roughness, Albedo+Metal) + Sky + Particles
+    // Pass 4: HDR Main Meshlet PBR (5-MRT: HDR rg11b10, Velocity rg16f, NormalRough rgba8, AlbedoMetal rgba8, Reactive r8)
     const mainPass = encoder.beginRenderPass({
       label: 'racing-hdr-main-pass',
       colorAttachments: [
         {
           view: this.hdrView,
-          clearValue: { r: atmo.fogColor[0], g: atmo.fogColor[1], b: atmo.fogColor[2], a: 0 },
+          clearValue: { r: atmo.fogColor[0], g: atmo.fogColor[1], b: atmo.fogColor[2], a: 1 },
           loadOp: 'clear',
           storeOp: 'store',
         },
@@ -4049,12 +4196,18 @@ export class RacingRenderer {
         },
         {
           view: this.normalRoughView,
-          clearValue: { r: 0, g: 1, b: 0, a: 1 },
+          clearValue: { r: 0.5, g: 1.0, b: 0.5, a: 1.0 },
           loadOp: 'clear',
           storeOp: 'store',
         },
         {
           view: this.albedoMetalView,
+          clearValue: { r: 0, g: 0, b: 0, a: 0 },
+          loadOp: 'clear',
+          storeOp: 'store',
+        },
+        {
+          view: this.reactiveView,
           clearValue: { r: 0, g: 0, b: 0, a: 0 },
           loadOp: 'clear',
           storeOp: 'store',
@@ -4069,7 +4222,9 @@ export class RacingRenderer {
       timestampWrites: this.profiler.passTimestamps(3),
     });
     if (workgroups > 0) {
-      mainPass.setPipeline(usePrepass ? this.mainEqualPipeline : this.mainGreaterPipeline);
+      mainPass.setPipeline(
+        usePrepass ? (useIndirectComposite ? this.mainEqualPipeline : this.mainEqualDirectPipeline) : this.mainGreaterPipeline,
+      );
       mainPass.setBindGroup(0, this.mainBindGroup);
       mainPass.drawIndirect(this.cullControlBuffer, 0);
     }
@@ -4084,7 +4239,7 @@ export class RacingRenderer {
     }
     mainPass.end();
 
-    // Pass 5: Final Hi-Z Min-Depth Pyramid (required for SSGI, Glossy SSR, and next frame's Phase 1 culling)
+    // Pass 5: Final Hi-Z Min-Depth Pyramid (SPD multi-mip downsampler for SSGI, Glossy SSR, and next-frame Phase 1)
     const hizActive = this.enableHiZ || useSsgiNow || useSsrNow;
     if (hizActive) {
       recordHizBuild('racing-hiz-final-pass', this.profiler.passTimestamps(4));
@@ -4105,7 +4260,6 @@ export class RacingRenderer {
     }
 
     // Pass 5a-e (Consolidated single compute pass): EnvCube + Clipmap + SSGI + SVGF + MegaLights + 3D VolFog!
-    const runMegaNow = useMegaLightsNow && localShadowCount > 0;
     if ((useEnvCubeNow && envFaceCount > 0) || useSsgiNow || runMegaNow || useVolFogNow) {
       const lumenPass = encoder.beginComputePass({
         label: 'racing-lumen-mega-volfog-pass',
@@ -4137,20 +4291,35 @@ export class RacingRenderer {
         lumenPass.setBindGroup(0, this.ssgiBindGroup);
         lumenPass.dispatchWorkgroups(giWGX, giWGY);
 
-        lumenPass.setPipeline(this.svgfTemporalPipeline);
-        lumenPass.setBindGroup(0, this.svgfTemporalBindGroups[lumenWriteIdx]);
-        lumenPass.dispatchWorkgroups(giWGX, giWGY);
-
-        lumenPass.setPipeline(this.svgfAtrousPipeline);
-        lumenPass.setBindGroup(0, this.svgfAtrousPass1BindGroups[lumenWriteIdx]);
-        lumenPass.dispatchWorkgroups(giWGX, giWGY);
-
-        if (this.preset.name === 'ultra' || this.preset.name === 'cinematic') {
-          lumenPass.setBindGroup(0, this.svgfAtrousPass2BindGroups[lumenWriteIdx]);
+        if (this.preset.name === 'ultra') {
+          // Ultra: Temporal checkerboard reconstruction -> 2-pass À-Trous (step 1, step 3) -> hist[w]
+          lumenPass.setPipeline(this.svgfTemporalPipeline);
+          lumenPass.setBindGroup(0, this.svgfTemporalDirectBindGroups[lumenWriteIdx]);
           lumenPass.dispatchWorkgroups(giWGX, giWGY);
 
-          lumenPass.setBindGroup(0, this.svgfAtrousPass3BindGroups[lumenWriteIdx]);
+          lumenPass.setPipeline(this.svgfAtrousPipeline);
+          lumenPass.setBindGroup(0, this.svgfAtrousUltra1BindGroups[lumenWriteIdx]);
           lumenPass.dispatchWorkgroups(giWGX, giWGY);
+
+          lumenPass.setBindGroup(0, this.svgfAtrousUltra2BindGroups[lumenWriteIdx]);
+          lumenPass.dispatchWorkgroups(giWGX, giWGY);
+        } else {
+          // Cinematic: Full non-checkerboard -> 3-pass À-Trous (step 1, 2, 4) -> hist[w]
+          lumenPass.setPipeline(this.svgfTemporalPipeline);
+          lumenPass.setBindGroup(0, this.svgfTemporalBindGroups[lumenWriteIdx]);
+          lumenPass.dispatchWorkgroups(giWGX, giWGY);
+
+          lumenPass.setPipeline(this.svgfAtrousPipeline);
+          lumenPass.setBindGroup(0, this.svgfAtrousPass1BindGroups[lumenWriteIdx]);
+          lumenPass.dispatchWorkgroups(giWGX, giWGY);
+
+          if (this.preset.name === 'cinematic') {
+            lumenPass.setBindGroup(0, this.svgfAtrousPass2BindGroups[lumenWriteIdx]);
+            lumenPass.dispatchWorkgroups(giWGX, giWGY);
+
+            lumenPass.setBindGroup(0, this.svgfAtrousPass3BindGroups[lumenWriteIdx]);
+            lumenPass.dispatchWorkgroups(giWGX, giWGY);
+          }
         }
       }
 
@@ -4160,8 +4329,9 @@ export class RacingRenderer {
         lumenPass.dispatchWorkgroups(giWGX, giWGY);
       }
 
+      // Volumetric fog uses 85% temporal reprojection -> half-rate update on Ultra saves ~1.2 ms with 0 visual loss
       const updateVolFogThisFrame =
-        useVolFogNow && (this.preset.name !== 'high' || (this.frameIndex & 1) === 0 || this.lumenResetPending);
+        useVolFogNow && (this.preset.name === 'cinematic' || (this.frameIndex & 1) === 0 || this.lumenResetPending);
       if (updateVolFogThisFrame) {
         lumenPass.setPipeline(this.volFogInjectPipeline);
         lumenPass.setBindGroup(0, this.volFogInjectBindGroups[lumenWriteIdx]);
@@ -4186,6 +4356,8 @@ export class RacingRenderer {
             storeOp: 'store',
           },
         ],
+        // On High (where Pass 6b is skipped), measure SSR honestly in slot 6 (ssrCompMs)
+        timestampWrites: !useIndirectComposite ? this.profiler.passTimestamps(6) : undefined,
       });
       sp.setPipeline(this.ssrPipeline);
       sp.setBindGroup(0, this.ssrBindGroups[lumenWriteIdx]);
@@ -4193,8 +4365,8 @@ export class RacingRenderer {
       sp.end();
     }
 
-    // Pass 6b: Indirect Lighting Composite (Direct HDR + Contact Shadows + MegaLights + SSGI + Glossy SSR + VolFog)
-    {
+    // Pass 6b: Indirect Lighting Composite (SKIPPED completely on High -> 0.00 ms Comp overhead!)
+    if (useIndirectComposite) {
       const compPass = encoder.beginRenderPass({
         label: 'racing-indirect-composite-pass',
         colorAttachments: [
@@ -4213,13 +4385,27 @@ export class RacingRenderer {
       compPass.end();
     }
 
+    const activeHdrTex = useIndirectComposite ? this.hdrCompositeTexture : this.hdrTexture;
+    const activeHdrView = useIndirectComposite ? this.hdrCompositeView : this.hdrView;
+    const drawGlassOrSkid = !this.debugMeshlets && this.debugViewMode === 0 && (this.skidActiveCount > 0 || workgroups > 0);
+
+    // Single copy into prevHdrTexture serves BOTH zero-aliasing glass refraction (this frame)
+    // AND true multi-bounce SSGI (next frame)!
+    if (useSsgiNow || (drawGlassOrSkid && workgroups > 0)) {
+      encoder.copyTextureToTexture(
+        { texture: activeHdrTex },
+        { texture: this.prevHdrTexture },
+        [this.renderWidth, this.renderHeight, 1],
+      );
+    }
+
     // Pass 6c: Persistent Ring-Buffered Tire Skidmarks + Dedicated Transparent Automotive Glass & Lenses
-    if (!this.debugMeshlets && this.debugViewMode === 0 && (this.skidActiveCount > 0 || workgroups > 0)) {
+    if (drawGlassOrSkid) {
       const fwdPass = encoder.beginRenderPass({
         label: 'racing-skidmarks-and-glass-pass',
         colorAttachments: [
           {
-            view: this.hdrCompositeView,
+            view: activeHdrView,
             loadOp: 'load',
             storeOp: 'store',
           },
@@ -4243,14 +4429,6 @@ export class RacingRenderer {
       fwdPass.end();
     }
 
-    // Save composite lit HDR into prevHdrTexture for next frame's TRUE multi-bounce SSGI!
-    if (useSsgiNow) {
-      encoder.copyTextureToTexture(
-        { texture: this.hdrCompositeTexture },
-        { texture: this.prevHdrTexture },
-        [this.renderWidth, this.renderHeight, 1],
-      );
-    }
     this.lumenResetPending = false;
     this.lumenHistIdx ^= 1;
 
@@ -4264,7 +4442,7 @@ export class RacingRenderer {
         timestampWrites: this.profiler.passTimestamps(7),
       });
       b0.setPipeline(this.bloomBrightPipeline);
-      b0.setBindGroup(0, this.bloomBrightBindGroup);
+      b0.setBindGroup(0, this.bloomBrightBindGroups[useIndirectComposite ? 1 : 0]);
       b0.draw(3);
       b0.end();
 
@@ -4291,8 +4469,8 @@ export class RacingRenderer {
       b2.end();
     }
 
-    // Pass 7b: UE 5.8-style Temporal Super Resolution (TSR) upscale to full display resolution
-    let postSrcIdx: 0 | 1 | 2 | 3 | 4 = 2; // default = raw HDR
+    // Pass 7b: Full 1920x1080 Display-Res TSR outputting rg11b10ufloat (4 B/px — halves TSR + Post VRAM!)
+    let postSrcIdx: 0 | 1 | 2 | 3 | 4 = useIndirectComposite ? 3 : 2; // 2=hdrDir, 3=hdrComp
     if (useTsrNow) {
       const writeIdx = this.tsrHistoryIdx as 0 | 1;
       const tsrPass = encoder.beginRenderPass({
@@ -4308,41 +4486,28 @@ export class RacingRenderer {
         timestampWrites: this.profiler.passTimestamps(8),
       });
       tsrPass.setPipeline(this.tsrPipeline);
-      tsrPass.setBindGroup(0, this.tsrBindGroups[writeIdx]);
+      tsrPass.setBindGroup(
+        0,
+        useIndirectComposite
+          ? this.tsrCompositeBindGroups[writeIdx]
+          : this.tsrDirectBindGroups[writeIdx * 2 + lumenWriteIdx],
+      );
       tsrPass.draw(3);
       tsrPass.end();
       postSrcIdx = writeIdx;
       this.tsrResetPending = false;
     }
 
-    // Pass 7c: Physical Per-Pixel Camera + Object Motion Blur (Tile-Max + 10-tap depth-weighted)
+    // Pass 7c: 16x16 Tile-Max Velocity Compute (feeds Fused Motion Blur inside Pass 8 Post — 0 intermediate RT!)
     if (useMotionBlurNow) {
       const tmPass = encoder.beginComputePass({ label: 'racing-mb-tilemax-pass' });
       tmPass.setPipeline(this.tileMaxPipeline);
       tmPass.setBindGroup(0, this.tileMaxBindGroup);
       tmPass.dispatchWorkgroups(Math.ceil(this.tileDimsX / 8), Math.ceil(this.tileDimsY / 8));
       tmPass.end();
-
-      const mbSrcIdx = postSrcIdx as 0 | 1 | 2;
-      const mbPass = encoder.beginRenderPass({
-        label: 'racing-motion-blur-pass',
-        colorAttachments: [
-          {
-            view: this.motionBlurView,
-            clearValue: { r: 0, g: 0, b: 0, a: 1 },
-            loadOp: 'clear',
-            storeOp: 'store',
-          },
-        ],
-      });
-      mbPass.setPipeline(this.motionBlurPipeline);
-      mbPass.setBindGroup(0, this.motionBlurBindGroups[mbSrcIdx]);
-      mbPass.draw(3);
-      mbPass.end();
-      postSrcIdx = 3;
     }
 
-    // Pass 7d: Cinematic Bokeh Depth-of-Field (Orbit / Photomode or toggled via `O`)
+    // Pass 7d: Cinematic Bokeh Depth-of-Field (conditional — ONLY when actively enabled in Orbit / Photomode)
     if (useDofNow) {
       const dofSrcIdx = postSrcIdx as 0 | 1 | 2 | 3;
       const dofPass = encoder.beginRenderPass({
@@ -4363,7 +4528,7 @@ export class RacingRenderer {
       postSrcIdx = 4;
     }
 
-    // Pass 8: Final Composite (RCAS/FXAA + Speed CA + Anamorphic Bloom + Vignette + AgX + IGN Dither)
+    // Pass 8: Fused Final Display Pass (Directional Motion Blur + RCAS/FXAA + CA + Bloom + Vignette + AgX + IGN Dither)
     const swapView = this.context.getCurrentTexture().createView({ label: 'racing-swapchain-view' });
     const postPass = encoder.beginRenderPass({
       label: 'racing-post-pass',
@@ -4458,6 +4623,7 @@ export class RacingRenderer {
     this.velocityTexture?.destroy();
     this.normalRoughTexture?.destroy();
     this.albedoMetalTexture?.destroy();
+    this.reactiveTexture?.destroy();
     this.clipmapTexture.destroy();
     this.envCubeTexture.destroy();
     this.localShadowAtlasTexture.destroy();
@@ -4482,12 +4648,12 @@ export class RacingRenderer {
       this.tsrHistoryTex[0].destroy();
       this.tsrHistoryTex[1].destroy();
     }
-    this.motionBlurTexture?.destroy();
     this.dofTexture?.destroy();
     this.tileMaxBuffer?.destroy();
     this.bloomTexA?.destroy();
     this.bloomTexB?.destroy();
     this.hizTexture?.destroy();
+    for (const t of this.hizDummyTextures) t.destroy();
     this.shadowTexture?.destroy();
     for (const b of this.hizParamBuffers) b.destroy();
     for (const b of this.envPrefilterUniformBuffers) b.destroy();

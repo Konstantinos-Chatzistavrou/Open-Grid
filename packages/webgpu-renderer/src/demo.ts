@@ -484,7 +484,10 @@ async function main(): Promise<void> {
     lines.push(
       `OPEN-GRID · AAA WebGPU Racing Engine · [${renderer.currentPreset.name.toUpperCase()} / ${world.atmosphere.name.toUpperCase()}]`,
     );
-    lines.push(`GPU      ${name} [${gpuInfo.vendor}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`);
+    const hdrTag = features.rg11b10ufloatRenderable ? 'rg11b10' : 'rgba16f';
+    lines.push(
+      `GPU      ${name} [${gpuInfo.vendor} · ${hdrTag}${features.subgroups ? ' · sg' : ''}${features.shaderF16 ? ' · f16' : ''}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`,
+    );
     lines.push(
       `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSGI ${mark(s.ssgiEnabled)}  Cube ${mark(s.envCubeEnabled)}  MegaL ${mark(s.megaLightsEnabled)}  VolFog ${mark(s.volFogEnabled)}  SSR ${mark(renderer.enableSsr)}`,
     );

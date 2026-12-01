@@ -53,10 +53,11 @@ fn hash31(p: vec3<f32>) -> f32 {
 }
 
 struct SkyFsOut {
-  @location(0) hdrReactive: vec4<f32>,
+  @location(0) hdrColor: vec4<f32>,
   @location(1) velocity: vec2<f32>,
   @location(2) normalRoughness: vec4<f32>,
   @location(3) albedoMetal: vec4<f32>,
+  @location(4) reactive: f32,
 };
 
 @fragment
@@ -100,8 +101,9 @@ fn fs_sky(fin: SkyVsOut) -> SkyFsOut {
 
   let below = mix(horizon, frame.fogColorSpeed.rgb, clamp(-h * 4.0, 0.0, 1.0));
   sky = select(below, sky, h >= 0.0);
-  fout.hdrReactive = vec4<f32>(sky, 0.0);
-  fout.normalRoughness = vec4<f32>(0.0, 1.0, 0.0, 1.0);
+  fout.hdrColor = vec4<f32>(max(sky, vec3<f32>(0.0)), 1.0);
+  fout.normalRoughness = vec4<f32>(0.5, 1.0, 0.5, 1.0); // packed (0, 1, 0) normal + roughness 1.0
   fout.albedoMetal = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+  fout.reactive = 0.0;
   return fout;
 }

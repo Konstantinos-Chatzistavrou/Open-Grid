@@ -126,7 +126,7 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
   }
 
-  var N = normalize(nr.xyz + vec3<f32>(0.0, 1e-5, 0.0));
+  var N = normalize(nr.xyz * 2.0 - 1.0 + vec3<f32>(0.0, 1e-5, 0.0));
   // Subtle micro water ripple on flat wet asphalt puddles
   let isRoad = abs(worldPos.y) < 0.12 && N.y > 0.92;
   if (isRoad && frame.sunColorWetness.w > 0.05) {
@@ -146,13 +146,13 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
 
   // Don't trace rays pointing back behind the camera excessively
   let facingCam = dot(R, -frame.camForward.xyz);
-  let envFallback = textureSampleLevel(envCubeTex, linearSampler, R, roughness * 6.0).rgb;
   if (facingCam > 0.85) {
-    return vec4<f32>(envFallback, 0.0);
+    let envBack = textureSampleLevel(envCubeTex, linearSampler, R, roughness * 6.0).rgb;
+    return vec4<f32>(envBack, 0.0);
   }
 
   // Hi-Z hierarchical raymarch
-  let maxSteps = clamp(sp.maxSteps, 10u, 24u);
+  let maxSteps = clamp(sp.maxSteps, 8u, 24u);
   let maxHizMip = max(f32(frame.counts.w) - 1.0, 0.0);
   let origin = worldPos + N * (0.04 + linearZ * 0.002);
   let baseStep = clamp(0.42 + linearZ * 0.018, 0.35, 2.2);
@@ -220,10 +220,10 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
 
     prevT = t;
     t = t + stepLen;
-    stepLen = stepLen * 1.18;
+    stepLen = stepLen * 1.22;
   }
 
-  var currColor = envFallback;
+  var currColor = vec3<f32>(0.0);
   var currAlpha = 0.0;
   if (hit && hitConfidence > 0.01) {
     // Soft roughness-aware multi-tap sampling on hit (vertical asphalt streak on wet road, crisp on car paint)
@@ -231,9 +231,9 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
     var sampled = c0;
     if (isRoad || roughness > 0.14) {
       let spread = (0.0015 + roughness * 0.008) * select(1.0, 1.8, isRoad);
-      let c1 = textureSampleLevel(hdrTex, linearSampler, clamp(hitUv + vec2<f32>(0.0,  spread), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
-      let c2 = textureSampleLevel(hdrTex, linearSampler, clamp(hitUv + vec2<f32>(0.0, -spread), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
-      sampled = c0 * 0.5 + (c1 + c2) * 0.25;
+      let sgn = select(-1.0, 1.0, noise2 > 0.5);
+      let c1 = textureSampleLevel(hdrTex, linearSampler, clamp(hitUv + vec2<f32>(0.0, sgn * spread), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+      sampled = c0 * 0.60 + c1 * 0.40;
     }
     // Firefly clamp for temporal stability
     let maxC = max(sampled.r, max(sampled.g, sampled.b));
@@ -242,6 +242,8 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
     }
     currColor = sampled;
     currAlpha = hitConfidence;
+  } else {
+    currColor = textureSampleLevel(envCubeTex, linearSampler, R, roughness * 6.0).rgb;
   }
 
   let curr = vec4<f32>(currColor, currAlpha);

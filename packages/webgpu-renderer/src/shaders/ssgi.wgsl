@@ -112,8 +112,15 @@ fn cs_ssgi(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
 
+  // Temporal checkerboard optimization on Ultra (params.w == 2u): trace half the pixels per frame,
+  // flipping parity every frame so SVGF reconstructs smooth full-res GI at 50% raytracing cost!
+  if (ssgi.params.w == 2u && (((gid.x + gid.y + ssgi.params.z) & 1u) != 0u)) {
+    textureStore(ssgiOut, vec2<i32>(gid.xy), vec4<f32>(0.0, 0.0, 0.0, -1.0));
+    return;
+  }
+
   let nr = textureLoad(normalRoughTex, fullCoord, 0);
-  let N = normalize(nr.xyz + vec3<f32>(0.0, 1e-5, 0.0));
+  let N = normalize(nr.xyz * 2.0 - 1.0 + vec3<f32>(0.0, 1e-5, 0.0));
   let worldPos = reconstructWorldPos(uv, depth);
   let linearZ = frame.cameraPos.w / max(depth, 1e-5);
 

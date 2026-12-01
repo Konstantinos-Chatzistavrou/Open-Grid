@@ -22,6 +22,7 @@ export interface FeatureFlags {
   timestampQuery: boolean;
   textureCompressionBC: boolean;
   bgra8unormStorage: boolean;
+  rg11b10ufloatRenderable: boolean;
 }
 
 export interface WebGPUContext {
@@ -52,6 +53,7 @@ const OPTIONAL_FEATURES: ReadonlyArray<{ name: string; key: keyof FeatureFlags }
   { name: 'timestamp-query', key: 'timestampQuery' },
   { name: 'texture-compression-bc', key: 'textureCompressionBC' },
   { name: 'bgra8unorm-storage', key: 'bgra8unormStorage' },
+  { name: 'rg11b10ufloat-renderable', key: 'rg11b10ufloatRenderable' },
 ];
 
 function readGpuInfo(adapter: GPUAdapter): GpuInfo {
@@ -88,6 +90,7 @@ export async function initWebGPU(canvas: HTMLCanvasElement): Promise<WebGPUConte
     timestampQuery: false,
     textureCompressionBC: false,
     bgra8unormStorage: false,
+    rg11b10ufloatRenderable: false,
   };
   const requiredFeatures: string[] = [];
   for (const { name, key } of OPTIONAL_FEATURES) {

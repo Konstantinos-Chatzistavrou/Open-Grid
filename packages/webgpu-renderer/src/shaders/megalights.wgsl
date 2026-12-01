@@ -161,7 +161,7 @@ fn cs_megalights(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   let nr = textureLoad(normalRoughTex, fullCoord, 0);
   let am = textureLoad(albedoMetalTex, fullCoord, 0);
-  let N = normalize(nr.xyz + vec3<f32>(0.0, 1e-5, 0.0));
+  let N = normalize(nr.xyz * 2.0 - 1.0 + vec3<f32>(0.0, 1e-5, 0.0));
   let roughness = clamp(nr.w, 0.04, 1.0);
   let worldPos = reconstructWorldPos(uv, depth);
   let V = normalize(frame.cameraPos.xyz - worldPos);
