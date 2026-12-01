@@ -54,8 +54,8 @@ export const PRESETS: Record<PresetName, Preset> = {
   // The bloom numbers are per preset and bias the halo to emitters (see BLOOM): the better the preset, the more
   // the signs are allowed to bloom and the less the car body washes out.
   max: { aa: 'smaa', ao: true, ssr: true, bloom: 0.25, shadowEvery: 2, grade: 'full', grain: true, bloomStrength: 0.72, bloomRadius: 0.62, bloomThreshold: 1.45 },
-  ultra: { aa: 'smaa', ssr: true, bloom: 0.25, shadowEvery: 2, grade: 'full', grain: true, bloomStrength: 0.52, bloomRadius: 0.56, bloomThreshold: 1.52 },
-  high: { aa: 'smaa', bloom: 0.25, shadowEvery: 3, grade: 'full', grain: true, bloomStrength: 0.38, bloomRadius: 0.52, bloomThreshold: 1.50 },
+  ultra: { aa: 'smaa', ssr: true, bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.52, bloomRadius: 0.56, bloomThreshold: 1.52 },
+  high: { aa: 'smaa', bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.38, bloomRadius: 0.52, bloomThreshold: 1.50 },
   medium: { aa: 'fxaa', bloom: 0.25, shadowEvery: 3, grade: 'full', grain: false, bloomStrength: 0.32, bloomRadius: 0.5, bloomThreshold: 1.40 },
   low: { aa: 'none', bloom: 0, shadowEvery: 4, grade: 'tone', grain: false },
   // Weak phones (Mali-G57 class): the scene pass is tone-mapped straight to the canvas, one fullscreen pass in all.
@@ -219,7 +219,9 @@ export class Post {
   mirrorEvery = 1;
   private mirrorMix = uniform(0);
   private mirrorPass!: THREE.PassNode;
-  private mirrorTick = 0;
+  // Offset by 1 frame so the rear-view mirror (every=4 -> odd frames 3, 7, 11...) NEVER collides with planar road
+  // reflection (every=2 -> even frames 0, 2, 4...) or headlight shadow updates (odd frames 1, 5, 9...).
+  private mirrorTick = 1;
   get mirror() { return this.mirrorMix.value > 0; }
   set mirror(on: boolean) { this.mirrorMix.value = on ? 1 : 0; }
 
@@ -260,7 +262,7 @@ export class Post {
     const planarOn = q.get('planar') !== '0' && ssrOn && PRESET_ORDER.some((n) => PRESETS[n].ssr);
     const aoOn = q.get('ao') !== '0';
     if (planarOn) {
-      this.planarRoad = new PlanarRoadReflector(scene, { resScale: 0.32, every: 2 });
+      this.planarRoad = new PlanarRoadReflector(scene, { resScale: 0.24, every: 2 });
       this.planarRoad.onBeforeRender = (cam) => this.onBeforeScenePass?.(cam);
     }
     // the mirror: its own small pass, composited last (after the upscale: it is drawn at its own resolution)
@@ -374,8 +376,8 @@ export class Post {
   setScale(s: number) {
     this._scale = s;
     this.scenePass.setResolutionScale(s);
-    // Match the actual top-center mirror strip (~22% screen width): ~3.5x less pixel fill with crisp car/road visibility!
-    this.mirrorPass.setResolutionScale(Math.min(0.24, 0.08 + 0.16 * s));
+    // Match the actual top-center mirror strip (~22% screen width): ~4x less pixel fill with crisp car/road visibility!
+    this.mirrorPass.setResolutionScale(Math.min(0.22, 0.08 + 0.14 * s));
     this.maxFx?.setScale(s);
     this.depthFx?.setScale(s);
     this.planarRoad?.setScale(s);

@@ -28,6 +28,7 @@ export class DepthFx {
   /** beauty (HDR) with reflections (and subtle contact AO on 'max') applied */
   readonly color: THREE.Node<'vec4'>;
   private normals: THREE.RTTNode;
+  private reflRtt: THREE.RTTNode | null = null;
   private node: ReturnType<typeof ssr>;
   private aoNode: ReturnType<typeof gtao> | null = null;
   private resScale: number;
@@ -136,12 +137,17 @@ export class DepthFx {
         .mul(opts.planar.enabled)
         .mul(float(opts.planarIntensity ?? 0.52));
       refl = refl.add(pSafe.mul(planarWeight)) as unknown as THREE.Node<'vec3'>;
+      // Render the hybrid SSR + Planar reflection composite ONCE into a half-res RTT instead of re-evaluating
+      // depth reconstruction, 3x noise, and planar sampling twice at full resolution (toneGrade + bloom high-pass).
+      this.reflRtt = rtt(vec4(refl, float(1)), null, null, { type: THREE.HalfFloatType }) as unknown as THREE.RTTNode;
+      refl = this.reflRtt.rgb as unknown as THREE.Node<'vec3'>;
     }
     this.color = base.add(refl) as unknown as THREE.Node<'vec4'>;
   }
 
   setScale(s: number) {
     this.normals.setResolutionScale(this.resScale * s);
+    this.reflRtt?.setResolutionScale(this.resScale * s);
     this.node.resolutionScale = this.resScale * s;
     if (this.aoNode) this.aoNode.resolutionScale = 0.5 * s;
   }

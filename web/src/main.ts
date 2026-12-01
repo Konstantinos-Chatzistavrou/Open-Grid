@@ -4255,7 +4255,9 @@ async function main() {
     if (capInterval === 0 || tuning || now - lastRenderAt >= capInterval - 2) {
       lastRenderAt = capInterval && now - lastRenderAt < capInterval * 1.5 ? lastRenderAt + capInterval : now;
       const hasCasters = ai.mode !== 'off' || remote !== null || cops.active || damage.debrisCount > 0;
-      if (hasCasters && ++frameNo % (params.has('se') ? num('se', 2) : PRESETS[post.preset].shadowEvery) === 0) for (const sh of headShadows) sh.needsUpdate = true;
+      const se = params.has('se') ? num('se', 2) : PRESETS[post.preset].shadowEvery;
+      // Stagger headlight shadow updates onto odd frames (1, 5, 9...) so they never collide with planar road reflection (even) or rear-view mirror (3, 7, 11...)
+      if (hasCasters && (++frameNo + (se >= 2 ? 1 : 0)) % se === 0) for (const sh of headShadows) sh.needsUpdate = true;
       const tPost = performance.now();
       if (!inGarage) {
         updateMirror(now);
