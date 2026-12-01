@@ -7,7 +7,14 @@
  * Live `TrafficSim` + `TrafficCollision` and `PedestrianSim` update pre-allocated `RacingWorld`
  * dynamic prop slots in-place with zero per-frame heap allocations.
  */
-import { MAX_AMBIENT_LIGHTS, Matrix4, SurfaceKind, type MeshAssetHandle } from '@open-grid/webgpu-renderer';
+import {
+  MAX_AMBIENT_LIGHTS,
+  Matrix4,
+  SurfaceKind,
+  buildOgMeshFromPrimitives,
+  parseOgMesh,
+  type MeshAssetHandle,
+} from '@open-grid/webgpu-renderer';
 import type { CityInfo } from '../cities';
 import type { Blip } from '../minimap';
 import { buildPerson } from '../pedestrianShape';
@@ -76,6 +83,48 @@ const PED_COLORS: readonly [number, number, number][] = [
 
 const KERB_HEIGHT = 0.15;
 
+// Vibrant Times Square neon billboard colors (linear HDR RGB)
+const BILLBOARD_PALETTE: readonly [number, number, number][] = [
+  [0.10, 0.52, 1.45], // electric blue
+  [1.45, 0.10, 0.16], // crimson neon
+  [0.08, 1.25, 1.35], // cyber cyan
+  [1.35, 0.12, 0.85], // hot magenta
+  [1.45, 0.72, 0.08], // golden Times Square amber
+  [0.12, 1.25, 0.48], // emerald neon
+];
+
+/** Builds a 1x1x1 emissive billboard box [-1..1] with high emissive intensity for Times Square LEDs & signals. */
+function buildEmissiveBoxOgMesh(emissivePower = 3.4): ReturnType<typeof parseOgMesh> {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const faces: readonly [number[], number[][]] [] = [
+    [[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]],
+    [[0, 0, -1], [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]]],
+    [[1, 0, 0], [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]]],
+    [[-1, 0, 0], [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]]],
+    [[0, 1, 0], [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]]],
+    [[0, -1, 0], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]],
+  ];
+  for (const [n, verts] of faces) {
+    const base = positions.length / 3;
+    const fuv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    for (let i = 0; i < 4; i++) {
+      positions.push(verts[i][0], verts[i][1], verts[i][2]);
+      normals.push(n[0], n[1], n[2]);
+      uvs.push(fuv[i][0], fuv[i][1]);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return parseOgMesh(
+    buildOgMeshFromPrimitives(
+      [{ positions, normals, uvs, indices, materialIndex: 0 }],
+      [{ baseColor: [1, 1, 1, 1], metallic: 0.0, roughness: 0.2, emissive: emissivePower, clearcoat: 0.3 }],
+    ),
+  );
+}
+
 async function fetchJsonOptional<T>(url: string): Promise<T | null> {
   try {
     const res = await fetch(url);
@@ -128,7 +177,13 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
 
   let tileCount = 0;
   let buildingCount = 0;
-  const lampList: number[] = []; // flat [x, y, z, warmFlag]
+  const lampList: number[] = []; // flat [x, y, z, r, g, b, intensity, range]
+  const billboardAsset: MeshAssetHandle | null = backend.renderer
+    ? backend.renderer.registerMeshletAsset(buildEmissiveBoxOgMesh(2.8), 'og-times-square-billboard')
+    : null;
+  const signalAsset: MeshAssetHandle | null = backend.renderer
+    ? backend.renderer.registerMeshletAsset(buildEmissiveBoxOgMesh(4.6), 'og-traffic-signal')
+    : null;
 
   // 2. Stream real 1:1 city tiles around spawn (3x3 near ground+buildings+colliders+lamps + outer ring far skyline)
   if (tileIndex && assets) {
@@ -149,7 +204,9 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
 
     const lampAsset = backend.getLampAsset();
     const lampMat = new Matrix4();
+    const bbMat = new Matrix4();
     const placedLampGrid = new Set<string>();
+    const placedBbGrid = new Set<string>();
     const spawnCoreX = spawn.x;
     const spawnCoreY = -spawn.z;
 
@@ -181,6 +238,7 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
       }
 
       if (colJson?.buildings) {
+        let bbIdx = 0;
         for (const b of colJson.buildings) {
           // Guard against concave courtyard OBBs overlapping the player spawn street
           const dSpawn = Math.hypot(b.cx - spawnCoreX, b.cy - spawnCoreY);
@@ -194,6 +252,39 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
             wallSurface,
           );
           buildingCount++;
+
+          // Mount glowing Times Square LED billboards cleanly ABOVE ground-floor storefronts (y >= 11 m)
+          const height = b.z1 - b.z0;
+          if (billboardAsset && height >= 20 && b.hx >= 6 && b.hy >= 5 && dSpawn < 420) {
+            const cellK = `${Math.round(b.cx / 42)}_${Math.round(b.cy / 42)}`;
+            if (!placedBbGrid.has(cellK)) {
+              placedBbGrid.add(cellK);
+              const cosY = Math.cos(b.yaw);
+              const sinY = Math.sin(b.yaw);
+              const faces = [
+                { ox: 0, oz: b.hy + 0.35, w: Math.min(b.hx * 0.68, 8.2), rot: b.yaw },
+                { ox: 0, oz: -(b.hy + 0.35), w: Math.min(b.hx * 0.68, 8.2), rot: b.yaw + Math.PI },
+              ];
+              for (const f of faces) {
+                const wx = b.cx + f.ox * cosY + f.oz * sinY;
+                const wz = -b.cy - f.ox * sinY + f.oz * cosY;
+                const bbH = Math.min(height * 0.18, 4.4);
+                const bbY = Math.max(11.5, Math.min(height - bbH - 1.5, 13.5 + (bbIdx % 3) * 4.2));
+                const c = BILLBOARD_PALETTE[(bbIdx + Math.abs(Math.round(wx))) % BILLBOARD_PALETTE.length];
+                const rh = f.rot * 0.5;
+                bbMat.compose(
+                  { x: wx, y: bbY, z: wz } as never,
+                  { x: 0, y: Math.sin(rh), z: 0, w: Math.cos(rh) } as never,
+                  { x: f.w, y: bbH, z: 0.22 } as never,
+                );
+                world.addStaticInstance(billboardAsset, bbMat, c, SurfaceKind.EmissiveLamp, false, 700 + bbIdx);
+                if (dSpawn < 260 && bbIdx % 2 === 0) {
+                  lampList.push(wx, Math.max(6.5, bbY - 2.5), wz, c[0], c[1], c[2], 30.0, 24.0);
+                }
+                bbIdx++;
+              }
+            }
+          }
         }
       }
 
@@ -202,13 +293,19 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
           const [lx, ly, heading] = propsJson.lamp[i];
           const wx = lx;
           const wz = -ly;
-          // Thin streetlamps to a clean ~24 m spatial cell so avenues have crisp lighting without clutter
-          const cellKey = `${Math.round(wx / 24)}_${Math.round(wz / 24)}`;
+          // Thin streetlamps to a clean ~22 m spatial cell for rich golden-amber avenue pools
+          const cellKey = `${Math.round(wx / 22)}_${Math.round(wz / 22)}`;
           if (placedLampGrid.has(cellKey)) continue;
           placedLampGrid.add(cellKey);
 
-          const warm = (Math.abs(Math.round(wx + wz)) & 1) === 0 ? 1 : 0;
-          lampList.push(wx, 7.2, wz, warm);
+          const isWarm = (Math.abs(Math.round(wx * 0.1 + wz * 0.1)) % 4) !== 0;
+          if (isWarm) {
+            // Iconic Manhattan warm golden-orange sodium streetlamp pool (tight 26 m radius for deep contrast & fast froxels)
+            lampList.push(wx, 7.2, wz, 1.0, 0.52, 0.15, 48.0, 26.0);
+          } else {
+            // Crisp cool LED avenue streetlamp accent
+            lampList.push(wx, 7.2, wz, 0.72, 0.86, 1.0, 38.0, 24.0);
+          }
 
           if (lampAsset) {
             const half = heading * 0.5;
@@ -217,7 +314,24 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
               { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } as never,
               { x: 1, y: 1, z: 1 } as never,
             );
-            world.addStaticInstance(lampAsset, lampMat, [1, 1, 1], SurfaceKind.EmissiveLamp, false);
+            world.addStaticInstance(lampAsset, lampMat, [1.0, 0.78, 0.42], SurfaceKind.EmissiveLamp, false);
+          }
+          // Add occasional glowing green/red intersection traffic signal lamps near street corners
+          if (signalAsset && (i % 9 === 0)) {
+            const green = (i & 1) === 0;
+            const half = heading * 0.5;
+            bbMat.compose(
+              { x: wx, y: 5.2, z: wz } as never,
+              { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } as never,
+              { x: 0.24, y: 0.24, z: 0.24 } as never,
+            );
+            world.addStaticInstance(
+              signalAsset,
+              bbMat,
+              green ? [0.12, 1.6, 0.42] : [1.6, 0.12, 0.08],
+              SurfaceKind.EmissiveLamp,
+              false,
+            );
           }
         }
       }
@@ -238,7 +352,7 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
   }
 
   const lampCoords = new Float32Array(lampList);
-  const lampTotal = lampCoords.length / 4;
+  const lampTotal = lampCoords.length / 8;
 
   // 3. Build RoadGraph, TrafficSim (+ solid Rapier TrafficCollision), and PedestrianSim
   let roadGraph: RoadGraph | null = null;
@@ -338,7 +452,7 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
   let hasPrevPos = false;
   let lastLampUpdateX = 1e9;
   let lastLampUpdateZ = 1e9;
-  const MAX_STREETLAMP_LIGHTS = 76;
+  const MAX_STREETLAMP_LIGHTS = 48;
   const nearestLampIdx = new Int32Array(MAX_STREETLAMP_LIGHTS);
   const nearestLampDist2 = new Float32Array(MAX_STREETLAMP_LIGHTS);
   let nearestLampCount = 0;
@@ -348,7 +462,7 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
     if (lampTotal === 0) return;
     const maxD2 = 240 * 240;
     for (let i = 0; i < lampTotal; i++) {
-      const o = i * 4;
+      const o = i * 8;
       const dx = lampCoords[o] - px;
       const dz = lampCoords[o + 2] - pz;
       const d2 = dx * dx + dz * dz;
@@ -464,20 +578,19 @@ export async function createCityWorldRuntime(ctx: CityWorldBuildContext): Promis
       }
 
       let lightSlot = 0;
-      const lampIntensity = 22.0 * Math.max(night, 0.06);
+      const nightScale = Math.max(night, 0.05);
       for (let i = 0; i < nearestLampCount && lightSlot < MAX_AMBIENT_LIGHTS; i++) {
-        const o = nearestLampIdx[i] * 4;
-        const warm = lampCoords[o + 3] > 0.5;
+        const o = nearestLampIdx[i] * 8;
         world.setAmbientPointLight(
           lightSlot++,
           lampCoords[o],
           lampCoords[o + 1],
           lampCoords[o + 2],
-          warm ? 1.0 : 0.72,
-          warm ? 0.66 : 0.86,
-          warm ? 0.34 : 1.0,
-          lampIntensity,
-          28,
+          lampCoords[o + 3],
+          lampCoords[o + 4],
+          lampCoords[o + 5],
+          lampCoords[o + 6] * nightScale,
+          lampCoords[o + 7],
         );
       }
 

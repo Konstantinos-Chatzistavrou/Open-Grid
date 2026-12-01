@@ -30,7 +30,7 @@ function parseBackendOptions(params: URLSearchParams): RenderBackendOptions {
     scale,
     cityId: params.get('city') ?? undefined,
     carId: params.get('car') ?? undefined,
-    mode: modeRaw === 'race' ? 'race' : 'free',
+    mode: modeRaw === 'free' ? 'free' : 'race',
     rivals: params.has('ai') ? Math.max(0, Math.min(5, Number(params.get('ai')))) : undefined,
     trafficCount: params.has('traffic') ? Math.max(0, Math.min(60, Number(params.get('traffic')))) : undefined,
     pedestrianCount: params.has('peds') ? Math.max(0, Math.min(80, Number(params.get('peds')))) : undefined,

@@ -227,8 +227,9 @@ fn fs_composite(fin: VsOut) -> @location(0) vec4<f32> {
       reactive = max(reactive, ssrBlend * 0.25);
     }
 
-    let specFog = exp(-linearZ * frame.groundFogDensity.w * 0.95);
-    let specEnergy = F * glossMask * specFog * mix(0.68, 1.0, metallic);
+    let specFog = exp(-linearZ * frame.groundFogDensity.w * 0.85);
+    let isWetRoad = select(0.0, 1.0, abs(worldPos.y) < 0.14 && N.y > 0.92 && roughness < 0.25);
+    let specEnergy = max(F * glossMask * mix(0.75, 1.0, metallic), vec3<f32>(0.62 * isWetRoad * glossMask)) * specFog;
     color = color + refl * specEnergy;
   }
 

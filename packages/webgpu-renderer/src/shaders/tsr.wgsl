@@ -126,11 +126,11 @@ fn fs_tsr(fin: VsOut) -> @location(0) vec4<f32> {
       let ssr = textureSampleLevel(ssrTex, linearSampler, uv, 0.0);
       if (ssr.a > 0.01) {
         let rough = textureLoad(normalRoughTex, baseCoord, 0).w;
-        let gloss = smoothstep(0.68, 0.10, rough);
-        let w = clamp(ssr.a * gloss * 0.65, 0.0, 0.80);
-        ssrMul = 1.0 - w * 0.58;
-        ssrAdd = ssr.rgb * (w * 0.72);
-        ssrReact = w * 0.25;
+        let gloss = smoothstep(0.62, 0.05, rough);
+        let w = clamp(ssr.a * gloss * 0.88, 0.0, 0.94);
+        ssrMul = 1.0 - w * 0.42;
+        ssrAdd = ssr.rgb * (w * 1.12);
+        ssrReact = w * 0.30;
       }
     }
   }

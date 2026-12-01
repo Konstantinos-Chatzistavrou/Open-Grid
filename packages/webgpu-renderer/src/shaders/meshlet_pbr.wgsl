@@ -453,125 +453,223 @@ fn shadeFragment(fin: VsOut) -> FsOut {
   if (abs(kind - 1.0) < 0.25) {
     // ---------------------------------------------------------------- Wet racing road / city ground deck
     let p = fin.worldPos;
-    let ax = abs(p.x);
-    let s = -p.z;
-    let sm = s - floor(s / PITCH_Z) * PITCH_Z;
-    let sideU = ax - SIDE_X0;
-    let um = sideU - floor(sideU / PITCH_X) * PITCH_X;
-    let onAvenue = ax < AVENUE_HALF;
-    let inCross = sm >= LOTS_END_Z;
-    let inSide = sideU >= 0.0 && um >= LOTS_END_X;
-    let isRoad = onAvenue || inCross || inSide;
-
-    var paint = 0.0;
-    var paintColor = vec3<f32>(0.76, 0.78, 0.82);
-    if (top) {
-      if (onAvenue && !inCross) {
-        let dash = step(fract(s / 12.0), 0.48);
-        let laneD = min(abs(ax - 4.0), min(abs(ax - 8.0), abs(ax - 12.0)));
-        paint = max(paint, (1.0 - step(0.085, laneD)) * dash);
-        paint = max(paint, 1.0 - step(0.11, abs(ax - 15.3)));
-        let yellow = 1.0 - step(0.075, abs(ax - 0.26));
-        paintColor = mix(paintColor, vec3<f32>(0.85, 0.56, 0.05), yellow);
-        paint = max(paint, yellow);
-      }
-      if (inCross) {
-        let zone = min(step(sm, LOTS_END_Z + 2.8) + step(PITCH_Z - 2.8, sm), 1.0);
-        paint = max(paint, zone * step(fract(p.x / 1.4), 0.55));
-        if (!onAvenue) {
-          let cl = 1.0 - step(0.12, abs(sm - (LOTS_END_Z + STREET_HALF)));
-          paint = max(paint, cl * step(fract(p.x / 8.0), 0.5));
-        }
-      }
-      if (inSide && !inCross) {
-        let cl = 1.0 - step(0.12, abs(um - (LOTS_END_X + STREET_HALF)));
-        paint = max(paint, cl * step(fract(s / 8.0), 0.5));
-      }
-    }
-
-    let gf = 1.0 - smoothstep(32.0, 115.0, dist);
+    let isDemoDeck = mat.baseColorFactor.r > 0.92 && mat.baseColorFactor.g > 0.92 && mat.baseColorFactor.b > 0.92;
+    let gf = 1.0 - smoothstep(35.0, 140.0, dist);
     var grain = 0.5;
     if (gf > 0.01) {
       let fineGrain = valueNoise(p.xz * 7.5) * 0.65 + valueNoise(p.xz * 23.0) * 0.35;
       grain = mix(0.5, fineGrain, gf);
     }
-    // Longitudinal tyre-wear polished tracks in each lane + organic rain puddles (road only, < 165 m)
-    var wetPuddle = 0.0;
-    if (isRoad && top && (flags & FLAG_WET_REFLECTIONS) != 0u && dist < 165.0) {
-      let laneMod = abs(fract((ax - 2.0) / 4.0) - 0.5);
-      let tyreTrack = smoothstep(0.32, 0.08, abs(laneMod - 0.18)) * select(0.0, 1.0, onAvenue && !inCross);
-      let puddleNoise = valueNoise(p.xz * 0.075) * 0.78 + (sin(p.x * 0.31) * cos(p.z * 0.27) * 0.5 + 0.5) * 0.22;
-      let puddleMask = smoothstep(0.40, 0.74, puddleNoise + tyreTrack * 0.14);
-      wetPuddle = puddleMask * wetness;
-    }
 
-    var asphalt = vec3<f32>(0.017, 0.019, 0.025) * (0.78 + 0.42 * grain);
-    var roadRough = 0.46;
-    if (isRoad && top && gf > 0.02) {
-      // Distance-based mip LOD eliminates L1 texture cache thrashing & distant road aliasing!
-      let roadLod = clamp(log2(max(dist * 0.14, 1.0)), 0.0, 5.0);
-      let asphaltTex = textureSampleLevel(pbrAlbedoArray, anisoSampler, p.xz * 0.28, 0, roadLod).rgb;
-      let asphaltNorm = textureSampleLevel(pbrNormalArray, anisoSampler, p.xz * 0.28, 0, roadLod).xyz * 2.0 - 1.0;
-      let asphaltOrm = textureSampleLevel(pbrOrmArray, anisoSampler, p.xz * 0.28, 0, roadLod);
-      let bumpStr = mix(0.28, 0.04, wetPuddle) * gf;
-      n = normalize(n + vec3<f32>(asphaltNorm.x, 0.0, asphaltNorm.y) * bumpStr);
-      asphalt = mix(asphalt, asphaltTex * 0.24, 0.55 * gf);
-      roadRough = clamp(asphaltOrm.g * 0.82, 0.24, 0.62);
-    }
-    asphalt = asphalt * mix(1.0, 0.48, wetPuddle);
-    let sidewalk = vec3<f32>(0.055, 0.060, 0.072) * (0.86 + 0.28 * grain);
-    albedo = mix(select(sidewalk, asphalt, isRoad), paintColor * 0.85, paint);
-    metallic = 0.0;
-    roughness = select(0.86, mix(roadRough, 0.05, wetPuddle), isRoad);
-    clearcoat = select(0.0, mix(0.18, 0.96, wetPuddle), isRoad && top);
+    if (isDemoDeck) {
+      // Procedural demo avenue (used by standalone smoke-webgpu.mjs)
+      let ax = abs(p.x);
+      let s = -p.z;
+      let sm = s - floor(s / PITCH_Z) * PITCH_Z;
+      let sideU = ax - SIDE_X0;
+      let um = sideU - floor(sideU / PITCH_X) * PITCH_X;
+      let onAvenue = ax < AVENUE_HALF;
+      let inCross = sm >= LOTS_END_Z;
+      let inSide = sideU >= 0.0 && um >= LOTS_END_X;
+      let isRoad = onAvenue || inCross || inSide;
 
-    // Subtle kerb edge darkening at |x| = AVENUE_HALF
-    let kerb = exp(-abs(ax - AVENUE_HALF) * 2.4) * select(0.0, 1.0, !inCross);
-    albedo = albedo * (1.0 - 0.42 * kerb);
+      var paint = 0.0;
+      var paintColor = vec3<f32>(0.76, 0.78, 0.82);
+      if (top) {
+        if (onAvenue && !inCross) {
+          let dash = step(fract(s / 12.0), 0.48);
+          let laneD = min(abs(ax - 4.0), min(abs(ax - 8.0), abs(ax - 12.0)));
+          paint = max(paint, (1.0 - step(0.085, laneD)) * dash);
+          paint = max(paint, 1.0 - step(0.11, abs(ax - 15.3)));
+          let yellow = 1.0 - step(0.075, abs(ax - 0.26));
+          paintColor = mix(paintColor, vec3<f32>(0.85, 0.56, 0.05), yellow);
+          paint = max(paint, yellow);
+        }
+        if (inCross) {
+          let zone = min(step(sm, LOTS_END_Z + 2.8) + step(PITCH_Z - 2.8, sm), 1.0);
+          paint = max(paint, zone * step(fract(p.x / 1.4), 0.55));
+          if (!onAvenue) {
+            let cl = 1.0 - step(0.12, abs(sm - (LOTS_END_Z + STREET_HALF)));
+            paint = max(paint, cl * step(fract(p.x / 8.0), 0.5));
+          }
+        }
+        if (inSide && !inCross) {
+          let cl = 1.0 - step(0.12, abs(um - (LOTS_END_X + STREET_HALF)));
+          paint = max(paint, cl * step(fract(s / 8.0), 0.5));
+        }
+      }
 
-    // Sodium / warm-amber street-lamp light pools along the avenue at night/dusk
-    if (top && onAvenue && night > 0.05) {
-      let dz = (fract(s / 36.0) - 0.5) * 36.0;
-      let dx = ax - 13.8;
-      let pool = exp(-(dz * dz) / 84.0 - (dx * dx) / 110.0);
-      emissive = emissive + albedo * vec3<f32>(1.0, 0.64, 0.26) * pool * 3.2 * night;
+      var wetPuddle = 0.0;
+      if (isRoad && top && (flags & FLAG_WET_REFLECTIONS) != 0u && dist < 165.0) {
+        let laneMod = abs(fract((ax - 2.0) / 4.0) - 0.5);
+        let tyreTrack = smoothstep(0.32, 0.08, abs(laneMod - 0.18)) * select(0.0, 1.0, onAvenue && !inCross);
+        let puddleNoise = valueNoise(p.xz * 0.075) * 0.78 + (sin(p.x * 0.31) * cos(p.z * 0.27) * 0.5 + 0.5) * 0.22;
+        let puddleMask = smoothstep(0.40, 0.74, puddleNoise + tyreTrack * 0.14);
+        wetPuddle = puddleMask * wetness;
+      }
+
+      var asphalt = vec3<f32>(0.017, 0.019, 0.025) * (0.78 + 0.42 * grain);
+      var roadRough = 0.46;
+      if (isRoad && top && gf > 0.02) {
+        let roadLod = clamp(log2(max(dist * 0.14, 1.0)), 0.0, 5.0);
+        let asphaltTex = textureSampleLevel(pbrAlbedoArray, anisoSampler, p.xz * 0.28, 0, roadLod).rgb;
+        let asphaltNorm = textureSampleLevel(pbrNormalArray, anisoSampler, p.xz * 0.28, 0, roadLod).xyz * 2.0 - 1.0;
+        let asphaltOrm = textureSampleLevel(pbrOrmArray, anisoSampler, p.xz * 0.28, 0, roadLod);
+        let bumpStr = mix(0.28, 0.04, wetPuddle) * gf;
+        n = normalize(n + vec3<f32>(asphaltNorm.x, 0.0, asphaltNorm.y) * bumpStr);
+        asphalt = mix(asphalt, asphaltTex * 0.24, 0.55 * gf);
+        roadRough = clamp(asphaltOrm.g * 0.82, 0.24, 0.62);
+      }
+      asphalt = asphalt * mix(1.0, 0.48, wetPuddle);
+      let sidewalk = vec3<f32>(0.055, 0.060, 0.072) * (0.86 + 0.28 * grain);
+      albedo = mix(select(sidewalk, asphalt, isRoad), paintColor * 0.85, paint);
+      metallic = 0.0;
+      roughness = select(0.86, mix(roadRough, 0.05, wetPuddle), isRoad);
+      clearcoat = select(0.0, mix(0.18, 0.96, wetPuddle), isRoad && top);
+
+      let kerb = exp(-abs(ax - AVENUE_HALF) * 2.4) * select(0.0, 1.0, !inCross);
+      albedo = albedo * (1.0 - 0.42 * kerb);
+
+      if (top && onAvenue && night > 0.05) {
+        let dz = (fract(s / 36.0) - 0.5) * 36.0;
+        let dx = ax - 13.8;
+        let pool = exp(-(dz * dz) / 84.0 - (dx * dx) / 110.0);
+        emissive = emissive + albedo * vec3<f32>(1.0, 0.64, 0.26) * pool * 3.2 * night;
+      }
+    } else {
+      // REAL 1:1 CITY GROUND (.ground.glb): respect true material semantics (road, sidewalk, curb, crosswalk, grass, water)
+      let matLuma = dot(mat.baseColorFactor.rgb, vec3<f32>(0.3, 0.6, 0.1));
+      let isRealRoad = top && matLuma < 0.095 && mat.pbrParams.w < 0.5 && mat.baseColorFactor.g <= mat.baseColorFactor.r * 1.45;
+      let isMarking = top && matLuma > 0.55;
+      let isGrass = top && mat.baseColorFactor.g > mat.baseColorFactor.r * 1.45;
+      let isWater = top && mat.pbrParams.w > 0.7;
+
+      if (isRealRoad) {
+        // Multi-scale organic rain-slicked puddles + dark velvety damp asphalt contrast
+        let pMacro = valueNoise(p.xz * 0.062) * 0.68 + (sin(p.x * 0.23) * cos(p.z * 0.19) * 0.5 + 0.5) * 0.32;
+        let puddleMask = smoothstep(0.42, 0.72, pMacro + (grain - 0.5) * 0.18);
+        let wetPuddle = clamp(puddleMask * wetness * 1.12, 0.0, 1.0);
+        let dampFilm = clamp(wetness * 0.65, 0.0, 1.0);
+
+        var asphalt = vec3<f32>(0.008, 0.009, 0.012) * (0.76 + 0.44 * grain);
+        var roadRough = mix(0.52, 0.30, dampFilm);
+        if (gf > 0.02) {
+          let roadLod = clamp(log2(max(dist * 0.12, 1.0)), 0.0, 5.0);
+          let asphaltTex = textureSampleLevel(pbrAlbedoArray, anisoSampler, p.xz * 0.26, 0, roadLod).rgb;
+          let asphaltNorm = textureSampleLevel(pbrNormalArray, anisoSampler, p.xz * 0.26, 0, roadLod).xyz * 2.0 - 1.0;
+          let asphaltOrm = textureSampleLevel(pbrOrmArray, anisoSampler, p.xz * 0.26, 0, roadLod);
+          let bumpStr = mix(0.36, 0.018, wetPuddle) * gf;
+          n = normalize(n + vec3<f32>(asphaltNorm.x, 0.0, asphaltNorm.y) * bumpStr);
+          asphalt = mix(asphalt, asphaltTex * 0.10, 0.50 * gf);
+          roadRough = clamp(mix(asphaltOrm.g * 0.72, 0.28, dampFilm), 0.22, 0.52);
+        }
+        albedo = asphalt * mix(1.0, 0.35, wetPuddle);
+        metallic = mix(0.01, 0.14, wetPuddle);
+        roughness = mix(roadRough, 0.03, wetPuddle);
+        clearcoat = mix(0.22, 0.98, wetPuddle);
+      } else if (isMarking) {
+        // Crisp reflective lane dashes & crosswalk bars
+        let damp = clamp(wetness * 0.7, 0.0, 1.0);
+        albedo = albedo * (0.92 + 0.12 * grain);
+        metallic = 0.0;
+        roughness = mix(0.36, 0.12, damp);
+        clearcoat = mix(0.15, 0.72, damp);
+      } else if (isWater) {
+        let t = frame.camForward.w;
+        let wRip = sin(p.x * 1.8 + t * 1.4) * cos(p.z * 1.5 - t * 1.1);
+        n = normalize(n + vec3<f32>(wRip * 0.025, 0.0, -wRip * 0.02));
+        albedo = vec3<f32>(0.008, 0.018, 0.036);
+        metallic = 0.15;
+        roughness = 0.04;
+        clearcoat = 0.98;
+      } else if (isGrass) {
+        albedo = albedo * (0.75 + 0.45 * grain);
+        roughness = 0.88;
+        clearcoat = 0.0;
+      } else {
+        // Wet granite sidewalks, plazas, curbs with subtle paving joints & rain sheen
+        let slab = abs(fract(p.x * 0.45) - 0.5);
+        let slabZ = abs(fract(p.z * 0.45) - 0.5);
+        let joint = 1.0 - smoothstep(0.46, 0.495, max(slab, slabZ)) * 0.28 * gf;
+        let swWet = smoothstep(0.42, 0.78, valueNoise(p.xz * 0.12)) * wetness;
+        albedo = vec3<f32>(0.078, 0.080, 0.086) * (0.82 + 0.30 * grain) * joint * mix(1.0, 0.62, swWet);
+        metallic = 0.0;
+        roughness = mix(0.56, 0.12, swWet);
+        clearcoat = mix(0.08, 0.72, swWet);
+      }
     }
   } else if (abs(kind - 2.0) < 0.25) {
-    // ---------------------------------------------------------------- Stepped city skyscraper facades
-    let seed = fin.extraInfo.y;
-    let r0 = hash21(vec2<f32>(seed, 17.0));
-    albedo = albedo * (0.72 + 0.46 * r0);
+    // ---------------------------------------------------------------- Manhattan / city skyscraper facades + glowing storefronts
+    let isWorldTile = fin.halfScale.y < 1.5;
+    let bldCell = select(vec2<f32>(fin.extraInfo.y, 17.0), floor(fin.worldPos.xz / 22.0), isWorldTile);
+    let r0 = hash21(bldCell + vec2<f32>(11.3, 17.0));
+    let rTone = hash21(bldCell + vec2<f32>(43.7, 5.1));
+    // Architectural material variety per building: warm limestone, brick, dark bronze curtain wall, midnight slate
+    let bldTint = mix(
+      mix(vec3<f32>(0.42, 0.34, 0.28), vec3<f32>(0.24, 0.27, 0.34), rTone),
+      vec3<f32>(0.15, 0.17, 0.22),
+      step(0.62, r0),
+    );
+    albedo = select(albedo * (0.72 + 0.46 * r0), bldTint * (0.65 + 0.55 * r0), isWorldTile);
+
     if (abs(fin.localNormal.y) < 0.5) {
-      let t = select(fin.localPos.x, fin.localPos.z, abs(fin.localNormal.x) > 0.5);
-      let h = fin.localPos.y + fin.halfScale.y;
-      let cu = t / 2.8;
-      let cv = h / 3.4;
-      let cell = vec2<f32>(floor(cu), floor(cv));
-      let fu = fract(cu);
-      let fv = fract(cv);
-      let inWin = step(0.14, fu) * step(fu, 0.86) * step(0.18, fv) * step(fv, 0.80);
-      let mullion = step(0.04, abs(fu - 0.5));
-      let faceSeed = seed + dot(fin.localNormal, vec3<f32>(1.7, 3.1, 5.3));
-      let r = hash21(cell + vec2<f32>(faceSeed * 1.37, faceSeed * 0.61));
-      let band = hash21(vec2<f32>(cell.y, faceSeed));
-      let thresh = select(0.68, 0.28, band > 0.80);
-      let groundGate = step(3.4, h);
-      let lit = step(thresh, r) * inWin * mullion * groundGate * night;
-      let interiorGrad = mix(0.55, 1.15, fv);
-      let warm = mix(
-        vec3<f32>(1.0, 0.68, 0.30),
-        vec3<f32>(0.42, 0.72, 1.0),
-        hash21(cell * 1.7 + vec2<f32>(3.1, faceSeed)),
+      let h = select(fin.localPos.y + fin.halfScale.y, fin.worldPos.y, isWorldTile);
+      let t = select(
+        select(fin.localPos.x, fin.localPos.z, abs(fin.localNormal.x) > 0.5),
+        fin.worldPos.x * abs(n.z) + fin.worldPos.z * abs(n.x),
+        isWorldTile,
       );
-      let fade = 1.0 - smoothstep(160.0, 520.0, dist);
-      let glowAvg = vec3<f32>(0.80, 0.62, 0.38) * 0.075 * groundGate * night;
-      emissive = emissive + mix(glowAvg, warm * (0.75 + 1.15 * r) * interiorGrad * lit, fade);
-      albedo = mix(albedo, vec3<f32>(0.010, 0.018, 0.036), inWin * (1.0 - lit) * 0.90 * fade);
-      roughness = mix(roughness, 0.12, inWin * fade);
-      clearcoat = mix(clearcoat, 0.78, inWin * fade);
+      let faceSeed = select(
+        fin.extraInfo.y + dot(fin.localNormal, vec3<f32>(1.7, 3.1, 5.3)),
+        hash21(bldCell) * 97.0 + dot(n, vec3<f32>(1.7, 3.1, 5.3)),
+        isWorldTile,
+      );
+      let fade = 1.0 - smoothstep(180.0, 560.0, dist);
+
+      if (h < 4.5 && h > 0.35 && isWorldTile) {
+        // Illuminated ground-floor Manhattan retail storefronts (warm shop display bays + dark granite piers!)
+        let su = t / 5.2;
+        let shopIdx = floor(su);
+        let sfu = fract(su);
+        let sfv = (h - 0.35) / 4.15;
+        let inShop = step(0.11, sfu) * step(sfu, 0.89) * step(0.08, sfv) * step(sfv, 0.88);
+        let shopMullion = step(0.035, abs(sfu - 0.5));
+        let sr = hash21(vec2<f32>(shopIdx, faceSeed * 0.73));
+        let shopLit = step(0.22, sr) * inShop * shopMullion * night;
+        let shopWarm = mix(vec3<f32>(1.0, 0.84, 0.56), vec3<f32>(0.86, 0.94, 1.0), smoothstep(0.68, 0.95, sr));
+        let shopGrad = mix(0.65, 1.25, 1.0 - abs(sfv - 0.45) * 1.4);
+        emissive = emissive + shopWarm * shopGrad * (0.95 + 0.85 * sr) * shopLit * fade;
+        albedo = mix(albedo * 0.55, vec3<f32>(0.02, 0.025, 0.038), inShop * (1.0 - shopLit) * fade);
+        roughness = mix(0.72, 0.10, inShop * fade);
+        clearcoat = mix(0.08, 0.85, inShop * fade);
+      } else {
+        let cu = t / 2.9;
+        let cv = max(h - 4.5, 0.0) / 3.4;
+        let cell = vec2<f32>(floor(cu), floor(cv));
+        let fu = fract(cu);
+        let fv = fract(cv);
+        let inWin = step(0.15, fu) * step(fu, 0.85) * step(0.18, fv) * step(fv, 0.82);
+        let mullion = step(0.04, abs(fu - 0.5));
+        let r = hash21(cell + vec2<f32>(faceSeed * 1.37, faceSeed * 0.61));
+        let band = hash21(vec2<f32>(cell.y, faceSeed));
+        let thresh = select(0.66, 0.30, band > 0.78);
+        let groundGate = step(3.4, h);
+        let lit = step(thresh, r) * inWin * mullion * groundGate * night;
+        let interiorGrad = mix(0.55, 1.20, fv);
+        let warm = mix(
+          vec3<f32>(1.0, 0.66, 0.26),
+          vec3<f32>(0.44, 0.74, 1.0),
+          hash21(cell * 1.7 + vec2<f32>(3.1, faceSeed)),
+        );
+        let glowAvg = vec3<f32>(0.85, 0.58, 0.30) * 0.065 * groundGate * night;
+        emissive = emissive + mix(glowAvg, warm * (0.85 + 1.35 * r) * interiorGrad * lit, fade);
+        albedo = mix(albedo, vec3<f32>(0.008, 0.014, 0.028), inWin * (1.0 - lit) * 0.92 * fade);
+        roughness = mix(roughness, 0.10, inWin * fade);
+        clearcoat = mix(clearcoat, 0.82, inWin * fade);
+      }
     } else if (top) {
-      albedo = albedo * 1.10;
-      roughness = 0.78;
+      albedo = albedo * 0.45;
+      roughness = 0.84;
     }
   } else if (abs(kind - 3.0) < 0.25) {
     // ---------------------------------------------------------------- UE 5.8 Substrate Automotive Multi-Layer PBR
@@ -617,9 +715,22 @@ fn shadeFragment(fin: VsOut) -> FsOut {
       }
     }
   } else if (abs(kind - 4.0) < 0.25) {
-    // ---------------------------------------------------------------- Streetlamp posts & emissive heads
+    // ---------------------------------------------------------------- Streetlamp posts, traffic lights & Times Square billboards
     if (mat.pbrParams.z > 0.5) {
-      emissive = mat.baseColorFactor.rgb * mat.pbrParams.z * max(night, 0.08);
+      var glow = mat.baseColorFactor.rgb * fin.tintKind.rgb * mat.pbrParams.z * fin.extraInfo.x * max(night, 0.14);
+      // Subtle LED billboard horizontal graphic bands & bright frame edge when scaled large (> 2.5 m)
+      if (fin.halfScale.y > 2.2) {
+        let bx = fract(fin.localPos.x * 0.25 + 0.5);
+        let by = fract(fin.localPos.y * 0.22 + 0.5);
+        let stripe = 0.72 + 0.48 * sin(fin.localPos.y * 1.15 + fin.extraInfo.y) * cos(fin.localPos.x * 0.75);
+        let whiteBand = smoothstep(0.42, 0.50, abs(by - 0.5)) * 0.65;
+        let scan = 0.90 + 0.10 * sin(fin.worldPos.y * 28.0);
+        glow = mix(glow * stripe, vec3<f32>(1.8, 1.9, 2.2), whiteBand * 0.55) * scan;
+        // Dark metallic frame on back/sides of billboard box
+        let border = step(0.94, abs(fin.localPos.y) / max(fin.halfScale.y, 1.0));
+        glow = glow * (1.0 - border * 0.85);
+      }
+      emissive = glow;
     }
   } else if (abs(kind - 5.0) < 0.25) {
     // ---------------------------------------------------------------- Racing wheel assembly: brushed alloy + ceramic rotor
@@ -742,7 +853,7 @@ fn shadeFragment(fin: VsOut) -> FsOut {
   let zNorm = clamp(log(linearViewZ / 0.25) / log(360.0 / 0.25), 0.0, 0.999);
   let cz = min(u32(zNorm * f32(CLUSTER_GZ)), CLUSTER_GZ - 1u);
   let clusterOff = ((cz * CLUSTER_GY + cy) * CLUSTER_GX + cx) * CLUSTER_STRIDE_U32;
-  let maxLightsHere = select(8u, 4u, dist > 48.0);
+  let maxLightsHere = select(6u, 3u, dist > 42.0);
   let clusterCount = min(clusterLights[clusterOff], maxLightsHere);
   let megaLightsOn = (flags & FLAG_MEGALIGHTS) != 0u;
   // Road puddles already get sharp low-roughness GGX specular (r=0.05) + clearcoat from sun & IBL/SSR;

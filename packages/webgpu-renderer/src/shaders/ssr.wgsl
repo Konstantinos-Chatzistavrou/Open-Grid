@@ -139,9 +139,9 @@ fn fs_ssr(fin: VsOut) -> @location(0) vec4<f32> {
   let noise1 = ign(fin.pos.xy, sp.frameIndex);
   let noise2 = ign(fin.pos.xy + vec2<f32>(17.3, 41.7), sp.frameIndex);
 
-  // Importance-sampled GGX reflection direction (mirror-sharp on chrome/wet puddles, soft cone on satin paint)
-  let effRough = select(roughness, roughness * 0.55, isRoad);
-  let H = sampleGgxHalfVector(noise1, noise2, N, max(effRough, 0.03));
+  // Importance-sampled GGX reflection direction (mirror-sharp on wet puddles & chrome, soft cone on satin paint)
+  let effRough = select(roughness, roughness * 0.22, isRoad);
+  let H = sampleGgxHalfVector(noise1, noise2, N, max(effRough, 0.02));
   let R = normalize(reflect(-V, H));
 
   // Don't trace rays pointing back behind the camera excessively

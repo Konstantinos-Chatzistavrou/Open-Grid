@@ -223,9 +223,11 @@ fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
   // Subtle racing speed vignette
   hdr = hdr * (1.0 - r2 * (0.12 + 0.14 * clamp(post.speedNorm, 0.0, 1.0)));
 
-  // AgX Filmic Tonemap (outputs display-referred sRGB directly) + IGN dither
+  // AgX Filmic Tonemap (Punchy automotive grade) + IGN dither
   var mapped = agxTonemap(hdr * post.exposure);
-  mapped = pow(mapped, vec3<f32>(1.14));
+  mapped = pow(mapped, vec3<f32>(1.16));
+  let lumaM = dot(mapped, vec3<f32>(0.2126, 0.7152, 0.0722));
+  mapped = clamp(mix(vec3<f32>(lumaM), mapped, 1.18), vec3<f32>(0.0), vec3<f32>(1.0));
   mapped = clamp(mapped + vec3<f32>(ignDither(fin.pos.xy) / 255.0), vec3<f32>(0.0), vec3<f32>(1.0));
   return vec4<f32>(mapped, 1.0);
 }

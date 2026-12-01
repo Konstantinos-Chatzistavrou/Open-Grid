@@ -177,9 +177,28 @@ function applyGlbManifestToOgMesh(parsed: ParsedOgMesh, manifest: GlbManifest | 
         mats[o + 2] = paintRgb[2];
       }
       mats[o + 3] = 1.0;
-      mats[o + 4] = Math.max(mats[o + 4], 0.42);
-      mats[o + 5] = Math.min(Math.max(mats[o + 5], 0.10), 0.28);
-      mats[o + 7] = 0.96; // UE 5.8 Substrate automotive clearcoat
+      mats[o + 4] = Math.max(mats[o + 4], 0.55);
+      mats[o + 5] = Math.min(Math.max(mats[o + 5], 0.06), 0.16);
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 1.0; // Mirror-gloss UE 5.8 Substrate automotive clearcoat
+    } else if (n.includes('tail') || n.includes('brake_light') || n.includes('rear_light')) {
+      mats[o] = 1.0;
+      mats[o + 1] = 0.03;
+      mats[o + 2] = 0.015;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.05;
+      mats[o + 5] = 0.08;
+      mats[o + 6] = 7.5; // Razor-sharp crimson LED taillight blade
+      mats[o + 7] = 1.0;
+    } else if (n.includes('beam') || n.includes('drl') || n.includes('headlight') && !info.isGlass) {
+      mats[o] = 0.96;
+      mats[o + 1] = 0.98;
+      mats[o + 2] = 1.0;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.08;
+      mats[o + 6] = 8.5; // Crisp xenon/LED DRL blades
+      mats[o + 7] = 1.0;
     } else if (info.isCarbon) {
       mats[o] = 0.05;
       mats[o + 1] = 0.052;

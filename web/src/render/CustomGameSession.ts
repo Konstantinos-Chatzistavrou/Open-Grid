@@ -1,12 +1,20 @@
 /**
- * CustomGameSession.ts — Live Open-Grid gameplay host for `WebGPUGameBackend` (`?engine=custom`).
+ * CustomGameSession.ts — Full Open-Grid gameplay host for `WebGPUGameBackend` (`?engine=custom`).
  *
  * ZERO Three.js imports anywhere in this file or its transitive module graph.
- * Drives real `rs_core.wasm` + Rapier 400 Hz physics, real Open-Grid `.glb` hero cars
- * streamed via on-demand `.ogmesh` v2, real circuits/cities, traffic, pedestrians,
- * all 6 camera modes, live car/quality/weather hot-swapping, and the Open-Grid HUD + GPU profiler.
+ * Drives the full Open-Grid experience on `@open-grid/webgpu-renderer`:
+ *   - 400 Hz `rs_core.wasm` + Rapier chassis & tire physics
+ *   - 6-car circuit racing (`#Bot1`–`#Bot5` real `.glb` rival cars + live leaderboard & `POS / LAP`) + Free Roam
+ *   - Full `GameAudio` procedural engine / turbo / exhaust / tire / impact synthesizer
+ *   - `5.0 L` NOS boost (`[X]`) + `#nos-bar`
+ *   - Speed cameras (`CAM #1..3`), Wanted `Heat` (`0/5`), `#world-clock`, & `RadioComms` (`146.52 MHZ`)
+ *   - Real 1:1 NYC/city tiles, Times Square billboards, streetlamps, `TrafficSim` & `PedestrianSim`
+ *   - Full Garage / Paint / Mode / City / Quality / Audio menu (`G` / `Esc`) + 6 camera modes (`C`) + GPU HUD (`H`)
  */
+import { GameAudio } from '../audio';
+import { stockEngineOfCar } from '../brands';
 import { CITIES, type CityInfo } from '../cities';
+import { HEAT_MAX, Heat } from '../heat';
 import { Hud } from '../hud';
 import { Input } from '../input';
 import { Minimap, type Blip } from '../minimap';
@@ -21,6 +29,8 @@ import {
   type RawInput,
 } from '../physics/core';
 import { CarBody, DT, PhysicsWorld, loadRapier, type CarShape, type QuatLike, type Vec3Like } from '../physics/world';
+import { RadioComms } from '../radioComms';
+import { CustomGameMenu } from './CustomGameMenu';
 import type {
   AtmospherePresetId,
   CameraModeId,
@@ -72,8 +82,29 @@ interface RouteFile {
   samples: RouteSample[];
 }
 
+interface RivalBot {
+  name: string;
+  slotIndex: number;
+  carId: string;
+  s: number; // distance along route (m)
+  totalDist: number;
+  speedMs: number;
+  baseSpeedMs: number;
+  laneOffset: number;
+  braking: number;
+  state: VehicleFrameState;
+}
+
+interface SpeedCamera {
+  name: string;
+  s: number;
+  x: number;
+  z: number;
+  limitKmh: number;
+  cooldownSec: number;
+}
+
 export interface CustomWorldHooks {
-  /** Called once at session boot to populate static world geometry, colliders, traffic, and pedestrians. */
   initWorld?: (ctx: {
     backend: WebGPUGameBackend;
     pw: PhysicsWorld;
@@ -89,7 +120,10 @@ export interface CustomWorldHooks {
 
 export interface CustomWorldRuntime {
   physicsTick?(dt: number): void;
-  rawGraph?: { nodes: number[][]; edges: { a: number; b: number; w: number; hw: string; ms?: number; name?: string; pts?: number[][] }[] } | null;
+  rawGraph?: {
+    nodes: number[][];
+    edges: { a: number; b: number; w: number; hw: string; ms?: number; name?: string; pts?: number[][] }[];
+  } | null;
   step(dt: number, playerX: number, playerY: number, playerZ: number, playerYaw: number, playerSpeedMs: number): void;
   getTrafficBlips(out: Blip[]): void;
   getStats(): {
@@ -103,6 +137,14 @@ export interface CustomWorldRuntime {
 }
 
 const CAMERA_MODES: readonly CameraModeId[] = ['chase', 'chaseFar', 'hood', 'bumper', 'orbit', 'replay'];
+// Rivals use compact hero GLBs (tornado_gt & basilisk_v12 ~950 meshlets each) with distinct liveries so 6-car racing runs at 60 FPS on Intel Gen12-LP!
+const RIVAL_ROSTER: readonly { id: string; paint: string; pace: number; lane: number; gridAhead: number }[] = [
+  { id: 'tornado_gt', paint: '#d4dce6', pace: 42.5, lane: -2.4, gridAhead: 24 },
+  { id: 'basilisk_v12', paint: '#18a89a', pace: 40.5, lane: 2.3, gridAhead: 17 },
+  { id: 'tornado_gt', paint: '#2563eb', pace: 39.0, lane: -2.2, gridAhead: 10 },
+  { id: 'basilisk_v12', paint: '#f59e0b', pace: 37.5, lane: 2.2, gridAhead: -7 },
+  { id: 'tornado_gt', paint: '#a855f7', pace: 36.2, lane: -2.3, gridAhead: -14 },
+];
 
 function rotateVecByQuat(vx: number, vy: number, vz: number, q: QuatLike, out: Vec3Like): void {
   const tx = 2 * (q.y * vz - q.z * vy);
@@ -121,7 +163,7 @@ function resolvePublicPath(path: string | undefined, fallback: string): string {
   return clean;
 }
 
-function rgbFloatToHex(rgb: [number, number, number] | undefined, fallback = '#e8ecf0'): string {
+function rgbFloatToHex(rgb: [number, number, number] | undefined, fallback = '#c81018'): string {
   if (!rgb || rgb.length < 3) return fallback;
   const toByte = (v: number) => Math.max(0, Math.min(255, Math.round(Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2) * 255)));
   return (
@@ -171,14 +213,14 @@ function setLoadingStatus(msg: string, pct: number): void {
 
 function applyAtmosphereToCore(core: CoreCar, atmosphere: AtmospherePresetId): void {
   if (atmosphere === 'night') {
-    configureWeather(2, 1337, 22.5, 40.75, 172, 4.0, 16.0, 5.2, 245.0);
-    core.setAtmosphere(16, 18, 15, 0.78);
-    core.setRoadWater(0.45);
-    core.setStreetSurface(1, 2.5, true);
+    configureWeather(2, 1337, 22.5, 40.75, 172, 4.0, 14.0, 4.8, 245.0);
+    core.setAtmosphere(14, 16, 15, 0.80);
+    core.setRoadWater(0.55);
+    core.setStreetSurface(1, 2.2, true);
   } else if (atmosphere === 'dusk') {
     configureWeather(1, 1337, 19.2, 40.75, 172, 4.0, 21.0, 4.0, 220.0);
     core.setAtmosphere(21, 27, 15, 0.58);
-    core.setRoadWater(0.18);
+    core.setRoadWater(0.22);
     core.setStreetSurface(1, 0.4, true);
   } else {
     configureWeather(0, 1337, 13.5, 40.75, 172, 4.0, 25.0, 3.2, 195.0);
@@ -188,11 +230,71 @@ function applyAtmosphereToCore(core: CoreCar, atmosphere: AtmospherePresetId): v
   }
 }
 
+/** Precomputes cumulative arc lengths along a route for smooth AI rival & speed-cam queries. */
+function buildRouteSampler(route: RouteFile) {
+  const pts = route.samples;
+  const n = pts.length;
+  const cum = new Float64Array(n + 1);
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    cum[i] = acc;
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    acc += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  cum[n] = acc;
+  const totalLen = Math.max(acc, 1);
+
+  const sampleAt = (sIn: number, latOffset: number, out: { x: number; y: number; z: number; yaw: number; curv: number }) => {
+    let s = sIn % totalLen;
+    if (s < 0) s += totalLen;
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (cum[mid] <= s) lo = mid;
+      else hi = mid - 1;
+    }
+    const i0 = lo;
+    const i1 = (lo + 1) % n;
+    const i2 = (lo + 4) % n;
+    const segLen = Math.max(cum[i0 + 1] - cum[i0], 1e-4);
+    const t = Math.max(0, Math.min(1, (s - cum[i0]) / segLen));
+    const a = pts[i0];
+    const b = pts[i1];
+    const c = pts[i2];
+    const cx = a.x + (b.x - a.x) * t;
+    const cy = a.y + (b.y - a.y) * t;
+    const cz = (a.z ?? 0) + ((b.z ?? 0) - (a.z ?? 0)) * t;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const fx = dx / len;
+    const fz = -dy / len;
+    const rx = -fz;
+    const rz = fx;
+    // Lookahead heading change for smooth AI corner braking
+    const dx2 = c.x - b.x;
+    const dy2 = c.y - b.y;
+    let dH = Math.atan2(dy2, dx2) - Math.atan2(dy, dx);
+    while (dH > Math.PI) dH -= Math.PI * 2;
+    while (dH < -Math.PI) dH += Math.PI * 2;
+    out.x = cx + rx * latOffset;
+    out.y = cz;
+    out.z = -cy + rz * latOffset;
+    out.yaw = Math.atan2(fx, fz);
+    out.curv = Math.abs(dH);
+  };
+
+  return { totalLen, sampleAt };
+}
+
 export interface CustomEngineDebugHandle {
   getTelemetry(): RenderBackendTelemetry | null;
   getPhysicsState(): {
     carId: string;
     cityId: string;
+    mode: 'race' | 'free';
     x: number;
     y: number;
     z: number;
@@ -206,6 +308,8 @@ export interface CustomEngineDebugHandle {
     steer: number;
     brakeHeat: number;
     slipRatio: number;
+    nosLiters: number;
+    rivalsCount: number;
     cameraMode: CameraModeId;
     physicsTicks: number;
     worldStats: ReturnType<CustomWorldRuntime['getStats']> | null;
@@ -213,7 +317,7 @@ export interface CustomEngineDebugHandle {
   setQuality(q: QualityPresetId): void;
   setAtmosphere(a: AtmospherePresetId): void;
   setCameraMode(mode: CameraModeId): void;
-  swapCar(carId: string): Promise<void>;
+  swapCar(carId: string, paintHex?: string): Promise<void>;
   resetCar(): void;
   setTestInput(override: Partial<RawInput> | null): void;
 }
@@ -229,13 +333,13 @@ export async function bootCustomWebGPUSession(
   opts: RenderBackendOptions,
   worldHooks?: CustomWorldHooks,
 ): Promise<WebGPUGameBackend> {
-  // Dismiss fullscreen click gate; show loading progress cleanly during asset boot
   document.getElementById('enter')?.remove();
   const loadingEl = document.getElementById('loading');
   if (loadingEl) loadingEl.hidden = false;
-  setLoadingStatus('Initializing WebGPU & rs_core.wasm…', 12);
+  setLoadingStatus('Initializing WebGPU UE 5.8 & rs_core.wasm…', 12);
 
   const city = CITIES.find((c) => c.id === (opts.cityId ?? 'nyc')) ?? CITIES[0];
+  let gameMode: 'race' | 'free' = opts.mode ?? 'race';
 
   const backend = new WebGPUGameBackend();
   const [, , , catalogData, routeData] = await Promise.all([
@@ -246,7 +350,7 @@ export async function bootCustomWebGPUSession(
     fetchJson<RouteFile>(city.route),
   ]);
 
-  setLoadingStatus('Loading hero vehicle physics & meshlets…', 42);
+  setLoadingStatus('Loading hero cars, rivals & meshlets…', 38);
 
   const catalog = catalogData.cars ?? [];
   const resolveCarEntry = (id?: string): CatalogCarEntry => {
@@ -255,18 +359,18 @@ export async function bootCustomWebGPUSession(
       if (found) return found;
     }
     return (
-      catalog.find((c) => c.id === 'tornado_gt') ??
+      catalog.find((c) => c.id === 'vela_gt') ??
       catalog[0] ?? {
-        id: 'tornado_gt',
-        name: 'Tornado GT',
-        physics: 'cars/tornado_gt.json',
-        visual: 'cars/tornado_gt.visual.json',
-        paint: '#e8ecf0',
+        id: 'vela_gt',
+        name: 'Vela GT',
+        physics: 'cars/vela_gt.json',
+        visual: 'cars/vela_gt.visual.json',
+        paint: '#c81018',
       }
     );
   };
 
-  const loadCarAssets = async (entry: CatalogCarEntry) => {
+  const loadCarAssets = async (entry: CatalogCarEntry, paintOverride?: string) => {
     const physicsUrl = `/data/${entry.physics}`;
     const visualUrl = `/data/${entry.visual ?? 'cars/vela_gt.visual.json'}`;
     const [physicsJson, visualJson] = await Promise.all([
@@ -274,7 +378,7 @@ export async function bootCustomWebGPUSession(
       fetchJson<CarVisualJson>(visualUrl),
     ]);
     const glbPath = resolvePublicPath(visualJson.model, '/assets/cars/v5/tornado_gt_hero.glb');
-    const paintHex = entry.paint ?? rgbFloatToHex(visualJson.default_paint, '#e8ecf0');
+    const paintHex = paintOverride ?? entry.paint ?? rgbFloatToHex(visualJson.default_paint, '#c81018');
     const cgInModel = buildCgInModel(visualJson);
     const shape = buildCarShape(visualJson);
     const spec: SessionVehicleSpec = {
@@ -289,17 +393,48 @@ export async function bootCustomWebGPUSession(
     return { entry, physicsJson, visualJson, shape, cgInModel, spec };
   };
 
+  // Default to iconic glossy crimson Vela GT (or URL `?car=<id>`)
   let activeCarData = await loadCarAssets(resolveCarEntry(opts.carId));
   let currentQuality: QualityPresetId = opts.quality;
   let currentAtmosphere: AtmospherePresetId = opts.atmosphere;
 
+  // Build 5 AI rival hero vehicle specs for 6-car racing (`#Bot1`–`#Bot5`)
+  const rivalCount = Math.min(opts.rivals ?? 5, RIVAL_ROSTER.length);
+  const rivalSpecs: SessionVehicleSpec[] = [];
+  for (let i = 0; i < rivalCount; i++) {
+    const r = RIVAL_ROSTER[i];
+    const entry = resolveCarEntry(r.id);
+    const visualUrl = `/data/${entry.visual ?? 'cars/vela_gt.visual.json'}`;
+    try {
+      const vj = await fetchJson<CarVisualJson>(visualUrl);
+      rivalSpecs.push({
+        id: entry.id,
+        name: `#Bot${i + 1}`,
+        glbPath: resolvePublicPath(vj.model, '/assets/cars/v5/tornado_gt_hero.glb'),
+        paintHex: r.paint,
+        cgInModel: buildCgInModel(vj),
+        isPlayer: false,
+      });
+    } catch {
+      rivalSpecs.push({
+        id: entry.id,
+        name: `#Bot${i + 1}`,
+        glbPath: activeCarData.spec.glbPath,
+        paintHex: r.paint,
+        cgInModel: activeCarData.cgInModel,
+        isPlayer: false,
+      });
+    }
+  }
+
+  const routeSampler = buildRouteSampler(routeData);
   const s0 = routeData.samples[0] ?? { x: 0, y: 0, z: 0, heading: 0 };
   const spawnX = s0.x;
   const spawnZ = -s0.y;
   const spawnY = s0.z ?? 0;
   const startYaw = Math.atan2(Math.cos(s0.heading), -Math.sin(s0.heading));
 
-  // Build PhysicsWorld + baseline asphalt floor (Phase 4 adds city building colliders & road meshes)
+  // Build PhysicsWorld + baseline asphalt floor
   const pw = new PhysicsWorld();
   let core = new CoreCar(activeCarData.physicsJson);
   applyAtmosphereToCore(core, currentAtmosphere);
@@ -311,7 +446,7 @@ export async function bootCustomWebGPUSession(
     core.info.surfaces.asphalt,
   );
 
-  // Load renderer session & hero car .ogmesh v2
+  // Load renderer session: player car (slot 0) + 5 AI rival hero cars (slots 1..5)
   await backend.loadSession({
     cityId: city.id,
     cityName: city.name,
@@ -319,14 +454,14 @@ export async function bootCustomWebGPUSession(
     routePath: city.route,
     leftHandTraffic: city.drive === 'left',
     spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: startYaw },
-    vehicles: [activeCarData.spec],
+    vehicles: [activeCarData.spec, ...rivalSpecs],
     trafficCount: opts.trafficCount ?? 18,
     pedestrianCount: opts.pedestrianCount ?? 24,
   });
 
-  // Phase 4: Stream real 1:1 city tiles, colliders, streetlamps, traffic & pedestrians
+  // Stream real 1:1 city tiles, Times Square billboards, streetlamps, colliders, traffic & pedestrians
   let worldRuntime: CustomWorldRuntime | CityWorldRuntimeWithPhysics | null = null;
-  setLoadingStatus(`Streaming ${city.name} 1:1 city, traffic & pedestrians…`, 72);
+  setLoadingStatus(`Streaming ${city.name} 1:1 city, billboards, traffic & pedestrians…`, 70);
   try {
     const worldCtx = {
       backend,
@@ -346,7 +481,7 @@ export async function bootCustomWebGPUSession(
     console.warn('[CustomGameSession] World init failed, keeping flat circuit:', err);
   }
 
-  setLoadingStatus('Starting 400 Hz chassis physics…', 90);
+  setLoadingStatus('Starting 400 Hz physics, audio & race grid…', 90);
 
   let car = new CarBody(
     pw,
@@ -365,15 +500,99 @@ export async function bootCustomWebGPUSession(
   };
   spawnPlayer();
 
-  // Core race lap tracker
-  const race = new CoreRace(JSON.stringify(routeData), 0);
-  const raceCarId = race.addCar(car.body.translation());
+  // Initialize AI Rival Bots (#Bot1..#Bot5) along the route grid
+  const rivalSampleScratch = { x: 0, y: 0, z: 0, yaw: 0, curv: 0 };
+  const rivals: RivalBot[] = rivalSpecs.map((spec, idx) => {
+    const cfg = RIVAL_ROSTER[idx];
+    const startS = ((cfg.gridAhead % routeSampler.totalLen) + routeSampler.totalLen) % routeSampler.totalLen;
+    routeSampler.sampleAt(startS, cfg.lane, rivalSampleScratch);
+    const hy = rivalSampleScratch.yaw * 0.5;
+    return {
+      name: spec.name,
+      slotIndex: idx + 1,
+      carId: spec.id,
+      s: startS,
+      totalDist: cfg.gridAhead,
+      speedMs: 0,
+      baseSpeedMs: cfg.pace,
+      laneOffset: cfg.lane,
+      braking: 0,
+      state: {
+        slotIndex: idx + 1,
+        x: rivalSampleScratch.x,
+        y: rivalSampleScratch.y,
+        z: rivalSampleScratch.z,
+        qx: 0,
+        qy: Math.sin(hy),
+        qz: 0,
+        qw: Math.cos(hy),
+        yaw: rivalSampleScratch.yaw + Math.PI,
+        pitch: 0,
+        roll: 0,
+        steerAngle: 0,
+        wheelSpin: 0,
+        speedMs: 0,
+        braking: 0,
+        brakeHeat: 0,
+        throttle: 0,
+        slipRatio: 0,
+        visible: gameMode === 'race',
+      },
+    };
+  });
+
+  // Core race lap tracker (3-lap circuit in Race mode, open laps in Free Roam)
+  let race = new CoreRace(JSON.stringify(routeData), gameMode === 'race' ? 3 : 0);
+  let raceCarId = race.addCar(car.body.translation());
   let lapInfo: LapInfo | null = null;
 
-  // Input, HUD & Minimap (all zero Three.js!)
+  // Speed Cameras along the circuit (matching 22-10-15.png CAM #1..3!)
+  const speedCams: SpeedCamera[] = [180, 960, 1850].map((s, idx) => {
+    const pt = { x: 0, y: 0, z: 0, yaw: 0, curv: 0 };
+    routeSampler.sampleAt(s, 0, pt);
+    return { name: `CAM #${idx + 1}`, s, x: pt.x, z: pt.z, limitKmh: 100, cooldownSec: 0 };
+  });
+
+  // Full WebAudio procedural engine/turbo/tire synthesizer
+  const audio = new GameAudio();
+  audio.prepare();
+  audio.setCarProfile(activeCarData.entry.id, stockEngineOfCar(activeCarData.entry.id).voice, false);
+  let audioMuted = false;
+
+  // Wanted Heat & Underground Street Radio Comms (`146.52 MHZ`)
+  const heat = new Heat();
+  const heatEl = document.getElementById('heat');
+  const renderHeat = () => {
+    if (!heatEl) return;
+    heatEl.innerHTML =
+      Array.from({ length: HEAT_MAX }, (_, i) => `<i class="${i < heat.level ? 'on' : ''}"></i>`).join('') +
+      `<b>${heat.level}/${HEAT_MAX}</b>`;
+    heatEl.classList.toggle('lvl4', heat.level === 4);
+    heatEl.classList.toggle('maxed', heat.maxed);
+  };
+  renderHeat();
+
+  let paused = false;
+  const radioComms = new RadioComms({
+    onSend: (text) => {
+      radioComms.aiStreetRadio('YOU', text);
+    },
+    getMode: () => gameMode,
+    getUsername: () => 'PLAYER',
+    isDriving: () => !paused,
+  });
+  radioComms.setVisible(true);
+  radioComms.setMode(gameMode);
+  radioComms.aiStreetRadio('FREQ', 'Tuned to 146.52 MHz Illegal Race Freq · Watch roadside speed cameras!');
+
+  // Input, HUD & Minimap
   const input = new Input();
   input.hold = true;
+  input.onAnyInput = () => {
+    if (!audioMuted) audio.unlock();
+  };
   const hud = new Hud();
+  hud.lapTotal = gameMode === 'race' ? 3 : 0;
   hud.show();
   const hudEl = document.getElementById('hud');
   const minimap = hudEl ? new Minimap(hudEl) : null;
@@ -385,21 +604,156 @@ export async function bootCustomWebGPUSession(
     minimap.themeMode = currentAtmosphere === 'day' ? 'day' : 'night';
   }
 
+  // NOS (5.0L bottle, `[X]` key!)
+  let nosLiters = 5.0;
+  let nosHeld = false;
+  const onKeyDownNos = (e: KeyboardEvent) => {
+    if (e.code === 'KeyX') nosHeld = true;
+    if (e.code === 'Escape') menu.toggle();
+  };
+  const onKeyUpNos = (e: KeyboardEvent) => {
+    if (e.code === 'KeyX') nosHeld = false;
+  };
+  window.addEventListener('keydown', onKeyDownNos);
+  window.addEventListener('keyup', onKeyUpNos);
+
+  // DOM HUD elements (World Clock, NOS Bar, Speed Cam, Leaderboard)
+  const worldClockEl = document.getElementById('world-clock');
+  const nosBarEl = document.getElementById('nos-bar');
+  const speedCamEl = document.getElementById('speed-cam-hud');
+  const boardEl = document.getElementById('board');
+  const lapPosRow = document.getElementById('lappos-row');
+  const lapPosEl = document.getElementById('lappos');
+  if (boardEl) boardEl.hidden = gameMode !== 'race';
+  if (lapPosRow) lapPosRow.hidden = gameMode !== 'race';
+
   // Camera state
   let camModeIdx = 0;
   let camMode: CameraModeId = CAMERA_MODES[camModeIdx];
-  let camSmoothedX = spawnX - Math.sin(startYaw) * 6.4;
-  let camSmoothedY = spawnY + 2.15;
-  let camSmoothedZ = spawnZ - Math.cos(startYaw) * 6.4;
-  let camLookX = spawnX + Math.sin(startYaw) * 8;
+  let camSmoothedX = spawnX - Math.sin(startYaw) * 6.2;
+  let camSmoothedY = spawnY + 2.0;
+  let camSmoothedZ = spawnZ - Math.cos(startYaw) * 6.2;
+  let camLookX = spawnX + Math.sin(startYaw) * 10;
   let camLookY = spawnY + 1.0;
-  let camLookZ = spawnZ + Math.cos(startYaw) * 8;
+  let camLookZ = spawnZ + Math.cos(startYaw) * 10;
   let orbitAngle = 0.65;
   let replayAnchorX = spawnX + Math.sin(startYaw) * 28 + Math.cos(startYaw) * 9;
   let replayAnchorY = spawnY + 3.2;
   let replayAnchorZ = spawnZ + Math.cos(startYaw) * 28 - Math.sin(startYaw) * 9;
 
-  // Floating Custom WebGPU Engine Control Bar + GPU Profiler Overlay
+  // Full Open-Grid Menu (Pause / Mode / Garage / Paint / City / Quality / Audio)
+  const resetGrid = () => {
+    spawnPlayer(spawnX, spawnY, spawnZ, startYaw);
+    nosLiters = 5.0;
+    race = new CoreRace(JSON.stringify(routeData), gameMode === 'race' ? 3 : 0);
+    raceCarId = race.addCar(car.body.translation());
+    hud.lapTotal = gameMode === 'race' ? 3 : 0;
+    if (boardEl) boardEl.hidden = gameMode !== 'race';
+    if (lapPosRow) lapPosRow.hidden = gameMode !== 'race';
+    radioComms.setMode(gameMode);
+    for (let i = 0; i < rivals.length; i++) {
+      const cfg = RIVAL_ROSTER[i];
+      rivals[i].s = ((cfg.gridAhead % routeSampler.totalLen) + routeSampler.totalLen) % routeSampler.totalLen;
+      rivals[i].totalDist = cfg.gridAhead;
+      rivals[i].speedMs = 0;
+      rivals[i].state.visible = gameMode === 'race';
+    }
+    hud.toast(gameMode === 'race' ? '6-CAR RACE' : 'FREE ROAM', `${city.name.toUpperCase()} GRID READY`);
+  };
+
+  let swappingCar = false;
+  const swapCarById = async (carId: string, paintOverride?: string) => {
+    if (swappingCar) return;
+    const entry = resolveCarEntry(carId);
+    if (entry.id === activeCarData.entry.id && !paintOverride) return;
+    swappingCar = true;
+    try {
+      const prevT = car.body.translation();
+      const prevR = car.body.rotation();
+      const prevFwdX = 2 * (prevR.x * prevR.z + prevR.w * prevR.y);
+      const prevFwdZ = 1 - 2 * (prevR.x * prevR.x + prevR.y * prevR.y);
+      const prevYaw = Math.atan2(prevFwdX, prevFwdZ);
+
+      const nextData = await loadCarAssets(entry, paintOverride);
+      pw.world.removeRigidBody(car.body);
+
+      core = new CoreCar(nextData.physicsJson);
+      applyAtmosphereToCore(core, currentAtmosphere);
+      car = new CarBody(
+        pw,
+        core,
+        nextData.shape,
+        { x: nextData.cgInModel[0], y: nextData.cgInModel[1], z: nextData.cgInModel[2] },
+      );
+      activeCarData = nextData;
+      spawnPlayer(prevT.x, Math.max(spawnY, prevT.y - 0.5), prevT.z, prevYaw);
+      await backend.swapPlayerCar(nextData.spec);
+      audio.setCarProfile(entry.id, stockEngineOfCar(entry.id).voice, false);
+      ui.setCarId(entry.id);
+      menu.syncState({ carId: entry.id, paintHex: nextData.spec.paintHex });
+      hud.toast('CAR READY', entry.name.toUpperCase());
+    } catch (err) {
+      console.error('[CustomGameSession] Failed to swap car:', err);
+    } finally {
+      swappingCar = false;
+    }
+  };
+
+  const menu = new CustomGameMenu({
+    cars: catalog,
+    cities: CITIES,
+    activeCarId: activeCarData.entry.id,
+    activePaintHex: activeCarData.spec.paintHex,
+    activeCityId: city.id,
+    mode: gameMode,
+    quality: currentQuality,
+    atmosphere: currentAtmosphere,
+    audioMuted,
+    onResume: () => {
+      paused = false;
+      audio.muted = audioMuted;
+    },
+    onRestartRace: () => {
+      paused = false;
+      audio.muted = audioMuted;
+      resetGrid();
+    },
+    onModeChange: (m) => {
+      gameMode = m;
+      resetGrid();
+    },
+    onCarSelect: (id, hex) => {
+      void swapCarById(id, hex);
+    },
+    onCitySelect: (cityId) => {
+      const sp = new URLSearchParams(window.location.search);
+      sp.set('engine', 'custom');
+      sp.set('city', cityId);
+      sp.set('quality', currentQuality);
+      sp.set('weather', currentAtmosphere);
+      sp.set('car', activeCarData.entry.id);
+      sp.set('mode', gameMode);
+      window.location.search = sp.toString();
+    },
+    onQualityChange: (q) => {
+      currentQuality = q;
+      backend.setQuality(q);
+      ui.setQuality(q);
+    },
+    onAtmosphereChange: (a) => {
+      currentAtmosphere = a;
+      backend.setAtmosphere(a);
+      applyAtmosphereToCore(core, a);
+      ui.setAtmosphere(a);
+      if (minimap) minimap.themeMode = a === 'day' ? 'day' : 'night';
+    },
+    onAudioToggle: (muted) => {
+      audioMuted = muted;
+      audio.muted = muted;
+    },
+  });
+
+  // Floating WebGPU UE 5.8 Quick Bar + GPU Profiler Overlay
   const ui = createCustomEngineOverlay({
     catalog,
     activeCarId: activeCarData.entry.id,
@@ -410,11 +764,13 @@ export async function bootCustomWebGPUSession(
     onQuality: (q) => {
       currentQuality = q;
       backend.setQuality(q);
+      menu.syncState({ quality: q });
     },
     onAtmosphere: (a) => {
       currentAtmosphere = a;
       backend.setAtmosphere(a);
       applyAtmosphereToCore(core, a);
+      menu.syncState({ atmosphere: a });
       if (minimap) minimap.themeMode = a === 'day' ? 'day' : 'night';
     },
     onCarChange: (carId) => {
@@ -441,43 +797,6 @@ export async function bootCustomWebGPUSession(
     }
   };
 
-  let swappingCar = false;
-  const swapCarById = async (carId: string) => {
-    if (swappingCar) return;
-    const entry = resolveCarEntry(carId);
-    if (entry.id === activeCarData.entry.id) return;
-    swappingCar = true;
-    try {
-      const prevT = car.body.translation();
-      const prevR = car.body.rotation();
-      const prevFwdX = 2 * (prevR.x * prevR.z + prevR.w * prevR.y);
-      const prevFwdZ = 1 - 2 * (prevR.x * prevR.x + prevR.y * prevR.y);
-      const prevYaw = Math.atan2(prevFwdX, prevFwdZ);
-
-      const nextData = await loadCarAssets(entry);
-      // Remove old rigid body from Rapier world cleanly
-      pw.world.removeRigidBody(car.body);
-
-      core = new CoreCar(nextData.physicsJson);
-      applyAtmosphereToCore(core, currentAtmosphere);
-      car = new CarBody(
-        pw,
-        core,
-        nextData.shape,
-        { x: nextData.cgInModel[0], y: nextData.cgInModel[1], z: nextData.cgInModel[2] },
-      );
-      activeCarData = nextData;
-      spawnPlayer(prevT.x, Math.max(spawnY, prevT.y - 0.5), prevT.z, prevYaw);
-      await backend.swapPlayerCar(nextData.spec);
-      ui.setCarId(entry.id);
-      hud.toast('CAR SWAPPED', entry.name.toUpperCase());
-    } catch (err) {
-      console.error('[CustomGameSession] Failed to swap car:', err);
-    } finally {
-      swappingCar = false;
-    }
-  };
-
   const resetCar = () => {
     const t = car.body.translation();
     const r = car.body.rotation();
@@ -490,6 +809,12 @@ export async function bootCustomWebGPUSession(
     hud.toast('RESET', 'CAR REPAIRED & ALIGNED');
   };
 
+  const openMenu = () => {
+    paused = true;
+    audio.muted = true;
+    menu.open();
+  };
+
   input.onCamera = cycleCamera;
   input.onReset = resetCar;
   input.onHud = () => ui.toggleGpuHud();
@@ -497,13 +822,15 @@ export async function bootCustomWebGPUSession(
     if (minimap) minimap.visible = !minimap.visible;
   };
   input.onFullMap = () => minimap?.toggleExpand();
-  input.onGarage = () => ui.focusCarSelect();
+  input.onGarage = openMenu;
+  input.onRadioChat = () => radioComms.toggleInput();
 
   document.getElementById('hud-cam')?.addEventListener('click', cycleCamera);
   document.getElementById('hud-reset')?.addEventListener('click', resetCar);
-  document.getElementById('hud-garage')?.addEventListener('click', () => ui.focusCarSelect());
+  document.getElementById('hud-garage')?.addEventListener('click', openMenu);
+  document.getElementById('hud-pause')?.addEventListener('click', openMenu);
 
-  // Pre-allocated per-frame buffers (ZERO GC allocations inside the RAF loop!)
+  // Pre-allocated per-frame vehicle state array (slot 0 = player, slots 1..N = AI rivals)
   const playerState: VehicleFrameState = {
     slotIndex: 0,
     x: spawnX,
@@ -525,6 +852,7 @@ export async function bootCustomWebGPUSession(
     slipRatio: 0,
     visible: true,
   };
+  const allVehicleStates: VehicleFrameState[] = [playerState, ...rivals.map((r) => r.state)];
   const emptyTraffic = new Float32Array(0);
   const emptyPeds = new Float32Array(0);
   const snap: SimFrameSnapshot = {
@@ -540,7 +868,7 @@ export async function bootCustomWebGPUSession(
       targetZ: camLookZ,
       fovDeg: 62,
     },
-    vehicles: [playerState],
+    vehicles: allVehicleStates,
     traffic: { count: 0, data: emptyTraffic },
     pedestrians: { count: 0, data: emptyPeds },
     wetness: backend.world.wetness,
@@ -566,7 +894,6 @@ export async function bootCustomWebGPUSession(
     directGear: -99,
   };
 
-  // Expose diagnostic & automation handle on window
   let physicsTicks = 0;
   let lastRapierYaw = startYaw;
   window.__ogCustomEngine = {
@@ -574,6 +901,7 @@ export async function bootCustomWebGPUSession(
     getPhysicsState: () => ({
       carId: activeCarData.entry.id,
       cityId: city.id,
+      mode: gameMode,
       x: playerState.x,
       y: playerState.y,
       z: playerState.z,
@@ -587,6 +915,8 @@ export async function bootCustomWebGPUSession(
       steer: playerState.steerAngle,
       brakeHeat: playerState.brakeHeat,
       slipRatio: playerState.slipRatio,
+      nosLiters,
+      rivalsCount: gameMode === 'race' ? rivals.length : 0,
       cameraMode: camMode,
       physicsTicks,
       worldStats: worldRuntime ? worldRuntime.getStats() : null,
@@ -595,12 +925,14 @@ export async function bootCustomWebGPUSession(
       currentQuality = q;
       backend.setQuality(q);
       ui.setQuality(q);
+      menu.syncState({ quality: q });
     },
     setAtmosphere: (a) => {
       currentAtmosphere = a;
       backend.setAtmosphere(a);
       applyAtmosphereToCore(core, a);
       ui.setAtmosphere(a);
+      menu.syncState({ atmosphere: a });
       if (minimap) minimap.themeMode = a === 'day' ? 'day' : 'night';
     },
     setCameraMode,
@@ -612,12 +944,12 @@ export async function bootCustomWebGPUSession(
     },
   };
 
-  // Dismiss loading screen cleanly
   if (loadingEl) loadingEl.hidden = true;
 
   let accumSec = 0;
   let simTimeSec = 0;
   let lastTs = performance.now();
+  let lastHudAuxTs = 0;
   let lastGpuUiTs = 0;
   let rafId = 0;
 
@@ -625,37 +957,48 @@ export async function bootCustomWebGPUSession(
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) * 0.001));
     lastTs = now;
 
-    // 1. Poll controls (merging optional test input override without allocating)
-    const polled = input.poll();
-    mergedRaw.steer = testInputOverride?.steer ?? polled.steer;
-    mergedRaw.throttle = testInputOverride?.throttle ?? polled.throttle;
-    mergedRaw.brake = testInputOverride?.brake ?? polled.brake;
-    mergedRaw.clutch = testInputOverride?.clutch ?? polled.clutch;
-    mergedRaw.handbrake = testInputOverride?.handbrake ?? polled.handbrake;
-    mergedRaw.lineLock = testInputOverride?.lineLock ?? polled.lineLock ?? 0;
-    mergedRaw.shiftUp = testInputOverride?.shiftUp ?? polled.shiftUp;
-    mergedRaw.shiftDown = testInputOverride?.shiftDown ?? polled.shiftDown;
-    mergedRaw.device = testInputOverride?.device ?? polled.device;
-    mergedRaw.directGear = testInputOverride?.directGear ?? polled.directGear ?? -99;
+    if (!paused) {
+      // 1. Poll controls
+      const polled = input.poll();
+      mergedRaw.steer = testInputOverride?.steer ?? polled.steer;
+      mergedRaw.throttle = testInputOverride?.throttle ?? polled.throttle;
+      mergedRaw.brake = testInputOverride?.brake ?? polled.brake;
+      mergedRaw.clutch = testInputOverride?.clutch ?? polled.clutch;
+      mergedRaw.handbrake = testInputOverride?.handbrake ?? polled.handbrake;
+      mergedRaw.lineLock = testInputOverride?.lineLock ?? polled.lineLock ?? 0;
+      mergedRaw.shiftUp = testInputOverride?.shiftUp ?? polled.shiftUp;
+      mergedRaw.shiftDown = testInputOverride?.shiftDown ?? polled.shiftDown;
+      mergedRaw.device = testInputOverride?.device ?? polled.device;
+      mergedRaw.directGear = testInputOverride?.directGear ?? polled.directGear ?? -99;
 
-    // 2. Step 400 Hz rs_core.wasm + Rapier rigid-body physics
-    accumSec = Math.min(accumSec + dt, DT * 8);
-    let substeps = 0;
-    while (accumSec >= DT && substeps < 8) {
-      worldRuntime?.physicsTick?.(DT);
-      car.tick(mergedRaw, input.assists);
-      pw.world.step();
-      stepWeather(DT);
-      accumSec -= DT;
-      simTimeSec += DT;
-      physicsTicks++;
-      substeps++;
-      // Edge-triggered shifts happen on first substep only
-      mergedRaw.shiftUp = false;
-      mergedRaw.shiftDown = false;
+      // NOS boost (5.0 L bottle, `[X]` key)
+      const nosActive = nosHeld && nosLiters > 0.02 && mergedRaw.throttle > 0.25;
+      if (nosActive) {
+        car.nosThrustN = 5200;
+        nosLiters = Math.max(0, nosLiters - dt * 0.65);
+      } else {
+        car.nosThrustN = 0;
+        nosLiters = Math.min(5.0, nosLiters + dt * 0.06);
+      }
+
+      // 2. Step 400 Hz rs_core.wasm + Rapier physics
+      accumSec = Math.min(accumSec + dt, DT * 8);
+      let substeps = 0;
+      while (accumSec >= DT && substeps < 8) {
+        worldRuntime?.physicsTick?.(DT);
+        car.tick(mergedRaw, input.assists);
+        pw.world.step();
+        stepWeather(DT);
+        accumSec -= DT;
+        simTimeSec += DT;
+        physicsTicks++;
+        substeps++;
+        mergedRaw.shiftUp = false;
+        mergedRaw.shiftDown = false;
+      }
     }
 
-    // 3. Extract exact chassis pose & telemetry into zero-alloc VehicleFrameState
+    // 3. Extract player chassis pose & telemetry
     const t = car.body.translation();
     const q = car.body.rotation();
     const out = car.out;
@@ -666,7 +1009,6 @@ export async function bootCustomWebGPUSession(
     const modelY = t.y - scratchCgWorld.y;
     const modelZ = t.z - scratchCgWorld.z;
 
-    // Forward (+Z) and Up (+Y) in world space from Rapier quaternion
     const fwdX = 2 * (q.x * q.z + q.w * q.y);
     const fwdY = 2 * (q.y * q.z - q.w * q.x);
     const fwdZ = 1 - 2 * (q.x * q.x + q.y * q.y);
@@ -676,7 +1018,6 @@ export async function bootCustomWebGPUSession(
     const rapierYaw = Math.atan2(horizFwdX, horizFwdZ);
     lastRapierYaw = rapierYaw;
 
-    // Compute ceramic brake rotor heat (0..1) and tire slip ratio (0..1) from C++ core telemetry
     let maxBrakeTemp = 80;
     let maxSlip = 0;
     for (let w = 0; w < 4; w++) {
@@ -688,7 +1029,6 @@ export async function bootCustomWebGPUSession(
     const brakeHeat = Math.max(0, Math.min(1, (maxBrakeTemp - 260) / 450));
     const speedMs = out[OUT.speed] || 0;
     const braking = Math.max(out[OUT.brake] || 0, mergedRaw.handbrake);
-    // Gate heavy tire smoke/spray above genuine wheelspin/drift slip (> 0.18) so straight-line cruising stays crisp
     const driftSlip = Math.max(0, (maxSlip - 0.18) * 1.65);
     const slipRatio = Math.max(
       0,
@@ -702,7 +1042,6 @@ export async function bootCustomWebGPUSession(
     playerState.qy = q.y;
     playerState.qz = q.z;
     playerState.qw = q.w;
-    // RacingWorld lights/skidmarks/spray assume -Z forward at yaw=0; +PI aligns with Rapier +Z forward
     playerState.yaw = rapierYaw + Math.PI;
     playerState.pitch = Math.asin(Math.max(-1, Math.min(1, -fwdY)));
     playerState.roll = 0;
@@ -715,14 +1054,46 @@ export async function bootCustomWebGPUSession(
     playerState.slipRatio = slipRatio;
     playerState.visible = camMode !== 'bumper';
 
-    // 4. Step Phase 4 traffic & pedestrian simulation (if active)
-    if (worldRuntime) {
-      worldRuntime.step(dt, modelX, modelY, modelZ, rapierYaw, speedMs);
+    // 4. Advance 5 AI Rival Hero Cars (`#Bot1`–`#Bot5`) along the Manhattan circuit in Race mode
+    if (!paused && gameMode === 'race') {
+      for (let i = 0; i < rivals.length; i++) {
+        const bot = rivals[i];
+        routeSampler.sampleAt(bot.s, bot.laneOffset, rivalSampleScratch);
+        const cornerScale = Math.max(0.36, 1.0 - rivalSampleScratch.curv * 1.35);
+        const targetSpd = bot.baseSpeedMs * cornerScale;
+        const accel = targetSpd > bot.speedMs ? 9.5 : -14.0;
+        bot.speedMs = Math.max(6, bot.speedMs + Math.sign(targetSpd - bot.speedMs) * Math.min(Math.abs(targetSpd - bot.speedMs), Math.abs(accel) * dt));
+        bot.braking = targetSpd < bot.speedMs - 2.0 ? 0.9 : 0.0;
+        const ds = bot.speedMs * dt;
+        bot.s = (bot.s + ds) % routeSampler.totalLen;
+        bot.totalDist += ds;
+        routeSampler.sampleAt(bot.s, bot.laneOffset, rivalSampleScratch);
+        const hy = rivalSampleScratch.yaw * 0.5;
+        bot.state.x = rivalSampleScratch.x;
+        bot.state.y = rivalSampleScratch.y;
+        bot.state.z = rivalSampleScratch.z;
+        bot.state.qx = 0;
+        bot.state.qy = Math.sin(hy);
+        bot.state.qz = 0;
+        bot.state.qw = Math.cos(hy);
+        bot.state.yaw = rivalSampleScratch.yaw + Math.PI;
+        bot.state.speedMs = bot.speedMs;
+        bot.state.braking = bot.braking;
+        bot.state.wheelSpin += ds / 0.34;
+        bot.state.visible = true;
+      }
     }
 
-    // 5. Compute camera pose for active CameraModeId
+    // 5. Step traffic & pedestrians + GameAudio
+    if (!paused) {
+      worldRuntime?.step(dt, modelX, modelY, modelZ, rapierYaw, speedMs);
+      if (!audioMuted) audio.update(out, speedMs);
+    }
+
+    // 6. Compute camera pose for active CameraModeId
     const speedAbs = Math.abs(speedMs);
-    const speedFov = Math.min(14, speedAbs * 0.22);
+    const nosFovBoost = nosHeld && nosLiters > 0.02 ? 6.5 : 0;
+    const speedFov = Math.min(15, speedAbs * 0.22) + nosFovBoost;
     const shakeAmp = speedAbs > 32 ? Math.min(0.025, (speedAbs - 32) * 0.0005) : 0;
     const shakeX = shakeAmp > 0 ? Math.sin(now * 0.047) * shakeAmp : 0;
     const shakeY = shakeAmp > 0 ? Math.cos(now * 0.061) * shakeAmp * 0.7 : 0;
@@ -730,8 +1101,8 @@ export async function bootCustomWebGPUSession(
     cam.mode = camMode;
 
     if (camMode === 'chase' || camMode === 'chaseFar') {
-      const dist = camMode === 'chase' ? 6.2 + Math.min(1.4, speedAbs * 0.024) : 8.4 + Math.min(1.8, speedAbs * 0.03);
-      const height = camMode === 'chase' ? 2.05 : 2.85;
+      const dist = camMode === 'chase' ? 6.0 + Math.min(1.4, speedAbs * 0.024) : 8.4 + Math.min(1.8, speedAbs * 0.03);
+      const height = camMode === 'chase' ? 1.95 : 2.8;
       const desiredX = modelX - horizFwdX * dist;
       const desiredY = modelY + height;
       const desiredZ = modelZ - horizFwdZ * dist;
@@ -740,9 +1111,9 @@ export async function bootCustomWebGPUSession(
       camSmoothedY += (desiredY - camSmoothedY) * alpha;
       camSmoothedZ += (desiredZ - camSmoothedZ) * alpha;
       const lookAlpha = 1 - Math.exp(-dt * 14);
-      camLookX += (modelX + horizFwdX * 10 - camLookX) * lookAlpha;
-      camLookY += (modelY + 1.05 - camLookY) * lookAlpha;
-      camLookZ += (modelZ + horizFwdZ * 10 - camLookZ) * lookAlpha;
+      camLookX += (modelX + horizFwdX * 11 - camLookX) * lookAlpha;
+      camLookY += (modelY + 1.0 - camLookY) * lookAlpha;
+      camLookZ += (modelZ + horizFwdZ * 11 - camLookZ) * lookAlpha;
       cam.eyeX = camSmoothedX + shakeX;
       cam.eyeY = Math.max(modelY + 0.55, camSmoothedY) + shakeY;
       cam.eyeZ = camSmoothedZ;
@@ -772,7 +1143,6 @@ export async function bootCustomWebGPUSession(
       cam.targetZ = modelZ;
       cam.fovDeg = 50;
     } else {
-      // 'replay': dramatic trackside camera that leaps ahead of the car every ~45 m
       const d = Math.hypot(modelX - replayAnchorX, modelZ - replayAnchorZ);
       if (d > 48) {
         const side = Math.sin(simTimeSec * 1.7) >= 0 ? 1 : -1;
@@ -789,7 +1159,7 @@ export async function bootCustomWebGPUSession(
       cam.fovDeg = 46;
     }
 
-    // 6. Sync snapshot to WebGPUGameBackend and render!
+    // 7. Render frame on WebGPUGameBackend
     snap.timeSec = now * 0.001;
     snap.dt = dt;
     snap.wetness = backend.world.wetness;
@@ -797,21 +1167,93 @@ export async function bootCustomWebGPUSession(
     backend.syncFrame(snap);
     backend.render(dt);
 
-    // 7. Update Open-Grid HUD, RaceTracker & GPS Minimap
+    // 8. Update HUD, RaceTracker, Minimap, Speed Cameras, NOS Bar, World Clock & Leaderboard
     lapInfo = race.update(raceCarId, t, simTimeSec);
     hud.rendered(now);
     hud.update(now, dt, out, core.info, input.assists, null, lapInfo);
+
     if (minimap) {
       scratchPos2D.x = modelX;
       scratchPos2D.z = modelZ;
       scratchFwd2D.x = horizFwdX;
       scratchFwd2D.z = horizFwdZ;
       mapBlips.length = 0;
+      if (gameMode === 'race') {
+        for (let i = 0; i < rivals.length; i++) {
+          mapBlips.push({ x: rivals[i].state.x, z: rivals[i].state.z, color: '#ef4444' });
+        }
+      }
       worldRuntime?.getTrafficBlips(mapBlips);
       minimap.update(now, scratchPos2D, scratchFwd2D, speedMs, lapInfo.distance, mapBlips);
     }
 
-    // 8. Refresh GPU profiler overlay at 4 Hz
+    if (now - lastHudAuxTs >= 180) {
+      lastHudAuxTs = now;
+      const kmh = Math.round(speedAbs * 3.6);
+      const oilC = Math.round(out[OUT.oilTemp] || 88);
+
+      // NOS bar
+      if (nosBarEl) {
+        nosBarEl.textContent = `NOS ${nosLiters.toFixed(1)}L [X] · ${oilC}°C · ENG 100%`;
+        nosBarEl.classList.toggle('hot', nosHeld && nosLiters > 0.02);
+      }
+
+      // World clock
+      if (worldClockEl) {
+        const atmoTag = currentAtmosphere === 'night' ? '22:32 · NIGHT · WET' : currentAtmosphere === 'dusk' ? '19:15 · DUSK · DAMP' : '13:30 · DAY · CLEAR';
+        worldClockEl.textContent = `${atmoTag} · TRAFFIC DENSE · 14°C · WIND 15 km/h`;
+      }
+
+      // Speed cameras & Wanted Heat
+      if (speedCamEl) {
+        let nearestCam: SpeedCamera | null = null;
+        let nearestDist = 260;
+        for (const camObj of speedCams) {
+          if (camObj.cooldownSec > 0) camObj.cooldownSec = Math.max(0, camObj.cooldownSec - 0.18);
+          const d = Math.hypot(modelX - camObj.x, modelZ - camObj.z);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestCam = camObj;
+          }
+          if (d < 22 && kmh > camObj.limitKmh && camObj.cooldownSec <= 0) {
+            camObj.cooldownSec = 25;
+            radioComms.triggerCameraFlash();
+            heat.add(1);
+            renderHeat();
+            hud.toast('SPEED TRAP', `${camObj.name} · ${kmh} KM/H (LIMIT ${camObj.limitKmh})`);
+            radioComms.aiStreetRadio('SCANNER', `Heads up! Tripped ${camObj.name} at ${kmh} km/h — scanners are hot!`, 'street_cam_warn');
+          }
+        }
+        if (nearestCam) {
+          speedCamEl.hidden = false;
+          speedCamEl.innerHTML = `<span class="sc-limit">${nearestCam.limitKmh}</span><div><b>📷 ${nearestCam.name}</b><br/>${Math.round(nearestDist)} m · ${kmh > nearestCam.limitKmh ? 'SLOW DOWN!' : 'CLEAR'}</div>`;
+        } else {
+          speedCamEl.hidden = true;
+        }
+      }
+
+      // 6-car Race Standings Leaderboard (`#board` + `POS n / 6`)
+      if (gameMode === 'race' && boardEl) {
+        const playerDist = (lapInfo?.laps ?? 0) * routeSampler.totalLen + (lapInfo?.distance ?? 0);
+        const standings = [
+          { name: 'YOU', dist: playerDist, isPlayer: true },
+          ...rivals.map((r) => ({ name: r.name, dist: r.totalDist, isPlayer: false })),
+        ].sort((a, b) => b.dist - a.dist);
+        const leaderDist = standings[0].dist;
+        const playerPos = standings.findIndex((s) => s.isPlayer) + 1;
+        if (lapPosEl) lapPosEl.textContent = `${playerPos} / ${standings.length}`;
+        boardEl.innerHTML = standings
+          .map((s, idx) => {
+            const gap = idx === 0 ? 'LEADER' : `+${Math.max(1, Math.round(leaderDist - s.dist))} m`;
+            return `<div class="b-row${s.isPlayer ? ' me' : ''}" style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:2px 4px;${
+              s.isPlayer ? 'background:rgba(239,68,68,0.28);border-radius:4px;' : ''
+            }"><b style="width:14px;opacity:0.75;">${idx + 1}</b><span style="flex:1;font-weight:700;">${s.name}</span><i style="font-style:normal;opacity:0.85;">${gap}</i></div>`;
+          })
+          .join('');
+      }
+    }
+
+    // 9. Refresh GPU profiler overlay at 4 Hz
     if (now - lastGpuUiTs >= 250) {
       lastGpuUiTs = now;
       ui.updateTelemetry(backend.getTelemetry(), worldRuntime ? worldRuntime.getStats() : null);
@@ -824,6 +1266,8 @@ export async function bootCustomWebGPUSession(
 
   window.addEventListener('beforeunload', () => {
     cancelAnimationFrame(rafId);
+    window.removeEventListener('keydown', onKeyDownNos);
+    window.removeEventListener('keyup', onKeyUpNos);
     worldRuntime?.dispose();
     ui.dispose();
     backend.dispose();
@@ -897,7 +1341,7 @@ function createCustomEngineOverlay(opts: CustomOverlayOptions) {
   bar.appendChild(atmoSel);
 
   const carSel = document.createElement('select');
-  carSel.title = 'Hot-Swap Car (G)';
+  carSel.title = 'Quick Car Swap';
   carSel.style.cssText = selectStyle + 'max-width:150px;';
   for (const c of opts.catalog) {
     const o = document.createElement('option');
@@ -934,16 +1378,17 @@ function createCustomEngineOverlay(opts: CustomOverlayOptions) {
     'background:rgba(7,10,18,0.84);backdrop-filter:blur(10px);border:1px solid rgba(99,102,241,0.32);' +
     'color:#dbeafe;font:500 11px/1.45 "JetBrains Mono",ui-monospace,monospace;white-space:pre;';
 
-  // Push #laps below the GPU panel whenever it is visible so nothing overlaps
-  const syncLapsOffset = () => {
+  const syncRightHudOffsets = () => {
     const lapsEl = document.getElementById('laps');
+    const boardEl = document.getElementById('board');
     if (lapsEl) lapsEl.style.top = gpuPanel.hidden ? '' : '240px';
+    if (boardEl) boardEl.style.top = gpuPanel.hidden ? '' : '395px';
   };
-  syncLapsOffset();
+  syncRightHudOffsets();
 
   const toggleGpuHud = () => {
     gpuPanel.hidden = !gpuPanel.hidden;
-    syncLapsOffset();
+    syncRightHudOffsets();
   };
   gpuBtn.addEventListener('click', toggleGpuHud);
 
@@ -965,9 +1410,6 @@ function createCustomEngineOverlay(opts: CustomOverlayOptions) {
     },
     setCameraLabel: (m: CameraModeId) => {
       camBtn.textContent = `Cam: ${m}`;
-    },
-    focusCarSelect: () => {
-      carSel.focus();
     },
     updateTelemetry: (
       t: RenderBackendTelemetry | null,

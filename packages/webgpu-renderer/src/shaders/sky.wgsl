@@ -82,14 +82,14 @@ fn fs_sky(fin: SkyVsOut) -> SkyFsOut {
   let zenith = frame.skyZenithExposure.rgb;
   let night = frame.skyHorizonNight.w;
 
-  var sky = mix(horizon, zenith, pow(max(h, 0.0), 0.55));
-  let cityGlow = exp(-max(h, 0.0) * 9.5) * vec3<f32>(0.085, 0.062, 0.055) * night;
+  var sky = mix(horizon, zenith, pow(max(h, 0.0), 0.52));
+  let cityGlow = exp(-max(h, 0.0) * 8.5) * vec3<f32>(0.055, 0.016, 0.052) * night;
   sky = sky + cityGlow;
 
   let sunDir = normalize(frame.sunDirIntensity.xyz);
   let sd = dot(ray, sunDir);
   let disc = smoothstep(0.9986, 0.9995, sd);
-  let halo = pow(max(sd, 0.0), 32.0) * 0.45 + pow(max(sd, 0.0), 4.0) * 0.08;
+  let halo = pow(max(sd, 0.0), 36.0) * 0.35 + pow(max(sd, 0.0), 5.0) * 0.04;
   sky = sky + frame.sunColorWetness.rgb * frame.sunDirIntensity.w * (disc * 8.0 + halo);
 
   if (night > 0.25 && h > 0.06) {
