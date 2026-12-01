@@ -52,7 +52,7 @@ fn fs_bright(fin: VsOut) -> @location(0) vec4<f32> {
   let soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
   let softContrib = (soft * soft) / (4.0 * knee);
   let contrib = max(softContrib, br - threshold) / max(br, 1e-4);
-  let clamped = min(col * max(contrib, 0.0), vec3<f32>(12.0));
+  let clamped = min(col * max(contrib, 0.0), vec3<f32>(5.5));
   return vec4<f32>(clamped, 1.0);
 }
 

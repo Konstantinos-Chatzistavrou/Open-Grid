@@ -1,9 +1,9 @@
 /**
- * @open-grid/webgpu-renderer — Standalone, zero-dependency, Three.js-inspired
- * GPU-driven WebGPU renderer for Open-Grid.
+ * @open-grid/webgpu-renderer — Standalone, zero-dependency, data-oriented
+ * AAA WebGPU Racing Renderer built specifically for Open-Grid.
  */
 
-export { initWebGPU, type FeatureFlags, type GpuInfo, type WebGPUContext } from './Device';
+export { initWebGPU, type FeatureFlags, type GpuInfo, type WebGPUContext } from './Device.ts';
 export {
   Color,
   Euler,
@@ -16,7 +16,7 @@ export {
   wrapAngle,
   type EulerOrder,
   type Vec3Tuple,
-} from './Math';
+} from './Math.ts';
 export {
   ATMOSPHERE_PRESETS,
   QUALITY_ORDER,
@@ -26,28 +26,27 @@ export {
   type QualityPreset,
   type QualityPresetName,
   type TimeOfDayPreset,
-} from './Quality';
+} from './Quality.ts';
+export { AdaptiveDRS, type AdaptiveDrsOptions } from './AdaptiveDRS.ts';
 export {
-  DirectionalLight,
-  FogExp2,
-  Group,
-  HemisphereLight,
-  InstancedMesh,
-  Light,
-  Mesh,
-  MeshPhysicalMaterial,
-  MeshStandardMaterial,
-  Object3D,
-  PerspectiveCamera,
-  PointLight,
-  Scene,
-  SpotLight,
+  CONTACT_SHADOW_STRIDE_FLOATS,
+  DEFAULT_WHEEL_LAYOUT,
+  INSTANCE_STRIDE_BYTES,
+  INSTANCE_STRIDE_FLOATS,
+  LIGHT_STRIDE_FLOATS,
+  MAX_CONTACT_SHADOWS,
+  MAX_DYNAMIC_LIGHTS,
+  RacingCamera,
+  RacingWorld,
   SurfaceKind,
   type MeshAssetHandle,
-  type PhysicalMaterialParams,
-  type StandardMaterialParams,
+  type StaticInstanceDesc,
   type SurfaceKindValue,
-} from './SceneGraph';
+  type VehiclePose,
+  type VehicleSlot,
+  type VehicleSpec,
+  type VehicleWheelLayout,
+} from './RacingWorld.ts';
 export {
   MATERIAL_STRIDE,
   MESHLET_DESC_STRIDE,
@@ -69,7 +68,7 @@ export {
   type OgMeshSectionBytes,
   type OgMeshSections,
   type ParsedOgMesh,
-} from './MeshletAsset';
+} from './MeshletAsset.ts';
 export {
   buildOgMeshFromPrimitives,
   buildSportsCarOgMesh,
@@ -79,10 +78,10 @@ export {
   buildWheelOgMesh,
   type OgMaterialDef,
   type RawPrimitive,
-} from './ProceduralMeshlets';
-export { MeshletProfiler, type MeshletProfilerStats } from './MeshletProfiler';
-export { WebGPURenderer, type RendererFrameStats, type WebGPURendererOptions } from './WebGPURenderer';
-export { GpuProfiler, type ProfilerStats } from './Profiler';
+} from './ProceduralMeshlets.ts';
+export { MeshletProfiler, type MeshletProfilerStats } from './MeshletProfiler.ts';
+export { RacingRenderer, type RacingFrameStats, type RacingRendererOptions } from './RacingRenderer.ts';
+export { GpuProfiler, type ProfilerStats } from './Profiler.ts';
 export {
   INSTANCE_COUNT,
   Renderer,
@@ -92,4 +91,4 @@ export {
   mat4Multiply,
   mat4PerspectiveReversedZ,
   type CameraMode,
-} from './Renderer';
+} from './Renderer.ts';

@@ -1,39 +1,35 @@
 /**
- * demo.ts — Interactive racing showcase powered by the Three.js-inspired `@open-grid/webgpu-renderer`.
+ * demo.ts — 6-car AAA WebGPU Racing Showcase powered by `@open-grid/webgpu-renderer`.
+ *
+ * Uses the zero-allocation data-oriented `RacingWorld` + `RacingRenderer`:
+ *   - Static city world (1,999 stepped skyscrapers + 120 streetlamps + avenue deck) uploads ONCE.
+ *   - 6 dynamic racing cars (player + 5 rivals with spinning wheels, steering, suspension pitch/roll,
+ *     thermal brake glow, headlight cones, underbody contact AO, and GPU tyre spray/rain).
  *
  * Controls:
- *   W/S or Up/Down     Throttle / Brake (brake lights brighten dynamically)
- *   A/D or Left/Right  Steer (front wheels turn visibly)
+ *   W/S or Up/Down     Throttle / Brake (ceramic brake rotors glow & taillights brighten!)
+ *   A/D or Left/Right  Steer (visible front-wheel steering + body roll + slip spray)
  *   C                  Cycle camera: chase -> far chase -> hood -> orbit
  *   1..5               Quality presets: low / medium / high / ultra / max
- *   T                  Cycle time-of-day: night -> dusk -> day
+ *   T                  Cycle weather/time: night (rain) -> dusk -> day
  *   H                  Toggle Hi-Z occlusion culling
+ *   S                  Toggle real-time wet-road SSR reflections
+ *   P                  Toggle GPU compute rain & tyre-spray particles
  *   B                  Toggle HDR Bloom
+ *   Z                  Toggle Depth Pre-Pass (Early-Z)
+ *   R                  Toggle Dynamic Resolution Scaling (DRS)
  *   M                  Toggle Meshlet Cluster Debug view
- *   Drag & drop        Drop any packed `.ogmesh` file onto the canvas to live-swap the car!
- *
- * Query params:
- *   ?preset=low|medium|high|ultra|max  &scale=0.25..1.0  &tod=night|dusk|day
- *   &hiz=0|1  &bloom=0|1  &fxaa=0|1  &debug=meshlets  &mesh=<url.ogmesh>
+ *   Drag & drop        Drop any packed `.ogmesh` file onto the canvas to live-swap the player car!
  */
 import {
-  Color,
-  Euler,
-  Group,
-  InstancedMesh,
   Matrix4,
-  Mesh,
-  MeshPhysicalMaterial,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  PointLight,
   QUALITY_ORDER,
   Quaternion,
-  Scene,
-  SpotLight,
+  RacingCamera,
+  RacingRenderer,
+  RacingWorld,
   SurfaceKind,
   Vector3,
-  WebGPURenderer,
   buildSportsCarOgMesh,
   buildStreetLampOgMesh,
   buildTowerOgMesh,
@@ -45,7 +41,8 @@ import {
   wrapAngle,
   type QualityPresetName,
   type TimeOfDayPreset,
-} from './index';
+  type Vec3Tuple,
+} from './index.ts';
 
 const canvas = document.getElementById('gpu-canvas') as HTMLCanvasElement;
 const hud = document.getElementById('hud') as HTMLDivElement;
@@ -53,21 +50,20 @@ const hud = document.getElementById('hud') as HTMLDivElement;
 const fmt = (v: number | null, digits = 3): string => (v === null ? 'n/a' : v.toFixed(digits));
 const mark = (on: boolean): string => (on ? '✓' : '✗');
 
-// City geometry constants (matched with meshlet_pbr.wgsl)
 const BUILDING_COUNT = 1999;
 const LOT = 26;
 const LOTS_X = 3;
 const LOTS_Z = 4;
 const STREET = 18;
-const PITCH_Z = LOT * LOTS_Z + STREET; // 122
-const PITCH_X = LOT * LOTS_X + STREET; // 96
+const PITCH_Z = LOT * LOTS_Z + STREET;
+const PITCH_X = LOT * LOTS_X + STREET;
 const SIDE_X0 = 19;
 const COLS_PER_SIDE = 6;
 const CAR_LANE_X = 6;
 const CAR_START_Z = 9;
 const WHEELBASE = 2.75;
-const CRUISE_SPEED = 26;
-const MANUAL_TIMEOUT_MS = 1800;
+const CRUISE_SPEED = 36; // ~130 km/h spirited racing pace
+const MANUAL_TIMEOUT_MS = 2000;
 
 type DemoCameraMode = 'chase' | 'chaseFar' | 'hood' | 'orbit';
 const CAMERA_MODES: readonly DemoCameraMode[] = ['chase', 'chaseFar', 'hood', 'orbit'];
@@ -84,16 +80,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function readQuery(): {
-  preset: QualityPresetName;
-  scale?: number;
-  tod: TimeOfDayPreset;
-  hiz?: boolean;
-  bloom?: boolean;
-  fxaa?: boolean;
-  debugMeshlets: boolean;
-  meshUrl: string | null;
-} {
+function readQuery() {
   const sp = new URLSearchParams(window.location.search);
   const presetRaw = sp.get('preset') as QualityPresetName | null;
   const preset: QualityPresetName = presetRaw && QUALITY_ORDER.includes(presetRaw) ? presetRaw : 'high';
@@ -111,8 +98,12 @@ function readQuery(): {
     preset,
     scale: Number.isFinite(scaleParsed) ? clamp(scaleParsed, 0.25, 1.0) : undefined,
     tod,
+    drs: boolParam('drs'),
     hiz: boolParam('hiz'),
+    ssr: boolParam('ssr'),
+    particles: boolParam('particles'),
     bloom: boolParam('bloom'),
+    prepass: boolParam('prepass'),
     fxaa: boolParam('fxaa'),
     debugMeshlets: sp.get('debug') === 'meshlets',
     meshUrl: sp.get('mesh'),
@@ -121,12 +112,16 @@ function readQuery(): {
 
 async function main(): Promise<void> {
   const q = readQuery();
-  let renderer: WebGPURenderer;
+  let renderer: RacingRenderer;
   try {
-    renderer = await WebGPURenderer.create(canvas, {
+    renderer = await RacingRenderer.create(canvas, {
       preset: q.preset,
       scale: q.scale,
+      enableDrs: q.drs,
+      enableDepthPrepass: q.prepass,
       enableHiZ: q.hiz,
+      enableSsr: q.ssr,
+      enableParticles: q.particles,
       enableBloom: q.bloom,
       enableFxaa: q.fxaa,
       debugMeshlets: q.debugMeshlets,
@@ -138,22 +133,22 @@ async function main(): Promise<void> {
   }
 
   // ---- Register `.ogmesh` assets into the unified GPU Mega-Buffer
-  const cubeHandle = renderer.registerMeshletAsset(buildUnitCubeOgMesh(), 'ground-deck');
+  const cubeHandle = renderer.registerMeshletAsset(buildUnitCubeOgMesh(), 'road-deck');
   const towerHandle = renderer.registerMeshletAsset(buildTowerOgMesh(), 'city-tower');
   const lampHandle = renderer.registerMeshletAsset(buildStreetLampOgMesh(), 'street-lamp');
-  let carHandle = renderer.registerMeshletAsset(buildSportsCarOgMesh(), 'sports-car');
+  const defaultCarHandle = renderer.registerMeshletAsset(buildSportsCarOgMesh(), 'sports-car');
   const wheelHandle = renderer.registerMeshletAsset(buildWheelOgMesh(), 'racing-wheel');
 
-  let activeCarLabel = 'procedural GT (built-in .ogmesh)';
+  let playerCarHandle = defaultCarHandle;
   let externalCarLoaded = false;
+  let activeCarLabel = 'built-in GT (.ogmesh)';
 
-  // Optional ?mesh=<url.ogmesh> autoload
   if (q.meshUrl) {
     try {
       const resp = await fetch(q.meshUrl);
       if (resp.ok) {
         const parsed = parseOgMesh(await resp.arrayBuffer());
-        carHandle = renderer.replaceMeshletAsset(carHandle, parsed, q.meshUrl);
+        playerCarHandle = renderer.registerMeshletAsset(parsed, q.meshUrl);
         activeCarLabel = `${q.meshUrl} (${parsed.header.meshletCount} meshlets)`;
         externalCarLoaded = true;
       }
@@ -162,43 +157,37 @@ async function main(): Promise<void> {
     }
   }
 
-  // ---- Build Three.js-inspired Scene Graph
-  const scene = new Scene();
+  // ---- Build Static Racing World (uploaded ONCE to GPU — 0 bytes/frame thereafter!)
+  const world = new RacingWorld();
   let todIdx = TOD_MODES.indexOf(q.tod);
-  scene.setTimeOfDay(TOD_MODES[todIdx]);
+  world.setTimeOfDay(TOD_MODES[todIdx]);
 
-  const camera = new PerspectiveCamera(62, 16 / 9, 0.1);
-
-  // Road & City Ground Deck
+  const camera = new RacingCamera();
   const rows = Math.ceil(BUILDING_COUNT / (COLS_PER_SIDE * 2));
   const cityLength = Math.ceil(rows / LOTS_Z) * PITCH_Z;
   const zMax = 260;
   const zMin = -(cityLength + 260);
-  const roadMat = new MeshStandardMaterial({ surfaceKind: SurfaceKind.RoadDeck });
-  const deckMesh = new Mesh(cubeHandle, roadMat);
-  deckMesh.name = 'avenue-deck';
-  deckMesh.castShadow = false;
-  deckMesh.position.set(0, -0.5, (zMax + zMin) * 0.5);
-  deckMesh.scale.set(240, 0.5, (zMax - zMin) * 0.5);
-  scene.add(deckMesh);
 
-  // 1,999 Stepped Skyline Buildings (InstancedMesh -> GPU meshlet culling + Hi-Z)
-  const buildingMat = new MeshStandardMaterial({ surfaceKind: SurfaceKind.CityBuilding });
-  const buildings = new InstancedMesh(towerHandle, BUILDING_COUNT, buildingMat);
-  buildings.name = 'city-skyline';
-  buildings.count = BUILDING_COUNT;
+  const m4 = new Matrix4();
+  const pos = new Vector3();
+  const quat = new Quaternion();
+  const scl = new Vector3();
+
+  // [0] Road & city ground deck
+  pos.set(0, -0.5, (zMax + zMin) * 0.5);
+  scl.set(240, 0.5, (zMax - zMin) * 0.5);
+  m4.compose(pos, quat, scl);
+  world.addStaticInstance(cubeHandle, m4, [1, 1, 1], SurfaceKind.RoadDeck, false, 0);
+
+  // [1..1999] Stepped skyline skyscrapers
   {
     const rand = mulberry32(0x0a11d001);
-    const tints: ReadonlyArray<readonly [number, number, number]> = [
+    const tints: ReadonlyArray<Vec3Tuple> = [
       [0.88, 0.94, 1.12],
       [1.10, 0.98, 0.88],
       [0.72, 0.86, 1.12],
       [1.0, 1.0, 1.0],
     ];
-    const m4 = new Matrix4();
-    const pos = new Vector3();
-    const quat = new Quaternion();
-    const scl = new Vector3();
     let n = 0;
     for (let row = 0; n < BUILDING_COUNT; row++) {
       const s = Math.floor(row / LOTS_Z) * PITCH_Z + (row % LOTS_Z) * LOT + LOT / 2;
@@ -217,109 +206,91 @@ async function main(): Promise<void> {
           pos.set(cx, hy, cz);
           scl.set(hx, hy, hz);
           m4.compose(pos, quat, scl);
-          buildings.setMatrixAt(n, m4);
-          buildings.setColorAt(n, [lum * tint[0], lum * tint[1], lum * tint[2]]);
-          buildings.setSurfaceKindAt(n, SurfaceKind.CityBuilding);
+          world.addStaticInstance(
+            towerHandle,
+            m4,
+            [lum * tint[0], lum * tint[1], lum * tint[2]],
+            SurfaceKind.CityBuilding,
+            true,
+            n + 1,
+          );
           n++;
         }
       }
     }
   }
-  scene.add(buildings);
 
-  // Avenue Streetlamps (InstancedMesh, every 36 m on both kerbs)
+  // Avenue streetlamps (every 36 m on both kerbs)
   const lampSpacing = 36;
   const lampPairs = Math.floor(cityLength / lampSpacing);
-  const lampTotal = lampPairs * 2;
-  const lampMat = new MeshStandardMaterial({ surfaceKind: SurfaceKind.EmissiveLamp });
-  const lamps = new InstancedMesh(lampHandle, lampTotal, lampMat);
-  lamps.name = 'avenue-streetlamps';
-  lamps.count = lampTotal;
-  lamps.castShadow = false;
   {
-    const m4 = new Matrix4();
-    const pos = new Vector3();
-    const quatL = new Quaternion().setFromEuler(new Euler(0, 0, 0));
-    const quatR = new Quaternion().setFromEuler(new Euler(0, Math.PI, 0));
-    const scl = new Vector3(1, 1, 1);
-    let idx = 0;
+    const qL = new Quaternion().setFromEuler({ x: 0, y: 0, z: 0, order: 'YXZ' } as never);
+    const qR = new Quaternion().setFromEuler({ x: 0, y: Math.PI, z: 0, order: 'YXZ' } as never);
+    scl.set(1, 1, 1);
     for (let i = 0; i < lampPairs; i++) {
       const z = -(i * lampSpacing + 18);
       pos.set(-16.4, 0, z);
-      m4.compose(pos, quatL, scl);
-      lamps.setMatrixAt(idx, m4);
-      lamps.setColorAt(idx, [1, 1, 1]);
-      lamps.setSurfaceKindAt(idx, SurfaceKind.EmissiveLamp);
-      idx++;
+      m4.compose(pos, qL, scl);
+      world.addStaticInstance(lampHandle, m4, [1, 1, 1], SurfaceKind.EmissiveLamp, false, 5000 + i * 2);
 
       pos.set(16.4, 0, z);
-      m4.compose(pos, quatR, scl);
-      lamps.setMatrixAt(idx, m4);
-      lamps.setColorAt(idx, [1, 1, 1]);
-      lamps.setSurfaceKindAt(idx, SurfaceKind.EmissiveLamp);
-      idx++;
+      m4.compose(pos, qR, scl);
+      world.addStaticInstance(lampHandle, m4, [1, 1, 1], SurfaceKind.EmissiveLamp, false, 5001 + i * 2);
     }
   }
-  scene.add(lamps);
 
-  // ---- Player Car Hierarchy (Group -> Body Mesh + 4 Spinning/Steering Wheel Meshes + Headlights + Brake Glow)
-  const carGroup = new Group();
-  carGroup.name = 'player-car';
-  const carMat = new MeshPhysicalMaterial({ clearcoat: 1.0, clearcoatRoughness: 0.06 });
-  const carBodyMesh = new Mesh(carHandle, carMat);
-  carBodyMesh.name = 'car-body';
-  if (externalCarLoaded) carBodyMesh.rotation.y = Math.PI;
-  carGroup.add(carBodyMesh);
-
-  const wheelDefs: ReadonlyArray<{ name: string; x: number; z: number; front: boolean }> = [
-    { name: 'wheel-fl', x: -0.92, z: -1.36, front: true },
-    { name: 'wheel-fr', x: 0.92, z: -1.36, front: true },
-    { name: 'wheel-rl', x: -0.94, z: 1.38, front: false },
-    { name: 'wheel-rr', x: 0.94, z: 1.38, front: false },
-  ];
-  const wheels = wheelDefs.map((w) => {
-    const pivot = new Group();
-    pivot.name = `${w.name}-pivot`;
-    pivot.position.set(w.x, 0.34, w.z);
-    pivot.visible = !externalCarLoaded;
-    const mesh = new Mesh(wheelHandle);
-    mesh.name = w.name;
-    pivot.add(mesh);
-    carGroup.add(pivot);
-    return { pivot, mesh, front: w.front };
+  // ---- Register 6 Racing Vehicles (Player + 5 AI Rivals in a tight street-racing pack!)
+  const playerId = world.addVehicle({
+    bodyAsset: playerCarHandle,
+    wheelAsset: externalCarLoaded ? null : wheelHandle,
+    bodyYawOffset: externalCarLoaded ? Math.PI : 0,
+    paintTint: [1.0, 1.0, 1.0],
+    emitHeadlights: true,
+    emitTaillight: true,
   });
+  world.playerVehicleId = playerId;
 
-  // Dual LED Headlight SpotLights + Rear Brake PointLight attached to the car hierarchy
-  const headLeft = new SpotLight(new Color(1.0, 0.94, 0.84), 68, 78, 0.56, 0.52);
-  headLeft.position.set(-0.66, 0.56, -2.18);
-  headLeft.target.position.set(-1.1, 0.05, -24.0);
-  carGroup.add(headLeft, headLeft.target);
-
-  const headRight = new SpotLight(new Color(1.0, 0.94, 0.84), 68, 78, 0.56, 0.52);
-  headRight.position.set(0.66, 0.56, -2.18);
-  headRight.target.position.set(1.1, 0.05, -24.0);
-  carGroup.add(headRight, headRight.target);
-
-  const tailGlow = new PointLight(new Color(1.0, 0.06, 0.03), 10, 12);
-  tailGlow.position.set(0, 0.68, 2.55);
-  carGroup.add(tailGlow);
-
-  // Rolling pool of 8 nearest dynamic streetlamp point lights ahead/around the player car
-  const streetPoolLights: PointLight[] = [];
-  for (let i = 0; i < 8; i++) {
-    const pl = new PointLight(new Color(1.0, 0.68, 0.32), 28, 36);
-    scene.add(pl);
-    streetPoolLights.push(pl);
+  interface RivalState {
+    id: number;
+    laneX: number;
+    targetLaneX: number;
+    zOffset: number;
+    speed: number;
+    phase: number;
+    wheelSpin: number;
   }
-  scene.add(carGroup);
 
-  // ---- Input & Drag-and-Drop `.ogmesh` live loader
+  const rivalSpecs: ReadonlyArray<{ lane: number; zOff: number; speed: number; tint: Vec3Tuple; hl: boolean }> = [
+    { lane: 2.2, zOff: -14, speed: 36.8, tint: [0.15, 0.55, 1.45], hl: true }, // electric sapphire
+    { lane: 10.0, zOff: -24, speed: 37.5, tint: [1.35, 0.88, 0.12], hl: false }, // solar gold
+    { lane: 6.0, zOff: -38, speed: 36.2, tint: [0.92, 0.95, 1.02], hl: false }, // pearl white
+    { lane: -2.5, zOff: -20, speed: 34.5, tint: [0.12, 1.15, 0.62], hl: false }, // emerald GT
+    { lane: -10.0, zOff: -46, speed: 38.0, tint: [1.15, 0.25, 1.10], hl: false }, // midnight magenta
+  ];
+
+  const rivals: RivalState[] = rivalSpecs.map((r, idx) => ({
+    id: world.addVehicle({
+      bodyAsset: defaultCarHandle,
+      wheelAsset: wheelHandle,
+      paintTint: r.tint,
+      emitHeadlights: r.hl,
+      emitTaillight: true,
+    }),
+    laneX: r.lane,
+    targetLaneX: r.lane,
+    zOffset: r.zOff,
+    speed: r.speed,
+    phase: idx * 1.37,
+    wheelSpin: 0,
+  }));
+
+  // ---- Input & Drag-and-Drop `.ogmesh` live swap
   const controls = { throttle: 0, steer: 0 };
   let camIdx = 0;
   const down = new Set<string>();
   const syncInput = (): void => {
-    const axis = (pos: string[], neg: string[]): number =>
-      (pos.some((k) => down.has(k)) ? 1 : 0) - (neg.some((k) => down.has(k)) ? 1 : 0);
+    const axis = (posKeys: string[], negKeys: string[]): number =>
+      (posKeys.some((k) => down.has(k)) ? 1 : 0) - (negKeys.some((k) => down.has(k)) ? 1 : 0);
     controls.throttle = axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
     controls.steer = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   };
@@ -333,7 +304,7 @@ async function main(): Promise<void> {
     }
     if (e.code === 'KeyT') {
       todIdx = (todIdx + 1) % TOD_MODES.length;
-      scene.setTimeOfDay(TOD_MODES[todIdx]);
+      world.setTimeOfDay(TOD_MODES[todIdx]);
       return;
     }
     if (e.code === 'KeyH') {
@@ -341,8 +312,28 @@ async function main(): Promise<void> {
       renderer.invalidateHiZ();
       return;
     }
+    if (e.code === 'KeyS' && !down.has('KeyS') && e.shiftKey) {
+      renderer.enableSsr = !renderer.enableSsr;
+      return;
+    }
+    if (e.code === 'KeyV') {
+      renderer.enableSsr = !renderer.enableSsr;
+      return;
+    }
+    if (e.code === 'KeyP') {
+      renderer.enableParticles = !renderer.enableParticles;
+      return;
+    }
     if (e.code === 'KeyB') {
       renderer.enableBloom = !renderer.enableBloom;
+      return;
+    }
+    if (e.code === 'KeyZ') {
+      renderer.enableDepthPrepass = !renderer.enableDepthPrepass;
+      return;
+    }
+    if (e.code === 'KeyR') {
+      renderer.drs.enabled = !renderer.drs.enabled;
       return;
     }
     if (e.code === 'KeyM') {
@@ -375,21 +366,15 @@ async function main(): Promise<void> {
     syncInput();
   });
 
-  // Drag & drop any packed `.ogmesh` file to swap the player car mesh live!
-  window.addEventListener('dragover', (e) => {
-    e.preventDefault();
-  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', async (e) => {
     e.preventDefault();
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
     try {
       const parsed = parseOgMesh(await file.arrayBuffer());
-      carHandle = renderer.replaceMeshletAsset(carHandle, parsed, file.name);
-      carBodyMesh.asset = carHandle;
-      carBodyMesh.rotation.y = Math.PI;
-      // Hide procedural wheel children when a full hero GLB (which already includes wheels) is dropped
-      for (const w of wheels) w.pivot.visible = false;
+      playerCarHandle = renderer.registerMeshletAsset(parsed, file.name);
+      world.swapVehicleBody(playerId, playerCarHandle, true, Math.PI);
       activeCarLabel = `${file.name} (${parsed.header.meshletCount} meshlets)`;
       renderer.invalidateHiZ();
     } catch (err) {
@@ -397,8 +382,18 @@ async function main(): Promise<void> {
     }
   });
 
-  // ---- Driving & Camera Simulation
-  const car = { x: CAR_LANE_X, z: CAR_START_Z, yaw: 0, speed: CRUISE_SPEED, wheelSpin: 0, steerVis: 0 };
+  // ---- Racing Simulation State
+  const car = {
+    x: CAR_LANE_X,
+    z: CAR_START_Z,
+    yaw: 0,
+    speed: CRUISE_SPEED,
+    wheelSpin: 0,
+    steerVis: 0,
+    pitch: 0,
+    roll: 0,
+    brakeHeat: 0,
+  };
   let camYaw = 0;
   let camFov = 62;
   let orbitAngle = 0;
@@ -412,19 +407,24 @@ async function main(): Promise<void> {
   let winStart = performance.now();
   let lastHud = 0;
 
-  // Expose live diagnostics hook for automated headless WebGPU verification
   const diag = {
     getStats: () => renderer.getStats(),
     getPreset: () => renderer.currentPreset.name,
     getLastError: () => renderer.getLastError(),
     setPreset: (p: QualityPresetName) => renderer.setPreset(p),
-    setTimeOfDay: (t: TimeOfDayPreset) => scene.setTimeOfDay(t),
+    setTimeOfDay: (t: TimeOfDayPreset) => world.setTimeOfDay(t),
     setDebugMeshlets: (on: boolean) => {
       renderer.debugMeshlets = on;
     },
     setHiZ: (on: boolean) => {
       renderer.enableHiZ = on;
       renderer.invalidateHiZ();
+    },
+    setSsr: (on: boolean) => {
+      renderer.enableSsr = on;
+    },
+    setDepthPrepass: (on: boolean) => {
+      renderer.enableDepthPrepass = on;
     },
   };
   (window as unknown as { __ogRenderer?: typeof diag }).__ogRenderer = diag;
@@ -435,17 +435,19 @@ async function main(): Promise<void> {
     const { gpuInfo, features } = renderer;
     const name = gpuInfo.description || [gpuInfo.vendor, gpuInfo.architecture, gpuInfo.device].filter(Boolean).join(' ');
     const lines: string[] = [];
-    lines.push(`OPEN-GRID · Custom WebGPU Meshlet Renderer · [${renderer.currentPreset.name.toUpperCase()} / ${scene.atmosphere.name.toUpperCase()}]`);
+    lines.push(
+      `OPEN-GRID · AAA WebGPU Racing Engine · [${renderer.currentPreset.name.toUpperCase()} / ${world.atmosphere.name.toUpperCase()}]`,
+    );
     lines.push(`GPU      ${name} [${gpuInfo.vendor}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`);
     lines.push(
-      `Features f16 ${mark(features.shaderF16)}  subgroups ${mark(features.subgroups)}  ts ${mark(features.timestampQuery)}  Hi-Z ${mark(renderer.enableHiZ)}  Bloom ${mark(renderer.enableBloom)}  FXAA ${mark(renderer.enableFxaa)}`,
+      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  Hi-Z ${mark(renderer.enableHiZ)}  SSR ${mark(renderer.enableSsr)}  Particles ${mark(renderer.enableParticles)}  Bloom ${mark(renderer.enableBloom)}  FXAA ${mark(renderer.enableFxaa)}  DRS ${mark(s.drsEnabled)}`,
     );
     lines.push(
-      `Backing  ${s.backingWidth}×${s.backingHeight} (dpr ${s.dprUsed.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
+      `Backing  ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)}×dpr ${s.dprUsed.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
     );
     if (features.timestampQuery) {
       lines.push(
-        `GPU ms   Total ${fmt(p.totalGpuMs)}  |  Cull ${fmt(p.cullMs)}  CSM ${fmt(p.shadowMs)}  PBR ${fmt(p.mainMs)}  Hi-Z ${fmt(p.hizMs)}  Post ${fmt(p.postMs)}  (skip ${s.profilerSkipped})`,
+        `GPU ms   Total ${fmt(p.totalGpuMs)}  |  Cull+Sim ${fmt(p.cullMs)}  CSM ${fmt(p.shadowMs)}  PBR ${fmt(p.mainMs)}  Hi-Z ${fmt(p.hizMs)}  Post ${fmt(p.postMs)}  (skip ${s.profilerSkipped})`,
       );
     } else {
       lines.push(`GPU ms   n/a (timestamp-query unsupported, skip ${s.profilerSkipped})`);
@@ -456,15 +458,15 @@ async function main(): Promise<void> {
         `Meshlets ${p.visibleMeshlets}/${s.totalWorkItems} visible (${culledPct.toFixed(1)}% culled: F ${p.frustumCulled ?? 0} · Cone ${p.coneCulled ?? 0} · Hi-Z ${p.hizCulled ?? 0})`,
       );
       lines.push(
-        `Draws    ${s.drawCallsMain} indirect main + ${renderer.currentPreset.shadowCascades} CSM   Tris ${(p.visibleTris ?? 0).toLocaleString()}   Lights ${s.activeLights}`,
+        `Draws    1 indirect main + ${renderer.currentPreset.shadowCascades} CSM   Static ${s.staticInstances} (0 B/f)  Dyn ${s.dynamicInstances}   Tris ${(p.visibleTris ?? 0).toLocaleString()}   Lights ${s.activeLights}   Ptcl ${s.activeParticles}`,
       );
     } else {
-      lines.push(`Meshlets … / ${s.totalWorkItems}   Draws ${s.drawCallsMain} indirect`);
+      lines.push(`Meshlets … / ${s.totalWorkItems}   Draws 1 indirect`);
     }
     lines.push(
-      `Car      ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
+      `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
     );
-    lines.push('Keys     WASD drive · C cam · 1-5 quality · T time · H Hi-Z · B bloom · M meshlets · Drop .ogmesh');
+    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · V SSR · P rain · Z EarlyZ · H Hi-Z · R DRS · M meshlets');
     const err = renderer.getLastError();
     lines.push(err ? `⚠ WebGPU error: ${err}` : 'Errors   none');
     return lines.join('\n');
@@ -473,8 +475,9 @@ async function main(): Promise<void> {
   const loop = (now: number): void => {
     const dt = lastNow === 0 ? 1 / 60 : Math.min((now - lastNow) / 1000, 0.1);
     lastNow = now;
+    const tSec = now * 0.001;
 
-    // Update vehicle
+    // Player car physics
     if (controls.throttle !== 0 || controls.steer !== 0) lastManualMs = now;
     manual = now - lastManualMs < MANUAL_TIMEOUT_MS;
     const throttle = manual ? controls.throttle : clamp((CRUISE_SPEED - car.speed) * 0.4, -1, 1);
@@ -483,13 +486,13 @@ async function main(): Promise<void> {
       : clamp((-clamp((CAR_LANE_X - car.x) * 0.05, -0.35, 0.35) - wrapAngle(car.yaw)) * 1.6, -1, 1);
 
     let accel = 0;
-    if (throttle > 0) accel = throttle * 11 * (1 - clamp(car.speed / 72, 0, 1));
-    else if (throttle < 0) accel = car.speed > 0.5 ? throttle * 20 : throttle * 5 * (1 - Math.min(-car.speed / 9, 1));
-    accel -= car.speed * 0.011 + Math.sign(car.speed) * 0.32;
+    if (throttle > 0) accel = throttle * 13 * (1 - clamp(car.speed / 82, 0, 1));
+    else if (throttle < 0) accel = car.speed > 0.5 ? throttle * 22 : throttle * 5 * (1 - Math.min(-car.speed / 9, 1));
+    accel -= car.speed * 0.010 + Math.sign(car.speed) * 0.30;
     car.speed += accel * dt;
     if (Math.abs(car.speed) < 0.05 && throttle === 0) car.speed = 0;
 
-    const maxSteer = 0.52 / (1 + (car.speed / 22) ** 2);
+    const maxSteer = 0.52 / (1 + (car.speed / 24) ** 2);
     const steerAngle = steer * maxSteer;
     car.yaw = wrapAngle(car.yaw + (car.speed / WHEELBASE) * Math.tan(steerAngle) * dt);
     car.x = clamp(car.x - Math.sin(car.yaw) * car.speed * dt, -220, 220);
@@ -497,7 +500,14 @@ async function main(): Promise<void> {
     car.wheelSpin += (car.speed / 0.34) * dt;
     car.steerVis += (steerAngle - car.steerVis) * expLerpAlpha(14, dt);
 
-    if (-car.z > cityLength - 70) {
+    const braking = throttle < -0.1 && car.speed > 1.0 ? clamp(-throttle, 0, 1) : 0;
+    car.brakeHeat = clamp(car.brakeHeat + (braking * 1.8 - 0.55) * dt, 0, 1);
+    const targetPitch = clamp(-accel * 0.0022, -0.04, 0.04);
+    const targetRoll = clamp(-steer * clamp(car.speed / 35, 0, 1) * 0.045, -0.05, 0.05);
+    car.pitch += (targetPitch - car.pitch) * expLerpAlpha(10, dt);
+    car.roll += (targetRoll - car.roll) * expLerpAlpha(10, dt);
+
+    if (-car.z > cityLength - 80) {
       car.z = CAR_START_Z;
       car.x = CAR_LANE_X;
       car.yaw = 0;
@@ -505,71 +515,107 @@ async function main(): Promise<void> {
       renderer.invalidateHiZ();
     }
 
-    // Apply transforms to Three.js-style scene graph
-    carGroup.position.set(car.x, 0, car.z);
-    carGroup.rotation.set(0, car.yaw, -steer * clamp(car.speed / 35, 0, 1) * 0.035, 'YXZ');
-    const braking = throttle < -0.1 && car.speed > 1.0;
-    carBodyMesh.emissiveBoost = braking ? 2.1 : 1.0;
-    const night = scene.atmosphere.nightFactor;
-    headLeft.intensity = 68 * Math.max(night, 0.08);
-    headRight.intensity = 68 * Math.max(night, 0.08);
-    tailGlow.intensity = (braking ? 26 : 10) * Math.max(night, 0.2);
+    world.setVehiclePose(playerId, {
+      x: car.x,
+      y: 0,
+      z: car.z,
+      yaw: car.yaw,
+      pitch: car.pitch,
+      roll: car.roll,
+      steerAngle: car.steerVis,
+      wheelSpin: car.wheelSpin,
+      speedMs: car.speed,
+      braking,
+      brakeHeat: car.brakeHeat,
+      throttle: Math.max(0, throttle),
+      slipRatio: clamp(Math.abs(steer) * (car.speed / 30), 0, 1),
+    });
 
-    for (const w of wheels) {
-      w.pivot.rotation.y = w.front ? car.steerVis : 0;
-      w.mesh.rotation.x = -car.wheelSpin;
+    // Update 5 rival cars weaving cleanly ahead in the pack
+    for (let i = 0; i < rivals.length; i++) {
+      const r = rivals[i];
+      const weave = Math.sin(tSec * 0.55 + r.phase) * 1.4;
+      const targetX = r.targetLaneX + weave;
+      const dx = targetX - r.laneX;
+      r.laneX += dx * expLerpAlpha(2.5, dt);
+      const yaw = clamp(-dx * 0.08, -0.18, 0.18);
+      r.zOffset += (car.speed - r.speed) * dt * 0.25;
+      // Keep rivals visually packed 12..58 m ahead of the player
+      const targetZOff = -14 - i * 8.5 + Math.sin(tSec * 0.4 + r.phase) * 4.5;
+      r.zOffset += (targetZOff - r.zOffset) * expLerpAlpha(1.2, dt);
+      r.wheelSpin += (r.speed / 0.34) * dt;
+      const rivalBrake = Math.sin(tSec * 0.7 + r.phase * 2.0) > 0.78 ? 0.8 : 0.0;
+
+      world.setVehiclePose(r.id, {
+        x: r.laneX,
+        y: 0,
+        z: car.z + r.zOffset,
+        yaw,
+        roll: -yaw * 0.25,
+        steerAngle: yaw * 0.7,
+        wheelSpin: r.wheelSpin,
+        speedMs: r.speed,
+        braking: rivalBrake,
+        brakeHeat: rivalBrake * 0.75,
+      });
     }
 
-    // Position the 8 pooled dynamic streetlamp point lights on the nearest 4 pairs around the car
+    // Pool nearest 8 avenue streetlamp point lights around player
+    const night = world.atmosphere.nightFactor;
     const basePair = Math.max(0, Math.floor((-car.z - 18) / lampSpacing) - 1);
     for (let i = 0; i < 4; i++) {
       const z = -((basePair + i) * lampSpacing + 18);
-      const inten = 32 * night;
-      streetPoolLights[i * 2].position.set(-14.0, 7.6, z);
-      streetPoolLights[i * 2].intensity = inten;
-      streetPoolLights[i * 2 + 1].position.set(14.0, 7.6, z);
-      streetPoolLights[i * 2 + 1].intensity = inten;
+      const inten = 34 * night;
+      world.setAmbientPointLight(i * 2, -14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+      world.setAmbientPointLight(i * 2 + 1, 14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
     }
 
-    scene.shadowFocus.set(car.x, 0, car.z - 10);
-    scene.speedMetersPerSec = Math.abs(car.speed);
+    world.shadowFocus.set(car.x, 0, car.z - 14);
 
-    // Update Chase / Hood / Orbit Camera (Threejs-Punk exponential smoothing + quadratic speed FOV)
+    // Racing Chase / Hood / Orbit Camera
     if (snapCamera) {
       camYaw = car.yaw;
       snapCamera = false;
     }
     const mode = CAMERA_MODES[camIdx];
-    const speedQ = clamp(Math.abs(car.speed) / 60, 0, 1);
-    const targetFov = mode === 'hood' ? 68 + 14 * speedQ * speedQ : 60 + 10 * speedQ * speedQ;
+    const speedQ = clamp(Math.abs(car.speed) / 65, 0, 1);
+    const targetFov = mode === 'hood' ? 68 + 14 * speedQ * speedQ : 60 + 12 * speedQ * speedQ;
     camFov += (targetFov - camFov) * expLerpAlpha(3.2, dt);
-    camera.fov = camFov;
 
     if (mode === 'orbit') {
       orbitAngle += dt * 0.42;
-      camera.position.set(
+      camera.setLookAt(
         car.x + Math.sin(orbitAngle) * 11.5,
-        3.4 + 1.2 * Math.sin(orbitAngle * 0.7),
+        3.2 + 1.1 * Math.sin(orbitAngle * 0.7),
         car.z + Math.cos(orbitAngle) * 11.5,
+        car.x,
+        0.85,
+        car.z,
+        camFov,
       );
-      camera.lookAt(car.x, 0.85, car.z);
     } else if (mode === 'hood') {
       const fx = -Math.sin(car.yaw);
       const fz = -Math.cos(car.yaw);
-      camera.position.set(car.x + fx * 0.35, 1.32, car.z + fz * 0.35);
-      camera.lookAt(car.x + fx * 28, 1.05, car.z + fz * 28);
+      camera.setLookAt(car.x + fx * 0.35, 1.32, car.z + fz * 0.35, car.x + fx * 28, 1.05, car.z + fz * 28, camFov);
     } else {
       camYaw += wrapAngle(car.yaw - camYaw) * expLerpAlpha(4.8, dt);
       const fx = -Math.sin(camYaw);
       const fz = -Math.cos(camYaw);
-      const distBack = (mode === 'chaseFar' ? 9.4 : 6.1) + speedQ * 1.1;
-      const height = (mode === 'chaseFar' ? 2.85 : 1.95) + speedQ * 0.18;
-      camera.position.set(car.x - fx * distBack, height, car.z - fz * distBack);
-      camera.lookAt(car.x + fx * 12, 1.0, car.z + fz * 12);
+      const distBack = (mode === 'chaseFar' ? 9.4 : 6.0) + speedQ * 1.1;
+      const height = (mode === 'chaseFar' ? 2.85 : 1.92) + speedQ * 0.18;
+      camera.setLookAt(
+        car.x - fx * distBack,
+        height,
+        car.z - fz * distBack,
+        car.x + fx * 14,
+        1.0,
+        car.z + fz * 14,
+        camFov,
+      );
     }
 
     try {
-      renderer.render(scene, camera, now * 0.001);
+      renderer.render(world, camera, tSec);
     } catch (e) {
       hud.textContent = `⚠ frame failed: ${e instanceof Error ? e.message : String(e)}`;
       console.error(e);

@@ -64,6 +64,11 @@ struct DynamicLight {
   extra: vec4<f32>,    // x = cos(innerAngle), y = decay
 };
 
+struct ContactShadow {
+  centerYaw: vec4<f32>, // x = cx, y = cz, z = cosYaw, w = sinYaw
+  sizeHeight: vec4<f32>, // x = halfW, y = halfL, z = groundY, w = strength
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var<storage, read> instances: array<InstanceRecord>;
 @group(0) @binding(2) var<storage, read> vertices: array<MeshVertex>;
@@ -75,6 +80,7 @@ struct DynamicLight {
 @group(0) @binding(8) var<storage, read> lights: array<DynamicLight>;
 @group(0) @binding(9) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(10) var shadowSampler: sampler_comparison;
+@group(0) @binding(11) var<storage, read> contactShadows: array<ContactShadow>;
 
 const PI: f32 = 3.14159265;
 const FLAG_DEBUG_MESHLETS: u32 = 4u;
@@ -99,6 +105,7 @@ struct VsOut {
   @location(5) @interpolate(flat) tintKind: vec4<f32>,
   @location(6) @interpolate(flat) extraInfo: vec4<f32>, // x = emissiveBoost, y = seed, z = matIndex, w = meshletId
   @location(7) @interpolate(flat) halfScale: vec3<f32>,
+  @location(8) @interpolate(flat) carTelemetry: vec2<f32>, // x = speedNorm, y = brakeHeat
 };
 
 fn readTriangleLocalIndex(byteOffset: u32) -> u32 {
@@ -153,6 +160,7 @@ fn vs_main(
   vout.tintKind = inst.colorKind;
   vout.extraInfo = vec4<f32>(inst.extra.x, inst.extra.z, f32(matIndex), f32(item.meshletIndex * 31u + item.instanceIndex));
   vout.halfScale = vec3<f32>(sqrt(c0Len2), sqrt(c1Len2), sqrt(c2Len2));
+  vout.carTelemetry = vec2<f32>(inst.col0.w, inst.col1.w);
   return vout;
 }
 
@@ -428,10 +436,58 @@ fn fs_main(fin: VsOut) -> @location(0) vec4<f32> {
       albedo = albedo * 1.10;
       roughness = 0.78;
     }
+  } else if (abs(kind - 3.0) < 0.25) {
+    // ---------------------------------------------------------------- AAA Metallic Flake Clearcoat Car Paint
+    if (mat.pbrParams.w > 0.4 && mat.pbrParams.z < 0.1) {
+      let flake = hash21(floor(fin.localPos.xz * 260.0 + fin.localPos.y * 190.0));
+      let sparkle = smoothstep(0.86, 0.99, flake) * (1.0 - smoothstep(4.0, 22.0, dist));
+      roughness = clamp(roughness - sparkle * 0.08, 0.05, 0.95);
+      albedo = albedo * (1.0 + sparkle * 0.35);
+      clearcoat = max(clearcoat, 0.92);
+    }
   } else if (abs(kind - 4.0) < 0.25) {
     // ---------------------------------------------------------------- Streetlamp posts & emissive heads
     if (mat.pbrParams.z > 0.5) {
       emissive = mat.baseColorFactor.rgb * mat.pbrParams.z * max(night, 0.08);
+    }
+  } else if (abs(kind - 5.0) < 0.25) {
+    // ---------------------------------------------------------------- Racing wheel assembly: thermal brake rotor glow + speed sheen
+    let speedNorm = fin.carTelemetry.x;
+    let brakeHeat = fin.carTelemetry.y;
+    let radial = length(fin.localPos.yz);
+    // Spoke spin-blur softens rim specular roughness at high speed
+    if (radial < 0.24 && radial > 0.08) {
+      roughness = mix(roughness, 0.16, speedNorm * 0.65);
+    }
+    // Glowing ceramic brake disc under hard braking
+    if (brakeHeat > 0.05 && radial < 0.19 && radial > 0.07) {
+      let glow = brakeHeat * brakeHeat * 6.5;
+      emissive = emissive + vec3<f32>(1.0, 0.24, 0.03) * glow;
+    }
+  }
+
+  // Analytical soft underbody contact AO for all active racing vehicles (road surface only)
+  var contactAo = 1.0;
+  if (abs(kind - 1.0) < 0.25 && top) {
+    for (var ci = 0u; ci < 16u; ci = ci + 1u) {
+      let cs = contactShadows[ci];
+      if (cs.sizeHeight.w <= 0.01) {
+        continue;
+      }
+      let dx = fin.worldPos.x - cs.centerYaw.x;
+      let dz = fin.worldPos.z - cs.centerYaw.y;
+      if (abs(dx) > 4.5 || abs(dz) > 4.5) {
+        continue;
+      }
+      let cy = cs.centerYaw.z;
+      let sy = cs.centerYaw.w;
+      let lx = dx * cy - dz * sy;
+      let lz = dx * sy + dz * cy;
+      let ex = abs(lx) - cs.sizeHeight.x;
+      let ez = abs(lz) - cs.sizeHeight.y;
+      let sd = length(max(vec2<f32>(ex, ez), vec2<f32>(0.0))) + min(max(ex, ez), 0.0);
+      let occ = 1.0 - smoothstep(-0.35, 0.55, sd);
+      contactAo = min(contactAo, 1.0 - occ * cs.sizeHeight.w);
     }
   }
 
@@ -445,7 +501,7 @@ fn fs_main(fin: VsOut) -> @location(0) vec4<f32> {
   // ------------------------------------------------------------------ Direct sun/moon + 2-cascade shadows
   let sunDir = normalize(frame.sunDirIntensity.xyz);
   let sunRad = frame.sunColorWetness.rgb * frame.sunDirIntensity.w;
-  let shadow = evalShadowFactor(fin.worldPos, n, dist);
+  let shadow = evalShadowFactor(fin.worldPos, n, dist) * contactAo;
   var color = evalLightBRDF(n, v, sunDir, sunRad * shadow, albedo, metallic, roughness, clearcoat);
 
   // ------------------------------------------------------------------ Split-sum Hemisphere + Specular IBL
@@ -456,11 +512,11 @@ fn fs_main(fin: VsOut) -> @location(0) vec4<f32> {
   let hemi = mix(frame.groundFogDensity.rgb, frame.skyHorizonNight.rgb * 1.45 + frame.skyZenithExposure.rgb * 0.8, 0.5 + 0.5 * n.y);
   let reflDir = reflect(-v, n);
   let specEnv = sampleSkyIBL(reflDir, roughness);
-  color = color + kdEnv * albedo * hemi + specEnv * fEnv * (1.0 - roughness * 0.45);
+  color = color + (kdEnv * albedo * hemi + specEnv * fEnv * (1.0 - roughness * 0.45)) * mix(0.22, 1.0, contactAo);
 
   if (clearcoat > 0.01) {
     let ccFres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-    color = color + sampleSkyIBL(reflDir, 0.06) * ccFres * clearcoat * 1.15;
+    color = color + sampleSkyIBL(reflDir, 0.06) * ccFres * clearcoat * 1.15 * mix(0.25, 1.0, contactAo);
   }
 
   // ------------------------------------------------------------------ Dynamic multi-light loop

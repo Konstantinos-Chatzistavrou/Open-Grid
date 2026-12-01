@@ -1,7 +1,7 @@
 {
   "name": "@open-grid/webgpu-renderer",
   "version": "0.1.0",
-  "description": "Standalone, zero-dependency, Three.js-inspired GPU-driven WebGPU racing renderer for Open-Grid: scene graph, .ogmesh meshlet mega-buffers, compute frustum/cone/Hi-Z occlusion culling, 2-cascade CSM shadows, Cook-Torrance clearcoat PBR, procedural sky, HDR bloom, and FXAA.",
+  "description": "Standalone, zero-dependency, data-oriented AAA WebGPU Racing Renderer for Open-Grid: static/dynamic world split, .ogmesh mega-buffers, depth pre-pass + early-Z PBR, compute frustum/cone/Hi-Z culling, 2-cascade CSM + analytical underbody shadows, half-res wet-road SSR, GPU compute racing particles, HDR bloom, high-speed radial motion blur, AgX tonemap, FXAA, and adaptive DRS.",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",

@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 /**
- * test-renderer.mjs — Pure Node unit tests for @open-grid/webgpu-renderer math, scene graph,
- * quality presets, and procedural `.ogmesh` builders.
+ * test-renderer.mjs — Pure Node unit tests for @open-grid/webgpu-renderer math,
+ * data-oriented RacingWorld, AdaptiveDRS, quality presets, and procedural `.ogmesh` builders.
  */
 import assert from 'node:assert/strict';
-import { Matrix4, Quaternion, Vector3, Euler, Color } from '../src/Math.ts';
+import { Matrix4, Quaternion, Vector3 } from '../src/Math.ts';
+import { AdaptiveDRS } from '../src/AdaptiveDRS.ts';
 import {
-  Group,
-  InstancedMesh,
-  Mesh,
-  PerspectiveCamera,
-  Scene,
-  SpotLight,
+  CONTACT_SHADOW_STRIDE_FLOATS,
+  INSTANCE_STRIDE_FLOATS,
+  LIGHT_STRIDE_FLOATS,
+  MAX_CONTACT_SHADOWS,
+  MAX_DYNAMIC_LIGHTS,
+  RacingCamera,
+  RacingWorld,
   SurfaceKind,
-} from '../src/SceneGraph.ts';
+} from '../src/RacingWorld.ts';
 import {
   buildSportsCarOgMesh,
   buildStreetLampOgMesh,
@@ -38,13 +40,11 @@ test('Matrix4.makeLookAtView handles normal and degenerate up/eye==target cases'
   m.makeLookAtView([0, 3, 10], [0, 1, 0], [0, 1, 0]);
   for (let i = 0; i < 16; i++) assert.ok(Number.isFinite(m.elements[i]));
 
-  // Orthonormal upper-left 3x3
   const r0 = Math.hypot(m.elements[0], m.elements[4], m.elements[8]);
   const r1 = Math.hypot(m.elements[1], m.elements[5], m.elements[9]);
   const r2 = Math.hypot(m.elements[2], m.elements[6], m.elements[10]);
   assert.ok(Math.abs(r0 - 1) < 1e-5 && Math.abs(r1 - 1) < 1e-5 && Math.abs(r2 - 1) < 1e-5);
 
-  // Degenerate: up parallel to forward (+Y, -Y, +Z) and eye == target
   for (const [eye, target, up] of [
     [[0, 0, 0], [0, 5, 0], [0, 1, 0]],
     [[0, 10, 0], [0, 0, 0], [0, 1, 0]],
@@ -58,20 +58,16 @@ test('Matrix4.makeLookAtView handles normal and degenerate up/eye==target cases'
 
 test('Matrix4.makePerspectiveReversedZ maps near -> 1.0 and infinity -> 0.0', () => {
   const p = new Matrix4().makePerspectiveReversedZ(Math.PI / 3, 16 / 9, 0.1);
-  // Clip z = p[14] = 0.1, w = -z_view
-  const zNear = p.elements[14] / 0.1;
-  const zMid = p.elements[14] / 10.0;
-  const zFar = p.elements[14] / 1e6;
-  assert.ok(Math.abs(zNear - 1.0) < 1e-5);
-  assert.ok(zMid > 0 && zMid < 1);
-  assert.ok(zFar < 1e-4 && zFar > 0);
+  assert.ok(Math.abs(p.elements[14] / 0.1 - 1.0) < 1e-5);
+  assert.ok(p.elements[14] / 10.0 > 0 && p.elements[14] / 10.0 < 1);
+  assert.ok(p.elements[14] / 1e6 > 0 && p.elements[14] / 1e6 < 1e-4);
 });
 
-test('PerspectiveCamera frustum planes classify inside vs behind-camera spheres', () => {
-  const cam = new PerspectiveCamera(60, 16 / 9, 0.1);
-  cam.position.set(0, 2, 10);
-  cam.lookAt(0, 2, 0);
-  cam.updateCameraMatrices();
+test('RacingCamera frustum planes classify inside vs behind-camera spheres', () => {
+  const cam = new RacingCamera();
+  cam.setLookAt(0, 2, 10, 0, 2, 0, 60);
+  cam.aspect = 16 / 9;
+  cam.updateMatrices();
 
   const inside = (x, y, z, r) => {
     for (let i = 0; i < 6; i++) {
@@ -85,51 +81,78 @@ test('PerspectiveCamera frustum planes classify inside vs behind-camera spheres'
     }
     return true;
   };
-  assert.equal(inside(0, 2, 0, 1), true, 'point in front must be visible');
-  assert.equal(inside(0, 2, 25, 1), false, 'point behind camera must be culled');
-  assert.equal(inside(100, 2, 0, 1), false, 'point far right must be culled');
+  assert.equal(inside(0, 2, 0, 1), true);
+  assert.equal(inside(0, 2, 25, 1), false);
+  assert.equal(inside(100, 2, 0, 1), false);
 });
 
-test('SceneGraph hierarchical matrixWorld propagates Car -> WheelPivot -> WheelMesh', () => {
-  const scene = new Scene();
-  const car = new Group();
-  car.position.set(10, 0, -20);
-  car.rotation.set(0, Math.PI / 2, 0); // rotated +90 deg around Y: local -Z maps to -X
+test('RacingWorld static/dynamic split packs vehicles, wheels, contact shadows, and lights without heap churn', () => {
+  const world = new RacingWorld();
+  world.setTimeOfDay('night');
+  assert.equal(world.atmosphere.name, 'night');
+  assert.ok(world.rainIntensity === ATMOSPHERE_PRESETS.night.rainIntensity);
 
-  const wheelPivot = new Group();
-  wheelPivot.position.set(0, 0.34, -1.5);
-  const wheelMesh = new Mesh({ id: 1, parsed: buildWheelOgMesh(), label: 'wheel' });
-  wheelPivot.add(wheelMesh);
-  car.add(wheelPivot);
-  scene.add(car);
-  scene.updateMatrixWorld();
+  const carAsset = { id: 1, parsed: buildSportsCarOgMesh(), label: 'car' };
+  const wheelAsset = { id: 2, parsed: buildWheelOgMesh(), label: 'wheel' };
+  const cubeAsset = { id: 3, parsed: buildUnitCubeOgMesh(), label: 'cube' };
 
-  const e = wheelMesh.matrixWorld.elements;
-  // Local (0, 0.34, -1.5) rotated +90 deg around Y -> (-1.5, 0.34, 0) + (10, 0, -20) = (8.5, 0.34, -20)
-  assert.ok(Math.abs(e[12] - 8.5) < 1e-4, `expected x ~ 8.5, got ${e[12]}`);
-  assert.ok(Math.abs(e[13] - 0.34) < 1e-4, `expected y ~ 0.34, got ${e[13]}`);
-  assert.ok(Math.abs(e[14] - -20.0) < 1e-4, `expected z ~ -20, got ${e[14]}`);
+  const m = new Matrix4().compose(new Vector3(0, -0.5, 0), new Quaternion(), new Vector3(100, 0.5, 100));
+  world.addStaticInstance(cubeAsset, m, [1, 1, 1], SurfaceKind.RoadDeck, false, 0);
+  assert.equal(world.staticInstances.length, 1);
+
+  const vid = world.addVehicle({
+    bodyAsset: carAsset,
+    wheelAsset,
+    emitHeadlights: true,
+    emitTaillight: true,
+  });
+  world.setVehiclePose(vid, {
+    x: 10,
+    y: 0,
+    z: -20,
+    yaw: Math.PI / 2,
+    speedMs: 30,
+    braking: 1.0,
+    brakeHeat: 0.85,
+  });
+
+  assert.equal(world.countDynamicInstances(), 5); // 1 chassis + 4 wheels
+  const dynBuf = new Float32Array(5 * INSTANCE_STRIDE_FLOATS);
+  const written = world.packDynamicInstances(dynBuf, 0, (id) => id * 10);
+  assert.equal(written, 5);
+  // Chassis translation at (10, 0, -20), brakeHeat packed in col1.w (offset 7)
+  assert.ok(Math.abs(dynBuf[12] - 10) < 1e-4);
+  assert.ok(Math.abs(dynBuf[14] - -20) < 1e-4);
+  assert.ok(Math.abs(dynBuf[7] - 0.85) < 1e-4);
+
+  const csBuf = new Float32Array(MAX_CONTACT_SHADOWS * CONTACT_SHADOW_STRIDE_FLOATS);
+  assert.equal(world.packContactShadows(csBuf), 1);
+  assert.equal(csBuf[0], 10);
+  assert.equal(csBuf[1], -20);
+
+  const lightBuf = new Float32Array(MAX_DYNAMIC_LIGHTS * LIGHT_STRIDE_FLOATS);
+  const lCount = world.packDynamicLights(lightBuf, 16);
+  assert.equal(lCount, 3); // 2 headlight spotlights + 1 taillight point light
 });
 
-test('SceneGraph InstancedMesh, SpotLight, Color hex->linear, and TimeOfDay presets work', () => {
-  const scene = new Scene();
-  scene.setTimeOfDay('dusk');
-  assert.equal(scene.atmosphere.name, 'dusk');
-  assert.ok(scene.fog && scene.fog.density === ATMOSPHERE_PRESETS.dusk.fogDensity);
-
-  const im = new InstancedMesh({ id: 2, parsed: buildUnitCubeOgMesh(), label: 'cube' }, 4);
-  im.count = 2;
-  im.setMatrixAt(0, new Matrix4().compose(new Vector3(1, 2, 3), new Quaternion(), new Vector3(2, 2, 2)));
-  im.setColorAt(0, new Color(0xff8000));
-  im.setSurfaceKindAt(0, SurfaceKind.CityBuilding);
-  assert.equal(im.instanceMatrices[12], 1);
-  assert.equal(im.instanceColorKinds[3], SurfaceKind.CityBuilding);
-  assert.ok(im.instanceColorKinds[0] > 0.99 && im.instanceColorKinds[1] > 0.2 && im.instanceColorKinds[1] < 0.25);
-
-  const spot = new SpotLight(0xffffff, 50, 70, 0.5, 0.4);
-  assert.equal(spot.isSpotLight, true);
+test('AdaptiveDRS steps down cleanly after 2 slow windows and holds hysteresis', () => {
+  const drs = new AdaptiveDRS({ targetFps: 60, minScale: 0.65, maxScale: 1.0, stepDown: 0.1, stepUp: 0.05 });
+  drs.enabled = true;
+  assert.equal(drs.currentScale, 1.0);
+  // Window 1: 30 fps (30 frames in 1050 ms) -> badWindows = 1, no change yet
+  drs.sample(1000, 22);
+  for (let i = 1; i <= 30; i++) drs.sample(1000 + i * 35, 22);
+  assert.equal(drs.currentScale, 1.0);
+  // Window 2: 30 fps -> badWindows = 2 -> steps down to 0.90
+  let changed = false;
+  for (let i = 1; i <= 32; i++) {
+    if (drs.sample(2050 + i * 35, 22)) changed = true;
+  }
+  assert.equal(changed, true);
+  assert.ok(Math.abs(drs.currentScale - 0.9) < 1e-5);
   assert.equal(QUALITY_ORDER.length, 5);
-  assert.ok(QUALITY_PRESETS.low.shadowCascades === 0 && QUALITY_PRESETS.ultra.shadowCascades === 2);
+  assert.equal(QUALITY_PRESETS.high.depthPrepass, true);
+  assert.equal(QUALITY_PRESETS.high.ssrReflections, true);
 });
 
 for (const [name, build] of [
@@ -143,7 +166,6 @@ for (const [name, build] of [
     const parsed = build();
     assert.ok(parsed.header.vertexCount > 0);
     assert.ok(parsed.header.meshletCount > 0);
-    assert.ok(parsed.header.materialCount > 0);
     let totalTris = 0;
     for (let i = 0; i < parsed.header.meshletCount; i++) {
       const d = readMeshletDesc(parsed, i);
@@ -152,15 +174,14 @@ for (const [name, build] of [
       assert.equal(d.triangleByteOffset % 4, 0);
       assert.ok(d.materialIndex < parsed.header.materialCount);
       totalTris += d.triangleCount;
-
-      // Every vertex in the meshlet must lie within boundsSphere
       for (let v = 0; v < d.vertexCount; v++) {
         const g = parsed.meshletVertices[d.vertexOffset + v];
-        const px = parsed.vertices[g * 8];
-        const py = parsed.vertices[g * 8 + 1];
-        const pz = parsed.vertices[g * 8 + 2];
-        const dist = Math.hypot(px - d.center[0], py - d.center[1], pz - d.center[2]);
-        assert.ok(dist <= d.radius + 1e-4, `vertex outside boundsSphere in ${name} meshlet ${i}`);
+        const dist = Math.hypot(
+          parsed.vertices[g * 8] - d.center[0],
+          parsed.vertices[g * 8 + 1] - d.center[1],
+          parsed.vertices[g * 8 + 2] - d.center[2],
+        );
+        assert.ok(dist <= d.radius + 1e-4);
       }
     }
     assert.ok(totalTris > 0);

@@ -174,7 +174,7 @@ fn cull_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let camToSphere = worldCenter - frame.cameraPos.xyz;
   let dist = length(camToSphere);
   if (!isGroundDeck && dist > worldRadius) {
-    let maxDrawDist = 1150.0;
+    let maxDrawDist = select(1150.0, frame.prevCameraPos.w, frame.prevCameraPos.w > 50.0);
     if (dist - worldRadius > maxDrawDist) {
       atomicAdd(&stats.frustumCulled, 1u);
       return;
