@@ -324,8 +324,8 @@ async function main() {
   if (webgpu) {
     // Clustered Forward+ WGSL compute lighting: clusters BOTH 100+ dynamic streetlights (PointLight) and car headlights (SpotLight)
     renderer.lighting = potato
-      ? new ClusteredForwardLighting(128, 12, 7, 12, 16)
-      : new ClusteredForwardLighting(512, 24, 14, 16, 32);
+      ? new ClusteredForwardLighting(128, 12, 7, 12, 12)
+      : new ClusteredForwardLighting(512, 24, 14, 16, 16);
   }
 
   const scene = new THREE.Scene();

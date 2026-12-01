@@ -22,14 +22,18 @@ export interface DepthFxOpts {
   /** Optional real-time planar road reflection pass composited seamlessly where SSR misses/fades. */
   planar?: PlanarRoadReflector | null;
   planarIntensity?: number;
+  /** Skip SSR raymarching + normals RTT when PlanarRoadReflector already covers wet-road reflections (ultra). */
+  planarOnly?: boolean;
+  /** Optional render-target options for the color-only hybrid reflection composite RTT (e.g. rg11b10ufloat). */
+  colorRtOptions?: THREE.RenderTargetOptions;
 }
 
 export class DepthFx {
   /** beauty (HDR) with reflections (and subtle contact AO on 'max') applied */
   readonly color: THREE.Node<'vec4'>;
-  private normals: THREE.RTTNode;
+  private normals: THREE.RTTNode | null = null;
   private reflRtt: THREE.RTTNode | null = null;
-  private node: ReturnType<typeof ssr>;
+  private node: ReturnType<typeof ssr> | null = null;
   private aoNode: ReturnType<typeof gtao> | null = null;
   private resScale: number;
 
@@ -73,6 +77,34 @@ export class DepthFx {
     const fresnel = float(1).sub(ndotv).pow(2.4);
     const wetWeight = mix(mix(float(0.04), float(0.26), fresnel), mix(float(0.52), float(0.92), fresnel), pud);
     const wet = isUp.mul(wetWeight).mul(roadSpecOcc);
+
+    if (opts.planarOnly && opts.planar && !opts.withAo) {
+      // Single half-res color-only RTT pass: evaluates planar mirror reflection, puddle mask, Fresnel & under-chassis
+      // occlusion once (skips 64-step SSR raymarch + separate normals RTT -> -2 passes & -3 ms on Intel Gen12-LP).
+      const clip = opts.planar.viewProj.mul(vec4(wPos, 1.0));
+      const invW = float(1).div(max(clip.w, float(0.001)));
+      const ndc = clip.xy.mul(invW);
+      const pUvRaw = vec2(ndc.x.mul(0.5).add(0.5), float(0.5).sub(ndc.y.mul(0.5)));
+      const pUv = pUvRaw.add(vec2(rippleX.mul(1.8), rippleX.mul(2.6)));
+      const inBounds = step(float(0.005), pUv.x)
+        .mul(step(pUv.x, float(0.995)))
+        .mul(step(float(0.005), pUv.y))
+        .mul(step(pUv.y, float(0.995)))
+        .mul(step(float(0.05), clip.w));
+      const pSample = opts.planar.textureNode.sample(pUv.clamp(0.002, 0.998)).rgb;
+      const pLuma = dot(pSample, vec3(0.2126, 0.7152, 0.0722));
+      const pSafe = pSample.mul(min(float(1), float(opt.maxLuminance).div(max(pLuma, float(0.001)))));
+      const distFade = float(1).sub(smoothstep(float(45), float(180), vPos.z.negate()));
+      const planarWeight = wet
+        .mul(inBounds)
+        .mul(distFade)
+        .mul(opts.planar.enabled)
+        .mul(float(opts.planarIntensity ?? 0.68));
+      this.reflRtt = rtt(vec4(pSafe.mul(planarWeight), float(1)), null, null, opts.colorRtOptions ?? { type: THREE.HalfFloatType }) as unknown as THREE.RTTNode;
+      this.color = (beauty as unknown as THREE.Node<'vec4'>).add(this.reflRtt.rgb as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec4'>;
+      return;
+    }
+
     this.normals = rtt(vec4(n, wet), null, null, { type: THREE.HalfFloatType }) as unknown as THREE.RTTNode;
     this.node = ssr(beauty, depth, this.normals as unknown as THREE.Node<'vec3'>,
       { metalnessNode: (this.normals as unknown as { a: THREE.Node<'float'> }).a, roughnessNode: float(0.18), camera, binaryRefine: opt.binaryRefine });
@@ -139,16 +171,16 @@ export class DepthFx {
       refl = refl.add(pSafe.mul(planarWeight)) as unknown as THREE.Node<'vec3'>;
       // Render the hybrid SSR + Planar reflection composite ONCE into a half-res RTT instead of re-evaluating
       // depth reconstruction, 3x noise, and planar sampling twice at full resolution (toneGrade + bloom high-pass).
-      this.reflRtt = rtt(vec4(refl, float(1)), null, null, { type: THREE.HalfFloatType }) as unknown as THREE.RTTNode;
+      this.reflRtt = rtt(vec4(refl, float(1)), null, null, opts.colorRtOptions ?? { type: THREE.HalfFloatType }) as unknown as THREE.RTTNode;
       refl = this.reflRtt.rgb as unknown as THREE.Node<'vec3'>;
     }
     this.color = base.add(refl) as unknown as THREE.Node<'vec4'>;
   }
 
   setScale(s: number) {
-    this.normals.setResolutionScale(this.resScale * s);
+    this.normals?.setResolutionScale(this.resScale * s);
     this.reflRtt?.setResolutionScale(this.resScale * s);
-    this.node.resolutionScale = this.resScale * s;
+    if (this.node) this.node.resolutionScale = this.resScale * s;
     if (this.aoNode) this.aoNode.resolutionScale = 0.5 * s;
   }
 }

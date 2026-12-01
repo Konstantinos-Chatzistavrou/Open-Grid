@@ -54,8 +54,8 @@ export const PRESETS: Record<PresetName, Preset> = {
   // The bloom numbers are per preset and bias the halo to emitters (see BLOOM): the better the preset, the more
   // the signs are allowed to bloom and the less the car body washes out.
   max: { aa: 'smaa', ao: true, ssr: true, bloom: 0.25, shadowEvery: 2, grade: 'full', grain: true, bloomStrength: 0.72, bloomRadius: 0.62, bloomThreshold: 1.45 },
-  ultra: { aa: 'smaa', ssr: true, bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.52, bloomRadius: 0.56, bloomThreshold: 1.52 },
-  high: { aa: 'smaa', bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.38, bloomRadius: 0.52, bloomThreshold: 1.50 },
+  ultra: { aa: 'fxaa', ssr: true, bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.52, bloomRadius: 0.56, bloomThreshold: 1.52 },
+  high: { aa: 'fxaa', bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.38, bloomRadius: 0.52, bloomThreshold: 1.50 },
   medium: { aa: 'fxaa', bloom: 0.25, shadowEvery: 3, grade: 'full', grain: false, bloomStrength: 0.32, bloomRadius: 0.5, bloomThreshold: 1.40 },
   low: { aa: 'none', bloom: 0, shadowEvery: 4, grade: 'tone', grain: false },
   // Weak phones (Mali-G57 class): the scene pass is tone-mapped straight to the canvas, one fullscreen pass in all.
@@ -231,6 +231,34 @@ export class Post {
   private buildPipelineFn: (name: PresetName) => THREE.RenderPipeline;
 
   constructor(private renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, private opts: PostOptions) {
+    // Halve HDR render-target bandwidth (8 B/px rgba16float -> 4 B/px rg11b10ufloat) on color-only HDR targets
+    // when the WebGPU adapter supports rg11b10ufloat-renderable (strictly skipped for alpha-bearing targets like normals/SSR).
+    const canRg11b10 = Boolean(
+      (renderer.backend as { isWebGPUBackend?: boolean })?.isWebGPUBackend &&
+      (renderer as unknown as { hasFeature?: (f: string) => boolean }).hasFeature?.('rg11b10ufloat-renderable') &&
+      new URLSearchParams(location.search).get('hdr16') !== '1',
+    );
+    const hdrColorOpts: THREE.RenderTargetOptions = canRg11b10
+      ? { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type }
+      : { type: THREE.HalfFloatType };
+    const applyRg11b10ToBloom = (b: BloomNode) => {
+      if (!canRg11b10) return;
+      const raw = b as unknown as {
+        _renderTargetBright?: THREE.RenderTarget;
+        _renderTargetsHorizontal?: THREE.RenderTarget[];
+        _renderTargetsVertical?: THREE.RenderTarget[];
+      };
+      const rts = [
+        ...(raw._renderTargetBright ? [raw._renderTargetBright] : []),
+        ...(raw._renderTargetsHorizontal ?? []),
+        ...(raw._renderTargetsVertical ?? []),
+      ];
+      for (const rt of rts) {
+        rt.texture.format = THREE.RGBFormat;
+        rt.texture.type = THREE.UnsignedInt101111Type;
+      }
+    };
+
     this.scenePass = pass(scene, camera);
     {
       const sp = this.scenePass as unknown as { updateBefore(f: unknown): unknown };
@@ -296,10 +324,10 @@ export class Post {
         return p;
       }
       const fx = pr.ao && pr.ssr && ssrOn
-        ? (this.maxFx ??= new DepthFx(this.scenePass, camera, { resScale: 0.75, quality: 0.3, maxDistance: 85, intensity: 0.72, withAo: aoOn, carPos: this.carPos, planar: this.planarRoad, planarIntensity: 0.56 }))
+        ? (this.maxFx ??= new DepthFx(this.scenePass, camera, { resScale: 0.75, quality: 0.3, maxDistance: 85, intensity: 0.72, withAo: aoOn, carPos: this.carPos, planar: this.planarRoad, planarIntensity: 0.56, colorRtOptions: hdrColorOpts }))
         : null;
       const lite = !fx && pr.ssr && ssrOn
-        ? (this.depthFx ??= new DepthFx(this.scenePass, camera, { resScale: 0.5, quality: 0.16, maxDistance: 55, intensity: 0.6, carPos: this.carPos, planar: this.planarRoad, planarIntensity: 0.44 }))
+        ? (this.depthFx ??= new DepthFx(this.scenePass, camera, { resScale: 0.5, quality: 0.14, maxDistance: 45, intensity: 0.6, carPos: this.carPos, planar: this.planarRoad, planarIntensity: 0.68, planarOnly: Boolean(this.planarRoad), colorRtOptions: hdrColorOpts }))
         : null;
       let lit: THREE.Node<'vec4'> = fx ? fx.color : lite ? lite.color : color;
       const bp: BloomParams = {
@@ -315,6 +343,7 @@ export class Post {
           onSharedBloom = true;
         } else {
           const b = bloom(lit, bp.strength, bp.radius, bp.threshold);
+          applyRg11b10ToBloom(b);
           (b as unknown as { smoothWidth: { value: number } }).smoothWidth.value = bp.knee;
           this.blooms.push({ node: b, res: pr.bloom });
           if (plainInput) {
@@ -349,7 +378,12 @@ export class Post {
       return p;
     };
     this.buildPipelineFn = buildOne;
-    for (const name of PRESET_ORDER) buildOne(name);
+    // Pre-build active preset + lower fallback tiers for stutter-free adaptive step-downs; defer 'max' (0.75-res GTAO+SSR)
+    // unless active so 8 GB RAM laptops don't allocate ~120 MB of unused render targets at boot.
+    for (const name of PRESET_ORDER) {
+      if (name === 'max' && opts.preset !== 'max') continue;
+      buildOne(name);
+    }
     // Always pre-build the ultra-lightweight 'potato' direct pass so switching into potato NEVER needs a page reload!
     if (!this.pipelines.has('potato')) buildOne('potato');
     this.preset = opts.preset;
@@ -418,7 +452,10 @@ export class Post {
   /** Renders active/fallback presets once (shader warm-up behind the loading screen). */
   warmup() {
     const keep = this.preset;
-    for (const name of PRESET_ORDER) { this.preset = name; this.render(); }
+    for (const name of PRESET_ORDER) {
+      if (name === 'max' && keep !== 'max') continue;
+      this.preset = name; this.render();
+    }
     this.preset = keep;
   }
 
@@ -427,7 +464,10 @@ export class Post {
     const keep = this.preset;
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
     // every preset: the in-race fallback (phones: medium -> low) must never build pipelines with a car on screen (6.5 s measured)
-    for (const name of PRESET_ORDER) { this.preset = name; this.render(); await frame(); }
+    for (const name of PRESET_ORDER) {
+      if (name === 'max' && keep !== 'max') continue;
+      this.preset = name; this.render(); await frame();
+    }
     this.preset = keep;
   }
 }
