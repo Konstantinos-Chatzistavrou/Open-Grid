@@ -48,8 +48,11 @@ fn cs_particles(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (needSpawn) {
       let speed = pu.playerPos.w;
       let slip = pu.playerFwd.w;
-      let wet = pu.playerRight.w;
-      let emitStrength = clamp((speed - 8.0) / 30.0, 0.0, 1.0) * max(wet * 0.75, slip * 1.2);
+      let rain = pu.camPos.w;
+      // Only emit tyre smoke on real drifts/wheelspin (slip > 0.22) or high-speed mist during active rainfall!
+      let driftEmit = clamp((slip - 0.22) * 1.8, 0.0, 1.0);
+      let rainEmit = clamp((speed - 36.0) / 28.0, 0.0, 1.0) * clamp(rain * 1.4, 0.0, 0.55);
+      let emitStrength = max(driftEmit, rainEmit);
       if (emitStrength < 0.05) {
         p.sizeKind.z = 0.0;
         p.velLife.w = 0.25;
@@ -69,7 +72,7 @@ fn cs_particles(@builtin(global_invocation_id) gid: vec3<u32>) {
 
       p.posAge = vec4<f32>(origin, r4 * 0.12);
       p.velLife = vec4<f32>(kickVel, 0.42 + r4 * 0.45);
-      p.sizeKind = vec4<f32>(0.24 + r3 * 0.22, 0.0, 0.34 * emitStrength, r1);
+      p.sizeKind = vec4<f32>(0.24 + r3 * 0.22, 0.0, 0.18 * emitStrength, r1);
     } else {
       p.velLife.x = p.velLife.x * (1.0 - dt * 1.9);
       p.velLife.z = p.velLife.z * (1.0 - dt * 1.9);
@@ -147,8 +150,8 @@ fn vs_particles(
   let up = select(pu.camUp.xyz, vec3<f32>(0.0, 1.0, 0.0), isRain);
   let worldPos = p.posAge.xyz + right * (c.x * sx) + up * (c.y * sy);
 
-  // Subtle warm-tinted mist behind rear taillights / cool rain streaks
-  let sprayCol = mix(vec3<f32>(0.55, 0.24, 0.22), vec3<f32>(0.24, 0.28, 0.36), lifeFrac);
+  // Subtle translucent grey tyre smoke / cool rain streaks (no opaque pink cloud!)
+  let sprayCol = mix(vec3<f32>(0.26, 0.27, 0.30), vec3<f32>(0.18, 0.20, 0.24), lifeFrac);
   let rainCol = vec3<f32>(0.58, 0.68, 0.85);
 
   out.clipPos = pu.viewProj * vec4<f32>(worldPos, 1.0);

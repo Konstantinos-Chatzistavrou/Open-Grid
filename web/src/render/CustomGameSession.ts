@@ -12,6 +12,7 @@
  *   - Full Garage / Paint / Mode / City / Quality / Audio menu (`G` / `Esc`) + 6 camera modes (`C`) + GPU HUD (`H`)
  */
 import { GameAudio } from '../audio';
+import { fromToggles, loadAssists, saveAssists, toToggles } from '../assists';
 import { stockEngineOfCar } from '../brands';
 import { CITIES, type CityInfo } from '../cities';
 import { HEAT_MAX, Heat } from '../heat';
@@ -30,6 +31,7 @@ import {
 } from '../physics/core';
 import { CarBody, DT, PhysicsWorld, loadRapier, type CarShape, type QuatLike, type Vec3Like } from '../physics/world';
 import { RadioComms } from '../radioComms';
+import { CustomCameraRig, type ExactCamMode } from './CustomCameraRig';
 import { CustomGameMenu } from './CustomGameMenu';
 import type {
   AtmospherePresetId,
@@ -136,7 +138,6 @@ export interface CustomWorldRuntime {
   dispose(): void;
 }
 
-const CAMERA_MODES: readonly CameraModeId[] = ['chase', 'chaseFar', 'hood', 'bumper', 'orbit', 'replay'];
 // Rivals use compact hero GLBs (tornado_gt & basilisk_v12 ~950 meshlets each) with distinct liveries so 6-car racing runs at 60 FPS on Intel Gen12-LP!
 const RIVAL_ROSTER: readonly { id: string; paint: string; pace: number; lane: number; gridAhead: number }[] = [
   { id: 'tornado_gt', paint: '#d4dce6', pace: 42.5, lane: -2.4, gridAhead: 24 },
@@ -212,16 +213,18 @@ function setLoadingStatus(msg: string, pct: number): void {
 }
 
 function applyAtmosphereToCore(core: CoreCar, atmosphere: AtmospherePresetId): void {
+  // Keep physical road water at 0.0 (exact dry-grip parity with threeLegacyApp Clear Night)
+  // while the visual shaders render glossy rain-slicked puddles!
   if (atmosphere === 'night') {
-    configureWeather(2, 1337, 22.5, 40.75, 172, 4.0, 14.0, 4.8, 245.0);
-    core.setAtmosphere(14, 16, 15, 0.80);
-    core.setRoadWater(0.55);
-    core.setStreetSurface(1, 2.2, true);
+    configureWeather(0, 1337, 22.5, 40.75, 172, 4.0, 14.0, 4.2, 245.0);
+    core.setAtmosphere(14, 18, 15, 0.55);
+    core.setRoadWater(0.0);
+    core.setStreetSurface(1, 0.0, true);
   } else if (atmosphere === 'dusk') {
-    configureWeather(1, 1337, 19.2, 40.75, 172, 4.0, 21.0, 4.0, 220.0);
-    core.setAtmosphere(21, 27, 15, 0.58);
-    core.setRoadWater(0.22);
-    core.setStreetSurface(1, 0.4, true);
+    configureWeather(0, 1337, 19.2, 40.75, 172, 4.0, 21.0, 4.0, 220.0);
+    core.setAtmosphere(21, 27, 15, 0.52);
+    core.setRoadWater(0.0);
+    core.setStreetSurface(1, 0.0, true);
   } else {
     configureWeather(0, 1337, 13.5, 40.75, 172, 4.0, 25.0, 3.2, 195.0);
     core.setAtmosphere(25, 36, 15, 0.44);
@@ -585,8 +588,15 @@ export async function bootCustomWebGPUSession(
   radioComms.setMode(gameMode);
   radioComms.aiStreetRadio('FREQ', 'Tuned to 146.52 MHz Illegal Race Freq · Watch roadside speed cameras!');
 
-  // Input, HUD & Minimap
+  // Input, Assists (exact localStorage assists parity with threeLegacyApp!), HUD & Minimap
   const input = new Input();
+  const assistSettings = loadAssists();
+  toToggles(assistSettings, input.assists);
+  input.onAssistKey = () => {
+    fromToggles(assistSettings, input.assists);
+    saveAssists(assistSettings);
+    toToggles(assistSettings, input.assists);
+  };
   input.hold = true;
   input.onAnyInput = () => {
     if (!audioMuted) audio.unlock();
@@ -603,6 +613,39 @@ export async function bootCustomWebGPUSession(
     if (worldRuntime?.rawGraph) minimap.addGraph(worldRuntime.rawGraph);
     minimap.themeMode = currentAtmosphere === 'day' ? 'day' : 'night';
   }
+
+  // Exact 1:1 CameraRig port of web/src/camera.ts (relative spring + wall pull-in + interactive free-look!)
+  const camRig = new CustomCameraRig(pw, car.body, core.info.redline);
+  let camMode: CameraModeId = 'chase';
+  let draggingCam = false;
+  let lastDragX = 0;
+  let lastDragY = 0;
+  const onPointerDownCam = (e: PointerEvent) => {
+    if (e.button !== 0 || paused) return;
+    draggingCam = true;
+    lastDragX = e.clientX;
+    lastDragY = e.clientY;
+    camRig.beginFreeLook();
+  };
+  const onPointerMoveCam = (e: PointerEvent) => {
+    if (!draggingCam) return;
+    camRig.dragFreeLook(e.clientX - lastDragX, e.clientY - lastDragY);
+    lastDragX = e.clientX;
+    lastDragY = e.clientY;
+  };
+  const onPointerUpCam = () => {
+    if (!draggingCam) return;
+    draggingCam = false;
+    camRig.endFreeLook();
+  };
+  const onWheelCam = (e: WheelEvent) => {
+    if (paused) return;
+    camRig.zoomFreeLook(e.deltaY);
+  };
+  canvas.addEventListener('pointerdown', onPointerDownCam);
+  window.addEventListener('pointermove', onPointerMoveCam);
+  window.addEventListener('pointerup', onPointerUpCam);
+  canvas.addEventListener('wheel', onWheelCam, { passive: true });
 
   // NOS (5.0L bottle, `[X]` key!)
   let nosLiters = 5.0;
@@ -627,23 +670,10 @@ export async function bootCustomWebGPUSession(
   if (boardEl) boardEl.hidden = gameMode !== 'race';
   if (lapPosRow) lapPosRow.hidden = gameMode !== 'race';
 
-  // Camera state
-  let camModeIdx = 0;
-  let camMode: CameraModeId = CAMERA_MODES[camModeIdx];
-  let camSmoothedX = spawnX - Math.sin(startYaw) * 6.2;
-  let camSmoothedY = spawnY + 2.0;
-  let camSmoothedZ = spawnZ - Math.cos(startYaw) * 6.2;
-  let camLookX = spawnX + Math.sin(startYaw) * 10;
-  let camLookY = spawnY + 1.0;
-  let camLookZ = spawnZ + Math.cos(startYaw) * 10;
-  let orbitAngle = 0.65;
-  let replayAnchorX = spawnX + Math.sin(startYaw) * 28 + Math.cos(startYaw) * 9;
-  let replayAnchorY = spawnY + 3.2;
-  let replayAnchorZ = spawnZ + Math.cos(startYaw) * 28 - Math.sin(startYaw) * 9;
-
-  // Full Open-Grid Menu (Pause / Mode / Garage / Paint / City / Quality / Audio)
+  // Reset grid & car swap helpers keep camRig synced to the active Rapier body
   const resetGrid = () => {
     spawnPlayer(spawnX, spawnY, spawnZ, startYaw);
+    camRig.snap();
     nosLiters = 5.0;
     race = new CoreRace(JSON.stringify(routeData), gameMode === 'race' ? 3 : 0);
     raceCarId = race.addCar(car.body.translation());
@@ -687,6 +717,7 @@ export async function bootCustomWebGPUSession(
       );
       activeCarData = nextData;
       spawnPlayer(prevT.x, Math.max(spawnY, prevT.y - 0.5), prevT.z, prevYaw);
+      camRig.setTarget(car.body, core.info.redline);
       await backend.swapPlayerCar(nextData.spec);
       audio.setCarProfile(entry.id, stockEngineOfCar(entry.id).voice, false);
       ui.setCarId(entry.id);
@@ -782,19 +813,25 @@ export async function bootCustomWebGPUSession(
   });
 
   const cycleCamera = () => {
-    camModeIdx = (camModeIdx + 1) % CAMERA_MODES.length;
-    camMode = CAMERA_MODES[camModeIdx];
-    ui.setCameraLabel(camMode);
-    hud.toast('CAMERA', camMode.toUpperCase());
+    const next = camRig.toggle();
+    camMode = next === 'far' ? 'chaseFar' : next === 'orbit' ? 'orbit' : next === 'bumper' ? 'bumper' : next === 'hood' || next === 'cockpit' ? 'hood' : 'chase';
+    ui.setCameraLabel(next as unknown as CameraModeId);
+    hud.toast('CAMERA', next.toUpperCase());
   };
 
   const setCameraMode = (mode: CameraModeId) => {
-    const idx = CAMERA_MODES.indexOf(mode);
-    if (idx >= 0) {
-      camModeIdx = idx;
-      camMode = mode;
-      ui.setCameraLabel(camMode);
-    }
+    const map: Record<CameraModeId, ExactCamMode> = {
+      chase: 'chase',
+      chaseFar: 'far',
+      hood: 'hood',
+      bumper: 'bumper',
+      orbit: 'orbit',
+      replay: 'cinematic',
+    };
+    const exact = map[mode] ?? 'chase';
+    camRig.setMode(exact);
+    camMode = mode;
+    ui.setCameraLabel(exact as unknown as CameraModeId);
   };
 
   const resetCar = () => {
@@ -805,6 +842,7 @@ export async function bootCustomWebGPUSession(
     const yaw = Math.atan2(fx, fz);
     core.repair();
     spawnPlayer(t.x, spawnY, t.z, yaw);
+    camRig.snap();
     input.hold = false;
     hud.toast('RESET', 'CAR REPAIRED & ALIGNED');
   };
@@ -860,13 +898,13 @@ export async function bootCustomWebGPUSession(
     dt: 1 / 60,
     camera: {
       mode: camMode,
-      eyeX: camSmoothedX,
-      eyeY: camSmoothedY,
-      eyeZ: camSmoothedZ,
-      targetX: camLookX,
-      targetY: camLookY,
-      targetZ: camLookZ,
-      fovDeg: 62,
+      eyeX: spawnX - Math.sin(startYaw) * 6.2,
+      eyeY: spawnY + 2.0,
+      eyeZ: spawnZ - Math.cos(startYaw) * 6.2,
+      targetX: spawnX + Math.sin(startYaw) * 2.5,
+      targetY: spawnY + 0.9,
+      targetZ: spawnZ + Math.cos(startYaw) * 2.5,
+      fovDeg: 60,
     },
     vehicles: allVehicleStates,
     traffic: { count: 0, data: emptyTraffic },
@@ -876,7 +914,8 @@ export async function bootCustomWebGPUSession(
   };
 
   const scratchCgWorld: Vec3Like = { x: 0, y: 0, z: 0 };
-  const scratchLocalCam: Vec3Like = { x: 0, y: 0, z: 0 };
+  const lastVel: Vec3Like = { x: 0, y: 0, z: 0 };
+  const carAcc: Vec3Like = { x: 0, y: 0, z: 0 };
   const scratchPos2D = { x: 0, z: 0 };
   const scratchFwd2D = { x: 0, z: 1 };
   const mapBlips: Blip[] = [];
@@ -981,14 +1020,32 @@ export async function bootCustomWebGPUSession(
         nosLiters = Math.min(5.0, nosLiters + dt * 0.06);
       }
 
-      // 2. Step 400 Hz rs_core.wasm + Rapier physics
-      accumSec = Math.min(accumSec + dt, DT * 8);
+      // 2. Step 400 Hz rs_core.wasm + Rapier physics (exact 40-substep cap parity with threeLegacyApp -> zero slow-mo!)
+      accumSec = Math.min(accumSec + dt, DT * 40);
       let substeps = 0;
-      while (accumSec >= DT && substeps < 8) {
+      const accAlpha = 1 - Math.exp(-DT / 0.025);
+      while (accumSec >= DT && substeps < 40) {
         worldRuntime?.physicsTick?.(DT);
         car.tick(mergedRaw, input.assists);
         pw.world.step();
         stepWeather(DT);
+        const lv = car.body.linvel();
+        let ax = (lv.x - lastVel.x) / DT;
+        let ay = (lv.y - lastVel.y) / DT;
+        let az = (lv.z - lastVel.z) / DT;
+        const aLen = Math.hypot(ax, ay, az);
+        if (aLen > 60) {
+          const sc = 60 / aLen;
+          ax *= sc;
+          ay *= sc;
+          az *= sc;
+        }
+        carAcc.x += (ax - carAcc.x) * accAlpha;
+        carAcc.y += (ay - carAcc.y) * accAlpha;
+        carAcc.z += (az - carAcc.z) * accAlpha;
+        lastVel.x = lv.x;
+        lastVel.y = lv.y;
+        lastVel.z = lv.z;
         accumSec -= DT;
         simTimeSec += DT;
         physicsTicks++;
@@ -1090,73 +1147,11 @@ export async function bootCustomWebGPUSession(
       if (!audioMuted) audio.update(out, speedMs);
     }
 
-    // 6. Compute camera pose for active CameraModeId
+    // 6. Compute exact 1:1 relative-spring camera pose (matches web/src/camera.ts!)
     const speedAbs = Math.abs(speedMs);
-    const nosFovBoost = nosHeld && nosLiters > 0.02 ? 6.5 : 0;
-    const speedFov = Math.min(15, speedAbs * 0.22) + nosFovBoost;
-    const shakeAmp = speedAbs > 32 ? Math.min(0.025, (speedAbs - 32) * 0.0005) : 0;
-    const shakeX = shakeAmp > 0 ? Math.sin(now * 0.047) * shakeAmp : 0;
-    const shakeY = shakeAmp > 0 ? Math.cos(now * 0.061) * shakeAmp * 0.7 : 0;
-    const cam = snap.camera;
-    cam.mode = camMode;
-
-    if (camMode === 'chase' || camMode === 'chaseFar') {
-      const dist = camMode === 'chase' ? 6.0 + Math.min(1.4, speedAbs * 0.024) : 8.4 + Math.min(1.8, speedAbs * 0.03);
-      const height = camMode === 'chase' ? 1.95 : 2.8;
-      const desiredX = modelX - horizFwdX * dist;
-      const desiredY = modelY + height;
-      const desiredZ = modelZ - horizFwdZ * dist;
-      const alpha = 1 - Math.exp(-dt * 9.5);
-      camSmoothedX += (desiredX - camSmoothedX) * alpha;
-      camSmoothedY += (desiredY - camSmoothedY) * alpha;
-      camSmoothedZ += (desiredZ - camSmoothedZ) * alpha;
-      const lookAlpha = 1 - Math.exp(-dt * 14);
-      camLookX += (modelX + horizFwdX * 11 - camLookX) * lookAlpha;
-      camLookY += (modelY + 1.0 - camLookY) * lookAlpha;
-      camLookZ += (modelZ + horizFwdZ * 11 - camLookZ) * lookAlpha;
-      cam.eyeX = camSmoothedX + shakeX;
-      cam.eyeY = Math.max(modelY + 0.55, camSmoothedY) + shakeY;
-      cam.eyeZ = camSmoothedZ;
-      cam.targetX = camLookX;
-      cam.targetY = camLookY;
-      cam.targetZ = camLookZ;
-      cam.fovDeg = (camMode === 'chase' ? 62 : 64) + speedFov;
-    } else if (camMode === 'hood' || camMode === 'bumper') {
-      const localY = camMode === 'hood' ? 1.18 : 0.62;
-      const localZ = camMode === 'hood' ? 0.55 : 2.15;
-      rotateVecByQuat(0, localY, localZ, q, scratchLocalCam);
-      cam.eyeX = modelX + scratchLocalCam.x + shakeX * 0.5;
-      cam.eyeY = modelY + scratchLocalCam.y + shakeY * 0.5;
-      cam.eyeZ = modelZ + scratchLocalCam.z;
-      cam.targetX = cam.eyeX + fwdX * 24;
-      cam.targetY = cam.eyeY + fwdY * 24 - 0.35;
-      cam.targetZ = cam.eyeZ + fwdZ * 24;
-      cam.fovDeg = (camMode === 'hood' ? 68 : 74) + speedFov;
-    } else if (camMode === 'orbit') {
-      orbitAngle += dt * 0.35;
-      const r = 5.9;
-      cam.eyeX = modelX + Math.sin(orbitAngle) * r;
-      cam.eyeY = modelY + 1.85;
-      cam.eyeZ = modelZ + Math.cos(orbitAngle) * r;
-      cam.targetX = modelX;
-      cam.targetY = modelY + 0.78;
-      cam.targetZ = modelZ;
-      cam.fovDeg = 50;
-    } else {
-      const d = Math.hypot(modelX - replayAnchorX, modelZ - replayAnchorZ);
-      if (d > 48) {
-        const side = Math.sin(simTimeSec * 1.7) >= 0 ? 1 : -1;
-        replayAnchorX = modelX + horizFwdX * 32 + horizFwdZ * side * 9.5;
-        replayAnchorY = modelY + 2.6;
-        replayAnchorZ = modelZ + horizFwdZ * 32 - horizFwdX * side * 9.5;
-      }
-      cam.eyeX = replayAnchorX;
-      cam.eyeY = replayAnchorY;
-      cam.eyeZ = replayAnchorZ;
-      cam.targetX = modelX;
-      cam.targetY = modelY + 0.85;
-      cam.targetZ = modelZ;
-      cam.fovDeg = 46;
+    camRig.update(dt, t, q, carAcc, out, snap.camera);
+    if (nosHeld && nosLiters > 0.02) {
+      snap.camera.fovDeg = Math.min(snap.camera.fovDeg + 4.5, 76);
     }
 
     // 7. Render frame on WebGPUGameBackend
@@ -1268,6 +1263,10 @@ export async function bootCustomWebGPUSession(
     cancelAnimationFrame(rafId);
     window.removeEventListener('keydown', onKeyDownNos);
     window.removeEventListener('keyup', onKeyUpNos);
+    canvas.removeEventListener('pointerdown', onPointerDownCam);
+    window.removeEventListener('pointermove', onPointerMoveCam);
+    window.removeEventListener('pointerup', onPointerUpCam);
+    canvas.removeEventListener('wheel', onWheelCam);
     worldRuntime?.dispose();
     ui.dispose();
     backend.dispose();

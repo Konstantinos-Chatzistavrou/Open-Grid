@@ -177,8 +177,8 @@ function applyGlbManifestToOgMesh(parsed: ParsedOgMesh, manifest: GlbManifest | 
         mats[o + 2] = paintRgb[2];
       }
       mats[o + 3] = 1.0;
-      mats[o + 4] = Math.max(mats[o + 4], 0.55);
-      mats[o + 5] = Math.min(Math.max(mats[o + 5], 0.06), 0.16);
+      mats[o + 4] = 0.28; // Rich glossy candy-apple car lacquer (not over-dark metallic chrome!)
+      mats[o + 5] = 0.09;
       mats[o + 6] = 0.0;
       mats[o + 7] = 1.0; // Mirror-gloss UE 5.8 Substrate automotive clearcoat
     } else if (n.includes('tail') || n.includes('brake_light') || n.includes('rear_light')) {
