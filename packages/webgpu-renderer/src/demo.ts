@@ -22,6 +22,7 @@
  *   Drag & drop        Drop any packed `.ogmesh` file onto the canvas to live-swap the player car!
  */
 import {
+  AssetWorkerClient,
   Matrix4,
   QUALITY_ORDER,
   Quaternion,
@@ -37,7 +38,6 @@ import {
   buildWheelOgMesh,
   clamp,
   expLerpAlpha,
-  parseOgMesh,
   wrapAngle,
   type QualityPresetName,
   type TimeOfDayPreset,
@@ -142,16 +142,14 @@ async function main(): Promise<void> {
   let playerCarHandle = defaultCarHandle;
   let externalCarLoaded = false;
   let activeCarLabel = 'built-in GT (.ogmesh)';
+  const assetWorker = new AssetWorkerClient();
 
   if (q.meshUrl) {
     try {
-      const resp = await fetch(q.meshUrl);
-      if (resp.ok) {
-        const parsed = parseOgMesh(await resp.arrayBuffer());
-        playerCarHandle = renderer.registerMeshletAsset(parsed, q.meshUrl);
-        activeCarLabel = `${q.meshUrl} (${parsed.header.meshletCount} meshlets)`;
-        externalCarLoaded = true;
-      }
+      const parsed = await assetWorker.fetchOgMesh(q.meshUrl);
+      playerCarHandle = renderer.registerMeshletAsset(parsed, q.meshUrl);
+      activeCarLabel = `${q.meshUrl} (v${parsed.header.version}, ${parsed.header.meshletCount} meshlets)`;
+      externalCarLoaded = true;
     } catch (err) {
       console.warn('Failed to fetch ?mesh:', err);
     }
@@ -336,8 +334,40 @@ async function main(): Promise<void> {
       renderer.drs.enabled = !renderer.drs.enabled;
       return;
     }
+    if (e.code === 'KeyU') {
+      renderer.enableTsr = !renderer.enableTsr;
+      renderer.invalidateHiZ();
+      return;
+    }
+    if (e.code === 'KeyI') {
+      renderer.enableSsgi = !renderer.enableSsgi;
+      return;
+    }
+    if (e.code === 'KeyE') {
+      renderer.enableEnvCube = !renderer.enableEnvCube;
+      return;
+    }
+    if (e.code === 'KeyL') {
+      renderer.enableMegaLights = !renderer.enableMegaLights;
+      return;
+    }
+    if (e.code === 'KeyF') {
+      renderer.enableVolumetricFog = !renderer.enableVolumetricFog;
+      return;
+    }
+    if (e.code === 'KeyK') {
+      renderer.enableAnamorphic = !renderer.enableAnamorphic;
+      return;
+    }
+    if (e.code === 'KeyO') {
+      camIdx = CAMERA_MODES.indexOf('orbit');
+      renderer.enableDof = !renderer.enableDof;
+      renderer.invalidateHiZ();
+      return;
+    }
     if (e.code === 'KeyM') {
-      renderer.debugMeshlets = !renderer.debugMeshlets;
+      renderer.debugViewMode = (renderer.debugViewMode + 1) % 7;
+      renderer.debugMeshlets = renderer.debugViewMode === 1;
       return;
     }
     const presetKey: Record<string, QualityPresetName> = {
@@ -345,7 +375,7 @@ async function main(): Promise<void> {
       Digit2: 'medium',
       Digit3: 'high',
       Digit4: 'ultra',
-      Digit5: 'max',
+      Digit5: 'cinematic',
     };
     if (e.code in presetKey) {
       renderer.setPreset(presetKey[e.code]);
@@ -372,10 +402,10 @@ async function main(): Promise<void> {
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
     try {
-      const parsed = parseOgMesh(await file.arrayBuffer());
+      const parsed = await assetWorker.parseOgMeshAsync(await file.arrayBuffer());
       playerCarHandle = renderer.registerMeshletAsset(parsed, file.name);
       world.swapVehicleBody(playerId, playerCarHandle, true, Math.PI);
-      activeCarLabel = `${file.name} (${parsed.header.meshletCount} meshlets)`;
+      activeCarLabel = `${file.name} (v${parsed.header.version}, ${parsed.header.meshletCount} meshlets)`;
       renderer.invalidateHiZ();
     } catch (err) {
       console.error('Failed to load dropped .ogmesh:', err);
@@ -415,6 +445,15 @@ async function main(): Promise<void> {
     setTimeOfDay: (t: TimeOfDayPreset) => world.setTimeOfDay(t),
     setDebugMeshlets: (on: boolean) => {
       renderer.debugMeshlets = on;
+      renderer.debugViewMode = on ? 1 : 0;
+    },
+    setDebugView: (mode: number) => {
+      renderer.debugViewMode = mode;
+      renderer.debugMeshlets = mode === 1;
+    },
+    setTsr: (on: boolean) => {
+      renderer.enableTsr = on;
+      renderer.invalidateHiZ();
     },
     setHiZ: (on: boolean) => {
       renderer.enableHiZ = on;
@@ -425,6 +464,13 @@ async function main(): Promise<void> {
     },
     setDepthPrepass: (on: boolean) => {
       renderer.enableDepthPrepass = on;
+    },
+    setCameraMode: (mode: DemoCameraMode) => {
+      const idx = CAMERA_MODES.indexOf(mode);
+      if (idx >= 0) {
+        camIdx = idx;
+        renderer.invalidateHiZ();
+      }
     },
   };
   (window as unknown as { __ogRenderer?: typeof diag }).__ogRenderer = diag;
@@ -438,16 +484,19 @@ async function main(): Promise<void> {
     lines.push(
       `OPEN-GRID · AAA WebGPU Racing Engine · [${renderer.currentPreset.name.toUpperCase()} / ${world.atmosphere.name.toUpperCase()}]`,
     );
-    lines.push(`GPU      ${name} [${gpuInfo.vendor}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`);
+    const hdrTag = features.rg11b10ufloatRenderable ? 'rg11b10' : 'rgba16f';
     lines.push(
-      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  Hi-Z ${mark(renderer.enableHiZ)}  SSR ${mark(renderer.enableSsr)}  Particles ${mark(renderer.enableParticles)}  Bloom ${mark(renderer.enableBloom)}  FXAA ${mark(renderer.enableFxaa)}  DRS ${mark(s.drsEnabled)}`,
+      `GPU      ${name} [${gpuInfo.vendor} · ${hdrTag}${features.subgroups ? ' · sg' : ''}${features.shaderF16 ? ' · f16' : ''}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`,
     );
     lines.push(
-      `Backing  ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)}×dpr ${s.dprUsed.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
+      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSGI ${mark(s.ssgiEnabled)}  Cube ${mark(s.envCubeEnabled)}  MegaL ${mark(s.megaLightsEnabled)}  VolFog ${mark(s.volFogEnabled)}  SSR ${mark(renderer.enableSsr)}`,
+    );
+    lines.push(
+      `Res      Render ${s.renderWidth}×${s.renderHeight} -> Display ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
     );
     if (features.timestampQuery) {
       lines.push(
-        `GPU ms   Total ${fmt(p.totalGpuMs)}  |  Cull+Sim ${fmt(p.cullMs)}  CSM ${fmt(p.shadowMs)}  PBR ${fmt(p.mainMs)}  Hi-Z ${fmt(p.hizMs)}  Post ${fmt(p.postMs)}  (skip ${s.profilerSkipped})`,
+        `GPU ms   Total ${fmt(p.totalGpuMs)}  |  Cull ${fmt(p.cullMs, 2)}  CSM4 ${fmt(p.shadowMs, 2)}  PreZ ${fmt(p.prepassMs, 2)}  PBR ${fmt(p.mainMs, 2)}  HiZ ${fmt(p.hizMs, 2)}  Lumen+Fog ${fmt(p.lumenMs, 2)}  Comp ${fmt(p.ssrCompMs, 2)}  Bloom ${fmt(p.bloomMs, 2)}  TSR ${fmt(p.tsrMs, 2)}  Post ${fmt(p.postMs, 2)}`,
       );
     } else {
       lines.push(`GPU ms   n/a (timestamp-query unsupported, skip ${s.profilerSkipped})`);
@@ -455,18 +504,19 @@ async function main(): Promise<void> {
     if (p.visibleMeshlets !== null && s.totalWorkItems > 0) {
       const culledPct = (1 - p.visibleMeshlets / s.totalWorkItems) * 100;
       lines.push(
-        `Meshlets ${p.visibleMeshlets}/${s.totalWorkItems} visible (${culledPct.toFixed(1)}% culled: F ${p.frustumCulled ?? 0} · Cone ${p.coneCulled ?? 0} · Hi-Z ${p.hizCulled ?? 0})`,
+        `Meshlets ${p.visibleMeshlets}/${s.totalWorkItems} visible (${culledPct.toFixed(1)}% culled: F ${p.frustumCulled ?? 0} · Cone ${p.coneCulled ?? 0} · Hi-Z ${p.hizCulled ?? 0})  Tris ${(p.visibleTris ?? 0).toLocaleString()}`,
       );
       lines.push(
-        `Draws    1 indirect main + ${renderer.currentPreset.shadowCascades} CSM   Static ${s.staticInstances} (0 B/f)  Dyn ${s.dynamicInstances}   Tris ${(p.visibleTris ?? 0).toLocaleString()}   Lights ${s.activeLights}   Ptcl ${s.activeParticles}`,
+        `Scene    Lights ${s.activeLights}  Ptcl ${s.activeParticles}  Skids ${s.activeSkidmarks}  VRAM ${s.vramUsedMb.toFixed(1)} MB  Anam ${mark(renderer.enableAnamorphic)}  DoF ${mark(renderer.enableDof)}`,
       );
     } else {
       lines.push(`Meshlets … / ${s.totalWorkItems}   Draws 1 indirect`);
     }
+    const dbgLabels = ['Final', 'Meshlet LODs', 'Motion Vec', 'SSGI Bounce', 'Froxel Heat', 'CSM Cascades', 'Hi-Z Depth'];
     lines.push(
-      `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
+      `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · cam ${CAMERA_MODES[camIdx]} · view ${dbgLabels[renderer.debugViewMode] ?? 'Final'} · ${activeCarLabel}`,
     );
-    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · V SSR · P rain · Z EarlyZ · H Hi-Z · R DRS · M meshlets');
+    lines.push('Keys     WASD drive · C cam · 1-5 quality · T tod · U TSR · I SSGI · L MegaL · F VolFog · E Cube · K Anam · O DoF · M debug');
     const err = renderer.getLastError();
     lines.push(err ? `⚠ WebGPU error: ${err}` : 'Errors   none');
     return lines.join('\n');
@@ -560,14 +610,38 @@ async function main(): Promise<void> {
       });
     }
 
-    // Pool nearest 8 avenue streetlamp point lights around player
+    // Populate 130+ live Clustered Forward+ dynamic lights:
+    //   - 40 pairs (80) avenue streetlamps ahead & behind
+    //   - 32 colorful neon storefront light pools along both building facades
+    //   - 4 pulsing red/blue emergency strobes ahead on the avenue
     const night = world.atmosphere.nightFactor;
-    const basePair = Math.max(0, Math.floor((-car.z - 18) / lampSpacing) - 1);
-    for (let i = 0; i < 4; i++) {
+    const basePair = Math.max(0, Math.floor((-car.z - 18) / lampSpacing) - 2);
+    let slot = 0;
+    for (let i = 0; i < 40; i++) {
       const z = -((basePair + i) * lampSpacing + 18);
       const inten = 34 * night;
-      world.setAmbientPointLight(i * 2, -14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
-      world.setAmbientPointLight(i * 2 + 1, 14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+      world.setAmbientPointLight(slot++, -14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+      world.setAmbientPointLight(slot++, 14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+    }
+    const neonPalette: ReadonlyArray<readonly [number, number, number]> = [
+      [0.08, 0.85, 1.4], // electric cyan
+      [1.4, 0.14, 0.65], // underground magenta
+      [1.25, 0.52, 0.08], // amber neon
+      [0.25, 1.15, 0.45], // emerald accent
+    ];
+    for (let i = 0; i < 16; i++) {
+      const z = -((basePair + i) * 24 + 12);
+      const cL = neonPalette[i % neonPalette.length];
+      const cR = neonPalette[(i + 2) % neonPalette.length];
+      const inten = 22 * night;
+      world.setAmbientPointLight(slot++, -17.2, 3.0, z, cL[0], cL[1], cL[2], inten, 24);
+      world.setAmbientPointLight(slot++, 17.2, 3.0, z, cR[0], cR[1], cR[2], inten, 24);
+    }
+    const strobeFlash = Math.sin(tSec * 14.0) > 0 ? 1 : 0;
+    for (let i = 0; i < 2; i++) {
+      const z = car.z - 68 - i * 95;
+      world.setAmbientPointLight(slot++, -11.5, 2.2, z, 1.4, 0.08, 0.12, (12 + 46 * strobeFlash) * night, 34);
+      world.setAmbientPointLight(slot++, -9.8, 2.2, z, 0.10, 0.38, 1.6, (12 + 46 * (1 - strobeFlash)) * night, 34);
     }
 
     world.shadowFocus.set(car.x, 0, car.z - 14);
@@ -584,6 +658,8 @@ async function main(): Promise<void> {
 
     if (mode === 'orbit') {
       orbitAngle += dt * 0.42;
+      renderer.enableDof = renderer.currentPreset.dofInOrbit;
+      renderer.dofFocusDistance = 11.5;
       camera.setLookAt(
         car.x + Math.sin(orbitAngle) * 11.5,
         3.2 + 1.1 * Math.sin(orbitAngle * 0.7),
@@ -594,10 +670,12 @@ async function main(): Promise<void> {
         camFov,
       );
     } else if (mode === 'hood') {
+      renderer.enableDof = false;
       const fx = -Math.sin(car.yaw);
       const fz = -Math.cos(car.yaw);
       camera.setLookAt(car.x + fx * 0.35, 1.32, car.z + fz * 0.35, car.x + fx * 28, 1.05, car.z + fz * 28, camFov);
     } else {
+      renderer.enableDof = false;
       camYaw += wrapAngle(car.yaw - camYaw) * expLerpAlpha(4.8, dt);
       const fx = -Math.sin(camYaw);
       const fz = -Math.cos(camYaw);

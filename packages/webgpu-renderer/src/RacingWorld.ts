@@ -17,7 +17,8 @@ export const INSTANCE_STRIDE_FLOATS = 24; // 6 x vec4 = 96 bytes
 export const INSTANCE_STRIDE_BYTES = INSTANCE_STRIDE_FLOATS * 4;
 export const LIGHT_STRIDE_FLOATS = 16; // 4 x vec4 = 64 bytes
 export const CONTACT_SHADOW_STRIDE_FLOATS = 8; // 2 x vec4 = 32 bytes
-export const MAX_DYNAMIC_LIGHTS = 16;
+export const MAX_DYNAMIC_LIGHTS = 256;
+export const MAX_AMBIENT_LIGHTS = 224;
 export const MAX_CONTACT_SHADOWS = 16;
 
 export const SurfaceKind = {
@@ -173,8 +174,8 @@ export class RacingWorld {
   readonly vehicles: VehicleSlot[] = [];
   dynamicTopologyVersion = 1;
 
-  // Rolling streetlamp light positions (flat [x, y, z, r, g, b, intensity, range] per slot)
-  readonly ambientPointLights = new Float32Array(12 * 8);
+  // Rolling streetlamp/neon/strobe light positions (flat [x, y, z, r, g, b, intensity, range] per slot)
+  readonly ambientPointLights = new Float32Array(MAX_AMBIENT_LIGHTS * 8);
   ambientPointLightCount = 0;
 
   // Scratch math objects reused across pose packing (0 GC allocations)
@@ -289,7 +290,7 @@ export class RacingWorld {
     v.slipRatio = pose.slipRatio ?? 0;
   }
 
-  /** Sets a pooled ambient/streetlamp point light slot (0..11) with zero allocations. */
+  /** Sets a pooled ambient/streetlamp/neon point light slot (0..223) with zero allocations. */
   setAmbientPointLight(
     slot: number,
     x: number,
@@ -301,7 +302,7 @@ export class RacingWorld {
     intensity: number,
     range: number,
   ): void {
-    if (slot < 0 || slot >= 12) return;
+    if (slot < 0 || slot >= MAX_AMBIENT_LIGHTS) return;
     const o = slot * 8;
     this.ambientPointLights[o] = x;
     this.ambientPointLights[o + 1] = y;
@@ -481,6 +482,8 @@ export class RacingWorld {
     const night = this.atmosphere.nightFactor;
     let count = 0;
 
+    let shadowSlotsAssigned = 0;
+
     const pushSpot = (
       x: number,
       y: number,
@@ -495,6 +498,7 @@ export class RacingWorld {
       range: number,
       outerCos: number,
       innerCos: number,
+      castLocalShadow = false,
     ): void => {
       if (count >= limit || intensity <= 0.01) return;
       const dl = Math.hypot(dx, dy, dz) || 1;
@@ -513,6 +517,8 @@ export class RacingWorld {
       out[o + 11] = outerCos;
       out[o + 12] = innerCos;
       out[o + 13] = 1.6;
+      out[o + 14] = castLocalShadow && shadowSlotsAssigned < 4 ? shadowSlotsAssigned++ : -1;
+      out[o + 15] = 0;
       count++;
     };
 
@@ -542,10 +548,12 @@ export class RacingWorld {
       out[o + 11] = -2.0; // point light sentinel
       out[o + 12] = -2.0;
       out[o + 13] = 2.0;
+      out[o + 14] = -1;
+      out[o + 15] = 0;
       count++;
     };
 
-    // 1. Player & headlight-emitting vehicles first
+    // 1. Player & headlight-emitting vehicles first (top 4 headlights claim MegaLights shadow atlas slots)
     for (let i = 0; i < this.vehicles.length && count < limit; i++) {
       const v = this.vehicles[i];
       if (!v.visible) continue;
@@ -555,12 +563,13 @@ export class RacingWorld {
       const rz = -Math.sin(v.yaw);
 
       if (v.emitHeadlights) {
-        const hlInt = (i === this.playerVehicleId ? 76 : 44) * Math.max(night, 0.08);
-        const range = i === this.playerVehicleId ? 85 : 52;
+        const hlInt = (i === this.playerVehicleId ? 82 : 48) * Math.max(night, 0.08);
+        const range = i === this.playerVehicleId ? 95 : 58;
         const bx = v.x + fx * 2.18;
         const bz = v.z + fz * 2.18;
-        pushSpot(bx - rx * 0.66, v.y + 0.56, bz - rz * 0.66, fx - rx * 0.04, -0.025, fz - rz * 0.04, 1.0, 0.94, 0.84, hlInt, range, 0.83, 0.93);
-        pushSpot(bx + rx * 0.66, v.y + 0.56, bz + rz * 0.66, fx + rx * 0.04, -0.025, fz + rz * 0.04, 1.0, 0.94, 0.84, hlInt, range, 0.83, 0.93);
+        const wantShadow = shadowSlotsAssigned < 4;
+        pushSpot(bx - rx * 0.66, v.y + 0.56, bz - rz * 0.66, fx - rx * 0.04, -0.025, fz - rz * 0.04, 1.0, 0.94, 0.84, hlInt, range, 0.82, 0.93, wantShadow);
+        pushSpot(bx + rx * 0.66, v.y + 0.56, bz + rz * 0.66, fx + rx * 0.04, -0.025, fz + rz * 0.04, 1.0, 0.94, 0.84, hlInt, range, 0.82, 0.93, wantShadow);
       }
       if (v.emitTaillight) {
         const tlInt = (11 + v.braking * 20) * Math.max(night, 0.22);

@@ -21,6 +21,7 @@ struct FrameUniforms {
   screenParams: vec4<f32>,
   shadowParams: vec4<f32>,
   counts: vec4<u32>,
+  lodJitter: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -51,13 +52,30 @@ fn hash31(p: vec3<f32>) -> f32 {
   return fract((q.x + q.y) * q.z);
 }
 
+struct SkyFsOut {
+  @location(0) hdrColor: vec4<f32>,
+  @location(1) velocity: vec2<f32>,
+  @location(2) normalRoughness: vec4<f32>,
+  @location(3) albedoMetal: vec4<f32>,
+  @location(4) reactive: f32,
+};
+
 @fragment
-fn fs_sky(fin: SkyVsOut) -> @location(0) vec4<f32> {
+fn fs_sky(fin: SkyVsOut) -> SkyFsOut {
+  var fout: SkyFsOut;
   let ray = normalize(
     frame.camForward.xyz +
     frame.camRight.xyz * (fin.ndc.x * frame.camRight.w) +
     frame.camUp.xyz * (fin.ndc.y * frame.camUp.w),
   );
+
+  // Exact camera-rotation sky velocity for TSR & Motion Blur
+  let farWorld = frame.cameraPos.xyz + ray * 10000.0;
+  let prevClip = frame.prevViewProj * vec4<f32>(farWorld, 1.0);
+  let currUv = vec2<f32>(fin.ndc.x * 0.5 + 0.5, 0.5 - fin.ndc.y * 0.5);
+  let prevNdc = prevClip.xy / max(prevClip.w, 1e-4);
+  let prevUv = vec2<f32>(prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5);
+  fout.velocity = select(vec2<f32>(0.0), currUv - prevUv, prevClip.w > 0.0);
 
   let h = clamp(ray.y, -1.0, 1.0);
   let horizon = frame.skyHorizonNight.rgb;
@@ -65,18 +83,15 @@ fn fs_sky(fin: SkyVsOut) -> @location(0) vec4<f32> {
   let night = frame.skyHorizonNight.w;
 
   var sky = mix(horizon, zenith, pow(max(h, 0.0), 0.55));
-  // Subtle warm atmospheric city-glow band along the horizon at night/dusk
   let cityGlow = exp(-max(h, 0.0) * 9.5) * vec3<f32>(0.085, 0.062, 0.055) * night;
   sky = sky + cityGlow;
 
-  // Sun / Moon disc + Rayleigh/Mie scattering halo
   let sunDir = normalize(frame.sunDirIntensity.xyz);
   let sd = dot(ray, sunDir);
   let disc = smoothstep(0.9986, 0.9995, sd);
   let halo = pow(max(sd, 0.0), 32.0) * 0.45 + pow(max(sd, 0.0), 4.0) * 0.08;
   sky = sky + frame.sunColorWetness.rgb * frame.sunDirIntensity.w * (disc * 8.0 + halo);
 
-  // Subtle stars at night above the horizon
   if (night > 0.25 && h > 0.06) {
     let cell = floor(ray * 260.0);
     let r = hash31(cell);
@@ -86,5 +101,9 @@ fn fs_sky(fin: SkyVsOut) -> @location(0) vec4<f32> {
 
   let below = mix(horizon, frame.fogColorSpeed.rgb, clamp(-h * 4.0, 0.0, 1.0));
   sky = select(below, sky, h >= 0.0);
-  return vec4<f32>(sky, 1.0);
+  fout.hdrColor = vec4<f32>(max(sky, vec3<f32>(0.0)), 1.0);
+  fout.normalRoughness = vec4<f32>(0.5, 1.0, 0.5, 1.0); // packed (0, 1, 0) normal + roughness 1.0
+  fout.albedoMetal = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+  fout.reactive = 0.0;
+  return fout;
 }

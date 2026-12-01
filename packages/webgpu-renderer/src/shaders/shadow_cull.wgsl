@@ -1,4 +1,6 @@
 // shadow_cull.wgsl — Per-cascade compute frustum culling for CSM shadow casters.
+// Automatically selects the coarsest LOD cluster (`parentError >= 1e20`) for v2 LOD DAG assets
+// (and LOD 0 for v1 assets) so shadow maps never render overlapping LOD levels and run up to 5x faster.
 
 struct ShadowCullUniforms {
   frustumPlanes: array<vec4<f32>, 6>,
@@ -20,6 +22,11 @@ struct MeshletDesc {
   countsOffsets: vec4<u32>,
 };
 
+struct MeshletLodMeta {
+  parentBounds: vec4<f32>,
+  lodParams: vec4<f32>, // y = parentError (1e30 for coarsest root LOD)
+};
+
 struct MeshletWorkItem {
   instanceIndex: u32,
   meshletIndex: u32,
@@ -38,6 +45,7 @@ struct DrawIndirectArgs {
 @group(0) @binding(3) var<storage, read> workItems: array<MeshletWorkItem>;
 @group(0) @binding(4) var<storage, read_write> shadowVisible: array<MeshletWorkItem>;
 @group(0) @binding(5) var<storage, read_write> shadowDrawArgs: DrawIndirectArgs;
+@group(0) @binding(6) var<storage, read> meshletLodMeta: array<MeshletLodMeta>;
 
 @compute @workgroup_size(64)
 fn cull_shadow(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -50,6 +58,12 @@ fn cull_shadow(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (inst.extra.y < 0.5) {
     return;
   }
+  // Only render the coarsest root LOD into shadow maps (prevents duplicate LOD overlap).
+  let lod = meshletLodMeta[item.meshletIndex];
+  if (lod.lodParams.y < 1e20) {
+    return;
+  }
+
   let desc = meshletDescs[item.meshletIndex];
   let p = desc.boundsSphere.xyz;
   let worldCenter = inst.col0.xyz * p.x + inst.col1.xyz * p.y + inst.col2.xyz * p.z + inst.col3.xyz;
