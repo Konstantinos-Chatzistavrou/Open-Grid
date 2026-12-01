@@ -100,9 +100,22 @@ export async function initWebGPU(canvas: HTMLCanvasElement): Promise<WebGPUConte
     }
   }
 
+  // Safely request higher storage/buffer limits (clamped to adapter.limits and 512 MB) so multi-car packs
+  // of 320k-triangle `.ogmesh` v2 models never hit the 128 MB default storage binding cap.
+  const MAX_TARGET_BYTES = 512 * 1024 * 1024;
+  const requiredLimits: Record<string, number> = {};
+  const lim = adapter.limits;
+  if (typeof lim.maxStorageBufferBindingSize === 'number' && lim.maxStorageBufferBindingSize > 128 * 1024 * 1024) {
+    requiredLimits.maxStorageBufferBindingSize = Math.min(MAX_TARGET_BYTES, lim.maxStorageBufferBindingSize);
+  }
+  if (typeof lim.maxBufferSize === 'number' && lim.maxBufferSize > 256 * 1024 * 1024) {
+    requiredLimits.maxBufferSize = Math.min(MAX_TARGET_BYTES, lim.maxBufferSize);
+  }
+
   const device = await adapter.requestDevice({
     label: 'open-grid-webgpu-device',
     requiredFeatures: requiredFeatures as GPUFeatureName[],
+    requiredLimits: Object.keys(requiredLimits).length > 0 ? requiredLimits : undefined,
   });
 
   let lastError: string | null = null;

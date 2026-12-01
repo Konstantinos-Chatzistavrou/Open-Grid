@@ -30,6 +30,7 @@ import type {
   SessionWorldSpec,
   SimFrameSnapshot,
 } from './RenderBackend';
+import { AssetBridge } from './AssetBridge';
 
 function parseHexLinear(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -43,6 +44,7 @@ export class WebGPUGameBackend implements RenderBackend {
   readonly kind = 'webgpu-custom' as const;
 
   renderer: RacingRenderer | null = null;
+  assets: AssetBridge | null = null;
   readonly world = new RacingWorld();
   readonly camera = new RacingCamera();
 
@@ -70,6 +72,7 @@ export class WebGPUGameBackend implements RenderBackend {
       scale: opts.scale,
     });
     this.renderer = renderer;
+    this.assets = new AssetBridge(renderer);
     this.world.setTimeOfDay(opts.atmosphere as TimeOfDayPreset);
 
     this.unitCubeAsset = renderer.registerMeshletAsset(buildUnitCubeOgMesh(), 'og-unit-cube');
@@ -96,11 +99,25 @@ export class WebGPUGameBackend implements RenderBackend {
 
     for (let i = 0; i < worldSpec.vehicles.length; i++) {
       const v = worldSpec.vehicles[i];
+      let bodyAsset = this.fallbackCarAsset;
+      let useSeparateWheels = true;
+      if (this.assets && v.glbPath) {
+        try {
+          bodyAsset = await this.assets.loadGlbAsset(v.glbPath, {
+            paintHex: v.paintHex,
+            pinned: v.isPlayer,
+            label: v.id,
+          });
+          useSeparateWheels = false; // Hero GLBs include their own wheel & brake geometry
+        } catch (err) {
+          console.warn(`[AssetBridge] Failed to stream ${v.glbPath}, using fallback GT mesh:`, err);
+        }
+      }
       const slot = this.world.addVehicle({
-        bodyAsset: this.fallbackCarAsset,
-        wheelAsset: this.wheelAsset,
-        paintTint: parseHexLinear(v.paintHex),
-        bodyYawOffset: v.bodyYawOffset ?? 0,
+        bodyAsset,
+        wheelAsset: useSeparateWheels ? this.wheelAsset : null,
+        paintTint: useSeparateWheels ? parseHexLinear(v.paintHex) : [1, 1, 1],
+        bodyYawOffset: v.bodyYawOffset ?? Math.PI,
         emitHeadlights: v.isPlayer || i < 4,
         emitTaillight: true,
       });
@@ -176,6 +193,8 @@ export class WebGPUGameBackend implements RenderBackend {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.assets?.dispose();
+    this.assets = null;
     this.renderer?.destroy();
     this.renderer = null;
   }

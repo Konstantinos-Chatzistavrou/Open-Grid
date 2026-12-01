@@ -2184,6 +2184,20 @@ export class RacingRenderer {
     return updated;
   }
 
+  /** Removes a meshlet asset from the mega-buffer registry so VRAM stays flat across car/city swaps. */
+  unregisterMeshletAsset(handle: MeshAssetHandle): boolean {
+    if (!this.assets.delete(handle.id)) return false;
+    this.megaDirty = true;
+    this.uploadedStaticVersion = -1;
+    this.uploadedDynamicTopoVersion = -1;
+    return true;
+  }
+
+  /** Exposes TextureArrayManager for custom PBR texture array uploads & LRU eviction. */
+  get textures(): TextureArrayManager {
+    return this.textureArrays;
+  }
+
   private rebuildMegaBuffers(): void {
     if (!this.megaDirty) return;
     this.megaDirty = false;
