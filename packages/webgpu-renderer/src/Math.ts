@@ -524,6 +524,20 @@ export class Matrix4 {
     return this;
   }
 
+  /** Standard [0, 1] depth perspective projection (for spotlight shadow maps: near -> 0.0, far -> 1.0). */
+  makePerspectiveStandardZ(fovYRad: number, aspect: number, near: number, far: number): this {
+    const out = this.elements;
+    const f = 1 / Math.tan(fovYRad * 0.5);
+    const nf = 1 / (near - far);
+    out.fill(0);
+    out[0] = f / Math.max(aspect, 1e-4);
+    out[5] = f;
+    out[10] = far * nf;
+    out[11] = -1;
+    out[14] = far * near * nf;
+    return this;
+  }
+
   /**
    * Standard [0, 1] depth orthographic projection (used for shadow cascades: z in [-near, -far] -> [0, 1]).
    */

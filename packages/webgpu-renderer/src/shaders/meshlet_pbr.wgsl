@@ -81,13 +81,26 @@ struct ContactShadow {
 @group(0) @binding(8) var<storage, read> lights: array<DynamicLight>;
 @group(0) @binding(9) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(10) var shadowSampler: sampler_comparison;
+struct ShadowCascades {
+  vp: array<mat4x4<f32>, 4>,
+  splits: vec4<f32>, // cascade max distances: (14, 42, 115, 280)
+  params: vec4<f32>, // x = mapSize, y = cascadeCount, z = pcssEnabled, w = pad
+};
+
 @group(0) @binding(11) var<storage, read> contactShadows: array<ContactShadow>;
 @group(0) @binding(12) var<storage, read> prevInstances: array<InstanceRecord>;
+@group(0) @binding(13) var<uniform> csm: ShadowCascades;
+@group(0) @binding(14) var<storage, read> clusterLights: array<u32>;
 
 const PI: f32 = 3.14159265;
 const FLAG_DEBUG_MESHLETS: u32 = 4u;
 const FLAG_WET_REFLECTIONS: u32 = 8u;
 const FLAG_LUMEN_INDIRECT: u32 = 128u;
+const FLAG_MEGALIGHTS: u32 = 256u;
+const CLUSTER_GX: u32 = 16u;
+const CLUSTER_GY: u32 = 9u;
+const CLUSTER_GZ: u32 = 24u;
+const CLUSTER_STRIDE_U32: u32 = 32u;
 
 // City layout constants (matches demo / Slice 1 avenue geometry).
 const AVENUE_HALF: f32 = 16.0;
@@ -288,8 +301,21 @@ fn evalLightBRDF(
   return out;
 }
 
-// --------------------------------------------------------------------------- 2-Cascade PCF 3x3 Shadows
-fn sampleCascadePCF(worldPos: vec3<f32>, n: vec3<f32>, lightVP: mat4x4<f32>, layer: i32, biasScale: f32) -> f32 {
+// --------------------------------------------------------------------------- 4-Cascade Texel-Snapped PCSS Shadows
+fn vogelDisk(idx: u32, count: u32, phi: f32) -> vec2<f32> {
+  let r = sqrt((f32(idx) + 0.5) / f32(count));
+  let theta = f32(idx) * 2.39996323 + phi;
+  return vec2<f32>(cos(theta), sin(theta)) * r;
+}
+
+fn sampleCascadePCSS(
+  worldPos: vec3<f32>,
+  n: vec3<f32>,
+  lightVP: mat4x4<f32>,
+  layer: i32,
+  biasScale: f32,
+  pixelPos: vec2<f32>,
+) -> f32 {
   let biasedPos = worldPos + n * biasScale;
   let sc = lightVP * vec4<f32>(biasedPos, 1.0);
   let ndc = sc.xyz / max(sc.w, 1e-5);
@@ -297,38 +323,74 @@ fn sampleCascadePCF(worldPos: vec3<f32>, n: vec3<f32>, lightVP: mat4x4<f32>, lay
   let depth = ndc.z;
   let inBounds = uv.x >= 0.01 && uv.x <= 0.99 && uv.y >= 0.01 && uv.y <= 0.99 && depth >= 0.0 && depth <= 1.0;
 
-  let invRes = 1.0 / max(frame.shadowParams.z, 256.0);
-  let clampedUv = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
-  let refDepth = clamp(depth - 0.0008, 0.0, 1.0);
+  let mapSize = max(csm.params.x, 256.0);
+  let invRes = 1.0 / mapSize;
+  let clampedUv = clamp(uv, vec2<f32>(0.002), vec2<f32>(0.998));
+  let refDepth = clamp(depth - 0.00075, 0.0, 1.0);
+  let rot = fract(52.9829189 * fract(dot(pixelPos, vec2<f32>(0.06711056, 0.00583715)))) * 6.2831853;
 
-  var acc = 0.0;
-  for (var dy = -1; dy <= 1; dy = dy + 1) {
-    for (var dx = -1; dx <= 1; dx = dx + 1) {
-      let off = vec2<f32>(f32(dx), f32(dy)) * invRes;
-      acc = acc + textureSampleCompareLevel(shadowMap, shadowSampler, clampedUv + off, layer, refDepth);
+  // PCSS Blocker Search (6-tap Vogel disk) -> variable penumbra radius (sharp under tires, soft on tall roofs)
+  var filterRadius = 1.6 * invRes;
+  if (csm.params.z > 0.5) {
+    let searchRadius = select(3.5, 5.5, layer == 0) * invRes;
+    var blockerSum = 0.0;
+    var blockerCount = 0.0;
+    let mapDims = vec2<i32>(i32(mapSize));
+    for (var b = 0u; b < 6u; b = b + 1u) {
+      let suv = clamp(clampedUv + vogelDisk(b, 6u, rot) * searchRadius, vec2<f32>(0.001), vec2<f32>(0.999));
+      let sCoord = clamp(vec2<i32>(suv * mapSize), vec2<i32>(0), mapDims - vec2<i32>(1));
+      let bd = textureLoad(shadowMap, sCoord, layer, 0);
+      if (bd < refDepth) {
+        blockerSum = blockerSum + bd;
+        blockerCount = blockerCount + 1.0;
+      }
+    }
+    if (blockerCount > 0.5) {
+      let avgBlocker = blockerSum / blockerCount;
+      let penumbra = clamp((refDepth - avgBlocker) * 95.0, 0.75, 5.2);
+      filterRadius = penumbra * invRes;
+    } else {
+      return 1.0;
     }
   }
-  let pcf = acc / 9.0;
-  return select(1.0, pcf, inBounds);
+
+  // 9-tap rotated Vogel-disk Poisson PCF
+  var acc = 0.0;
+  for (var i = 0u; i < 9u; i = i + 1u) {
+    let off = vogelDisk(i, 9u, rot) * filterRadius;
+    acc = acc + textureSampleCompareLevel(shadowMap, shadowSampler, clamp(clampedUv + off, vec2<f32>(0.0), vec2<f32>(1.0)), layer, refDepth);
+  }
+  return select(1.0, acc / 9.0, inBounds);
 }
 
-fn evalShadowFactor(worldPos: vec3<f32>, n: vec3<f32>, camDist: f32) -> f32 {
-  let cascades = frame.shadowParams.w;
-  if (cascades < 0.5) {
+fn selectCascadeIndex(camDist: f32, numCascades: u32) -> i32 {
+  var idx = 0i;
+  if (camDist > csm.splits.x && numCascades > 1u) { idx = 1i; }
+  if (camDist > csm.splits.y && numCascades > 2u) { idx = 2i; }
+  if (camDist > csm.splits.z && numCascades > 3u) { idx = 3i; }
+  return idx;
+}
+
+fn evalShadowFactor(worldPos: vec3<f32>, n: vec3<f32>, camDist: f32, pixelPos: vec2<f32>) -> f32 {
+  let numCascades = u32(csm.params.y);
+  if (numCascades == 0u) {
     return 1.0;
   }
-  let split0 = frame.shadowParams.x;
-  let split1 = frame.shadowParams.y;
-  let s0 = sampleCascadePCF(worldPos, n, frame.shadowViewProj0, 0, 0.045);
-  if (cascades < 1.5) {
-    let fade = 1.0 - smoothstep(split0 * 0.80, split0, camDist);
-    return mix(1.0, s0, fade);
+  let cIdx = selectCascadeIndex(camDist, numCascades);
+  let biases = array<f32, 4>(0.045, 0.11, 0.24, 0.50);
+  var s = sampleCascadePCSS(worldPos, n, csm.vp[cIdx], cIdx, biases[cIdx], pixelPos);
+
+  if (cIdx == 0i && numCascades > 1u && camDist > csm.splits.x * 0.82) {
+    let s1 = sampleCascadePCSS(worldPos, n, csm.vp[1], 1i, biases[1], pixelPos);
+    s = mix(s, s1, smoothstep(csm.splits.x * 0.82, csm.splits.x, camDist));
+  } else if (cIdx == 1i && numCascades > 2u && camDist > csm.splits.y * 0.84) {
+    let s2 = sampleCascadePCSS(worldPos, n, csm.vp[2], 2i, biases[2], pixelPos);
+    s = mix(s, s2, smoothstep(csm.splits.y * 0.84, csm.splits.y, camDist));
+  } else if (cIdx == 2i && numCascades > 3u && camDist > csm.splits.z * 0.85) {
+    let s3 = sampleCascadePCSS(worldPos, n, csm.vp[3], 3i, biases[3], pixelPos);
+    s = mix(s, s3, smoothstep(csm.splits.z * 0.85, csm.splits.z, camDist));
   }
-  let s1 = sampleCascadePCF(worldPos, n, frame.shadowViewProj1, 1, 0.14);
-  let blend = smoothstep(split0 * 0.78, split0, camDist);
-  let combined = mix(s0, s1, blend);
-  let farFade = 1.0 - smoothstep(split1 * 0.85, split1, camDist);
-  return mix(1.0, combined, farFade);
+  return mix(s, 1.0, smoothstep(csm.splits.w * 0.85, csm.splits.w, camDist));
 }
 
 // --------------------------------------------------------------------------- Fragment main
@@ -529,10 +591,10 @@ fn fs_main(fin: VsOut) -> FsOut {
     return fout;
   }
 
-  // ------------------------------------------------------------------ Direct sun/moon + 2-cascade shadows
+  // ------------------------------------------------------------------ Direct sun/moon + 4-cascade PCSS shadows
   let sunDir = normalize(frame.sunDirIntensity.xyz);
   let sunRad = frame.sunColorWetness.rgb * frame.sunDirIntensity.w;
-  let shadow = evalShadowFactor(fin.worldPos, n, dist) * contactAo;
+  let shadow = evalShadowFactor(fin.worldPos, n, dist, fin.clipPos.xy) * contactAo;
   var color = evalLightBRDF(n, v, sunDir, sunRad * shadow, albedo, metallic, roughness, clearcoat);
 
   // ------------------------------------------------------------------ Split-sum Hemisphere + Specular IBL
@@ -555,10 +617,24 @@ fn fs_main(fin: VsOut) -> FsOut {
     color = color + sampleSkyIBL(reflDir, 0.06) * ccFres * clearcoat * select(1.15, 0.32, lumenOn) * mix(0.25, 1.0, contactAo);
   }
 
-  // ------------------------------------------------------------------ Dynamic multi-light loop
-  let lightCount = min(frame.counts.y, 16u);
-  for (var i = 0u; i < lightCount; i = i + 1u) {
-    let lt = lights[i];
+  // ------------------------------------------------------------------ Clustered Forward+ (16x9x24 Froxels, 256+ Lights)
+  let fragUv = clamp(fin.clipPos.xy / max(frame.screenParams.xy, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(0.999));
+  let linearViewZ = max(dot(fin.worldPos - frame.cameraPos.xyz, frame.camForward.xyz), 0.25);
+  let cx = min(u32(fragUv.x * f32(CLUSTER_GX)), CLUSTER_GX - 1u);
+  let cy = min(u32(fragUv.y * f32(CLUSTER_GY)), CLUSTER_GY - 1u);
+  let zNorm = clamp(log(linearViewZ / 0.25) / log(360.0 / 0.25), 0.0, 0.999);
+  let cz = min(u32(zNorm * f32(CLUSTER_GZ)), CLUSTER_GZ - 1u);
+  let clusterOff = ((cz * CLUSTER_GY + cy) * CLUSTER_GX + cx) * CLUSTER_STRIDE_U32;
+  let clusterCount = min(clusterLights[clusterOff], 31u);
+  let megaLightsOn = (flags & FLAG_MEGALIGHTS) != 0u;
+
+  for (var ci = 0u; ci < clusterCount; ci = ci + 1u) {
+    let li = clusterLights[clusterOff + 1u + ci];
+    let lt = lights[li];
+    // Skip local shadow-casting lights when MegaLights evaluates them with soft atlas shadows
+    if (megaLightsOn && lt.extra.z >= -0.5) {
+      continue;
+    }
     let maxRange = lt.posRange.w;
     if (maxRange <= 0.001) {
       continue;
@@ -589,20 +665,41 @@ fn fs_main(fin: VsOut) -> FsOut {
 
   color = color + emissive;
 
-  // Height-aware exponential distance fog
+  // Height-aware exponential distance fog (scaled back when 3D Volumetric Fog handles scattering)
   let heightFactor = exp(-max(fin.worldPos.y, 0.0) * 0.006);
   let fogAmt = 1.0 - exp(-dist * frame.groundFogDensity.w * (0.45 + 0.55 * heightFactor));
   let fogTint = mix(frame.fogColorSpeed.rgb, frame.skyHorizonNight.rgb, 0.35);
-  color = mix(color, fogTint, clamp(fogAmt, 0.0, 0.96));
+  color = mix(color, fogTint, clamp(fogAmt * 0.65, 0.0, 0.92));
 
   // Reactive mask for TSR: high on emissive brake/headlights and wet glossy streaks to prevent ghosting
   let emissiveMag = max(emissive.r, max(emissive.g, emissive.b));
   let reactive = clamp(emissiveMag * 0.25 + select(0.0, 0.15, abs(kind - 1.0) < 0.25 && roughness < 0.18), 0.0, 0.95);
 
-  // Debug view: motion vectors visualization when lodJitter.w == 2.0
+  // Debug view 2: motion vectors
   if (abs(frame.lodJitter.w - 2.0) < 0.25) {
     let mvVis = vec3<f32>(abs(fout.velocity.x) * 40.0, abs(fout.velocity.y) * 40.0, 0.05);
     fout.hdrReactive = vec4<f32>(mvVis, 0.95);
+    fout.normalRoughness = vec4<f32>(n, roughness);
+    fout.albedoMetal = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), metallic);
+    return fout;
+  }
+  // Debug view 4: Froxel light heatmap (blue=0 -> cyan -> green -> yellow -> red=16+)
+  if (abs(frame.lodJitter.w - 4.0) < 0.25) {
+    let tHeat = clamp(f32(clusterCount) / 14.0, 0.0, 1.0);
+    let heat = vec3<f32>(smoothstep(0.35, 0.85, tHeat), sin(tHeat * 3.14159), 1.0 - smoothstep(0.15, 0.65, tHeat));
+    fout.hdrReactive = vec4<f32>(mix(color * 0.35, heat * 1.6, 0.72), 0.0);
+    fout.normalRoughness = vec4<f32>(n, roughness);
+    fout.albedoMetal = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), metallic);
+    return fout;
+  }
+  // Debug view 5: 4-Cascade CSM visualization (C0=green, C1=yellow, C2=orange, C3=magenta)
+  if (abs(frame.lodJitter.w - 5.0) < 0.25) {
+    let ci = selectCascadeIndex(dist, u32(csm.params.y));
+    var cCol = vec3<f32>(0.2, 1.0, 0.3);
+    if (ci == 1i) { cCol = vec3<f32>(1.0, 0.95, 0.15); }
+    else if (ci == 2i) { cCol = vec3<f32>(1.0, 0.42, 0.10); }
+    else if (ci == 3i) { cCol = vec3<f32>(0.95, 0.2, 0.95); }
+    fout.hdrReactive = vec4<f32>(mix(color * 0.4, cCol * (0.35 + 0.65 * shadow), 0.68), 0.0);
     fout.normalRoughness = vec4<f32>(n, roughness);
     fout.albedoMetal = vec4<f32>(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)), metallic);
     return fout;

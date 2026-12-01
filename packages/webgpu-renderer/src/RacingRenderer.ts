@@ -26,6 +26,9 @@ import radianceClipmapWgsl from './shaders/radiance_clipmap.wgsl?raw';
 import envCubemapWgsl from './shaders/env_cubemap.wgsl?raw';
 import ssgiWgsl from './shaders/ssgi.wgsl?raw';
 import svgfDenoiseWgsl from './shaders/svgf_denoise.wgsl?raw';
+import froxelCullWgsl from './shaders/froxel_cull.wgsl?raw';
+import megaLightsWgsl from './shaders/megalights.wgsl?raw';
+import volumetricFogWgsl from './shaders/volumetric_fog.wgsl?raw';
 import indirectCompositeWgsl from './shaders/indirect_composite.wgsl?raw';
 import bloomWgsl from './shaders/bloom.wgsl?raw';
 import tsrWgsl from './shaders/tsr.wgsl?raw';
@@ -76,7 +79,25 @@ const ENV_PREFILTER_UNIFORM_BYTES = 32;
 const SSGI_UNIFORM_BYTES = 64;
 const SVGF_UNIFORM_BYTES = 32;
 const SSR_UNIFORM_BYTES = 32;
-const COMPOSITE_UNIFORM_BYTES = 16;
+const NUM_CSM_CASCADES = 4;
+const SHADOW_CASCADES_UNIFORM_BYTES = 288; // 4 x mat4 (256) + splits (16) + params (16)
+const FROXEL_GX = 16;
+const FROXEL_GY = 9;
+const FROXEL_GZ = 24;
+const FROXEL_STRIDE_U32 = 32;
+const FROXEL_UNIFORM_BYTES = 96;
+const CLUSTER_LIGHTS_BYTES = FROXEL_GX * FROXEL_GY * FROXEL_GZ * FROXEL_STRIDE_U32 * 4;
+const LOCAL_SHADOW_ATLAS_SIZE = 2048;
+const LOCAL_SHADOW_MAX = 4;
+const LOCAL_SHADOW_META_STRIDE = 96; // mat4 (64) + rect (16) + info (16)
+const MEGALIGHT_UNIFORM_BYTES = 32;
+const VOL_FOG_W = 160;
+const VOL_FOG_H = 90;
+const VOL_FOG_D = 64;
+const VOL_FOG_UNIFORM_BYTES = 48;
+const VOL_FOG_Z_NEAR = 0.5;
+const VOL_FOG_Z_FAR = 220.0;
+const COMPOSITE_UNIFORM_BYTES = 32;
 const BLUR_UNIFORM_BYTES = 16;
 const HIZ_PARAM_BYTES = 16;
 const WORKGROUP_SIZE = 64;
@@ -89,6 +110,7 @@ const FLAG_DEBUG_MESHLETS = 4;
 const FLAG_WET_REFLECTIONS = 8;
 const FLAG_TWO_PHASE_HIZ = 16;
 const FLAG_LUMEN_INDIRECT = 128;
+const FLAG_MEGALIGHTS = 256;
 
 function patchSubgroupsCull(source: string, useSubgroups: boolean): string {
   if (!useSubgroups) return source;
@@ -162,6 +184,8 @@ export interface RacingRendererOptions {
   enableTsr?: boolean;
   enableSsgi?: boolean;
   enableEnvCube?: boolean;
+  enableMegaLights?: boolean;
+  enableVolumetricFog?: boolean;
   enableSsr?: boolean;
   enableParticles?: boolean;
   enableBloom?: boolean;
@@ -190,6 +214,8 @@ export interface RacingFrameStats {
   readonly tsrEnabled: boolean;
   readonly ssgiEnabled: boolean;
   readonly envCubeEnabled: boolean;
+  readonly megaLightsEnabled: boolean;
+  readonly volFogEnabled: boolean;
 }
 
 async function compileShader(device: GPUDevice, label: string, code: string): Promise<GPUShaderModule> {
@@ -227,13 +253,15 @@ export class RacingRenderer {
   enableTsr: boolean;
   enableSsgi: boolean;
   enableEnvCube: boolean;
+  enableMegaLights: boolean;
+  enableVolumetricFog: boolean;
   enableSsr: boolean;
   enableParticles: boolean;
   enableBloom: boolean;
   enableMotionBlur: boolean;
   enableFxaa: boolean;
   debugMeshlets: boolean;
-  debugViewMode = 0; // 0=final, 1=meshlets, 2=motion vectors, 3=ssgi bounce
+  debugViewMode = 0; // 0=final, 1=meshlets, 2=motion, 3=ssgi, 4=froxels, 5=cascades
 
   private preset: QualityPreset;
   private scaleOverride: number | null;
@@ -277,6 +305,14 @@ export class RacingRenderer {
   private readonly svgfTemporalLayout: GPUBindGroupLayout;
   private readonly svgfAtrousPipeline: GPUComputePipeline;
   private readonly svgfAtrousLayout: GPUBindGroupLayout;
+  private readonly froxelCullPipeline: GPUComputePipeline;
+  private readonly froxelCullLayout: GPUBindGroupLayout;
+  private readonly megaLightsPipeline: GPUComputePipeline;
+  private readonly megaLightsLayout: GPUBindGroupLayout;
+  private readonly volFogInjectPipeline: GPUComputePipeline;
+  private readonly volFogInjectLayout: GPUBindGroupLayout;
+  private readonly volFogIntegratePipeline: GPUComputePipeline;
+  private readonly volFogIntegrateLayout: GPUBindGroupLayout;
   private readonly ssrPipeline: GPURenderPipeline;
   private readonly ssrLayout: GPUBindGroupLayout;
   private readonly indirectCompositePipeline: GPURenderPipeline;
@@ -309,9 +345,18 @@ export class RacingRenderer {
     0, 1, 1, 0,                     // offset 32: phase2 dispatch + candidateCount
     0, 0, 0, 0,                     // offset 48: cull stats
   ]);
-  private readonly shadowUniformBuffers: [GPUBuffer, GPUBuffer];
-  private readonly shadowCullUniformBuffers: [GPUBuffer, GPUBuffer];
-  private readonly shadowDrawArgsBuffers: [GPUBuffer, GPUBuffer];
+  private readonly shadowUniformBuffers: GPUBuffer[];
+  private readonly shadowCullUniformBuffers: GPUBuffer[];
+  private readonly shadowDrawArgsBuffers: GPUBuffer[];
+  private readonly shadowCascadesBuffer: GPUBuffer;
+  private readonly localShadowUniformBuffers: GPUBuffer[];
+  private readonly localShadowCullUniformBuffers: GPUBuffer[];
+  private readonly localShadowDrawArgsBuffers: GPUBuffer[];
+  private readonly localShadowMetaBuffer: GPUBuffer;
+  private readonly froxelUniformBuffer: GPUBuffer;
+  private readonly clusterLightsBuffer: GPUBuffer;
+  private readonly megaLightUniformBuffer: GPUBuffer;
+  private readonly volFogUniformBuffer: GPUBuffer;
   private readonly particleUniformBuffer: GPUBuffer;
   private readonly particleBuffer: GPUBuffer;
   private readonly blurBrightUniformBuffer: GPUBuffer;
@@ -349,7 +394,8 @@ export class RacingRenderer {
   private visibleMeshletBuffer: GPUBuffer;
   private occludedCandidateBuffer: GPUBuffer;
   private phase2VisibleBuffer: GPUBuffer;
-  private shadowVisibleBuffers: [GPUBuffer, GPUBuffer];
+  private shadowVisibleBuffers: GPUBuffer[];
+  private localShadowVisibleBuffers: GPUBuffer[];
   private prevInstancesSynced = false;
 
   private uploadedStaticVersion = -1;
@@ -394,6 +440,16 @@ export class RacingRenderer {
   private svgfTempView!: GPUTextureView;
   private ssrHistoryTex: [GPUTexture, GPUTexture] | null = null;
   private ssrHistoryViews!: [GPUTextureView, GPUTextureView];
+  private megaLightHistoryTex: [GPUTexture, GPUTexture] | null = null;
+  private megaLightHistoryViews!: [GPUTextureView, GPUTextureView];
+  private readonly localShadowAtlasTexture: GPUTexture;
+  private readonly localShadowAtlasView: GPUTextureView;
+  private readonly volFogInjectTex: [GPUTexture, GPUTexture];
+  private readonly volFogInjectStorageViews: [GPUTextureView, GPUTextureView];
+  private readonly volFogInjectSampleViews: [GPUTextureView, GPUTextureView];
+  private readonly volFogAccumTex: GPUTexture;
+  private readonly volFogAccumStorageView: GPUTextureView;
+  private readonly volFogAccumSampleView: GPUTextureView;
   private lumenHistIdx = 0;
   private lumenResetPending = true;
   private halfWidth = 1;
@@ -422,23 +478,26 @@ export class RacingRenderer {
   private hizMipCount = 1;
   private hizReady = false;
 
-  // Shadow map textures
+  // Shadow map textures (4-Cascade CSM)
   private shadowTexture!: GPUTexture;
   private shadowArrayView!: GPUTextureView;
-  private shadowLayerViews!: [GPUTextureView, GPUTextureView];
+  private shadowLayerViews!: GPUTextureView[];
   private shadowCurrentSize = -1;
 
   // Bind groups
   private bindGroupsDirty = true;
   private cullBindGroup!: GPUBindGroup;
-  private shadowCullBindGroups!: [GPUBindGroup, GPUBindGroup];
-  private shadowBindGroups!: [GPUBindGroup, GPUBindGroup];
+  private shadowCullBindGroups!: GPUBindGroup[];
+  private shadowBindGroups!: GPUBindGroup[];
+  private localShadowCullBindGroups!: GPUBindGroup[];
+  private localShadowBindGroups!: GPUBindGroup[];
   private depthPrepassBindGroup!: GPUBindGroup;
   private depthPrepassPhase2BindGroup!: GPUBindGroup;
   private mainBindGroup!: GPUBindGroup;
   private skyBindGroup!: GPUBindGroup;
   private particleComputeBindGroup!: GPUBindGroup;
   private particleRenderBindGroup!: GPUBindGroup;
+  private readonly froxelCullBindGroup: GPUBindGroup;
   private readonly clipmapBindGroup: GPUBindGroup;
   private readonly envCubeRenderBindGroup: GPUBindGroup;
   private readonly envCubePrefilterBindGroups: GPUBindGroup[];
@@ -447,6 +506,9 @@ export class RacingRenderer {
   private svgfAtrousPass1BindGroups!: [GPUBindGroup, GPUBindGroup]; // temp -> hist[write]
   private svgfAtrousPass2BindGroups!: [GPUBindGroup, GPUBindGroup]; // hist[write] -> temp
   private svgfAtrousPass3BindGroups!: [GPUBindGroup, GPUBindGroup]; // temp -> hist[write]
+  private megaLightsBindGroups!: [GPUBindGroup, GPUBindGroup];
+  private volFogInjectBindGroups!: [GPUBindGroup, GPUBindGroup];
+  private readonly volFogIntegrateBindGroups: [GPUBindGroup, GPUBindGroup];
   private ssrBindGroups!: [GPUBindGroup, GPUBindGroup];
   private indirectCompositeBindGroups!: [GPUBindGroup, GPUBindGroup];
   private bloomBrightBindGroup!: GPUBindGroup;
@@ -486,6 +548,19 @@ export class RacingRenderer {
   private readonly ssrBytes = new ArrayBuffer(SSR_UNIFORM_BYTES);
   private readonly ssrF32 = new Float32Array(this.ssrBytes);
   private readonly ssrU32 = new Uint32Array(this.ssrBytes);
+  private readonly froxelBytes = new ArrayBuffer(FROXEL_UNIFORM_BYTES);
+  private readonly froxelF32 = new Float32Array(this.froxelBytes);
+  private readonly froxelU32 = new Uint32Array(this.froxelBytes);
+  private readonly shadowCascadesF32 = new Float32Array(SHADOW_CASCADES_UNIFORM_BYTES / 4);
+  private readonly localShadowMetaBytes = new ArrayBuffer(LOCAL_SHADOW_MAX * LOCAL_SHADOW_META_STRIDE);
+  private readonly localShadowMetaF32 = new Float32Array(this.localShadowMetaBytes);
+  private readonly localShadowMetaU32 = new Uint32Array(this.localShadowMetaBytes);
+  private readonly megaLightBytes = new ArrayBuffer(MEGALIGHT_UNIFORM_BYTES);
+  private readonly megaLightF32 = new Float32Array(this.megaLightBytes);
+  private readonly megaLightU32 = new Uint32Array(this.megaLightBytes);
+  private readonly volFogBytes = new ArrayBuffer(VOL_FOG_UNIFORM_BYTES);
+  private readonly volFogF32 = new Float32Array(this.volFogBytes);
+  private readonly volFogU32 = new Uint32Array(this.volFogBytes);
   private readonly compBytes = new ArrayBuffer(COMPOSITE_UNIFORM_BYTES);
   private readonly compF32 = new Float32Array(this.compBytes);
   private readonly compU32 = new Uint32Array(this.compBytes);
@@ -509,8 +584,8 @@ export class RacingRenderer {
   private readonly prevCamPos: [number, number, number] = [0, 0, 0];
   private readonly shadowView = new Matrix4();
   private readonly shadowProj = new Matrix4();
-  private readonly shadowVP0 = new Matrix4();
-  private readonly shadowVP1 = new Matrix4();
+  private readonly shadowVPs: Matrix4[] = [new Matrix4(), new Matrix4(), new Matrix4(), new Matrix4()];
+  private readonly localShadowVP = new Matrix4();
 
   private frameIndex = 0;
   private lastTimeSec = 0;
@@ -541,6 +616,9 @@ export class RacingRenderer {
       envCubeMod,
       ssgiMod,
       svgfMod,
+      froxelMod,
+      megaMod,
+      volFogMod,
       ssrMod,
       compositeMod,
       bloomMod,
@@ -560,6 +638,9 @@ export class RacingRenderer {
       compileShader(device, 'env_cubemap.wgsl', envCubemapWgsl),
       compileShader(device, 'ssgi.wgsl', ssgiWgsl),
       compileShader(device, 'svgf_denoise.wgsl', svgfDenoiseWgsl),
+      compileShader(device, 'froxel_cull.wgsl', froxelCullWgsl),
+      compileShader(device, 'megalights.wgsl', megaLightsWgsl),
+      compileShader(device, 'volumetric_fog.wgsl', volumetricFogWgsl),
       compileShader(device, 'ssr.wgsl', ssrWgsl),
       compileShader(device, 'indirect_composite.wgsl', indirectCompositeWgsl),
       compileShader(device, 'bloom.wgsl', bloomCode),
@@ -639,6 +720,8 @@ export class RacingRenderer {
         { binding: 10, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
         { binding: 11, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
         { binding: 12, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 13, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 14, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       ],
     });
 
@@ -789,6 +872,71 @@ export class RacingRenderer {
       ],
     });
 
+    const froxelCullLayout = device.createBindGroupLayout({
+      label: 'racing-froxel-cull-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+      ],
+    });
+
+    const megaLightsLayout = device.createBindGroupLayout({
+      label: 'racing-megalights-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'depth' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 8, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 9, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'depth' } },
+        { binding: 10, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'comparison' } },
+        { binding: 11, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'filtering' } },
+        {
+          binding: 12,
+          visibility: GPUShaderStage.COMPUTE,
+          storageTexture: { access: 'write-only', format: 'rgba16float' },
+        },
+      ],
+    });
+
+    const volFogInjectLayout = device.createBindGroupLayout({
+      label: 'racing-volfog-inject-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'comparison' } },
+        { binding: 7, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '3d' } },
+        { binding: 8, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'filtering' } },
+        {
+          binding: 9,
+          visibility: GPUShaderStage.COMPUTE,
+          storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' },
+        },
+      ],
+    });
+
+    const volFogIntegrateLayout = device.createBindGroupLayout({
+      label: 'racing-volfog-integrate-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '3d' } },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' },
+        },
+      ],
+    });
+
     const indirectCompositeLayout = device.createBindGroupLayout({
       label: 'racing-indirect-composite-bgl',
       entries: [
@@ -801,7 +949,9 @@ export class RacingRenderer {
         { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
         { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
-        { binding: 9, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+        { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+        { binding: 11, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
 
@@ -900,6 +1050,10 @@ export class RacingRenderer {
       ssgiPipeline,
       svgfTemporalPipeline,
       svgfAtrousPipeline,
+      froxelCullPipeline,
+      megaLightsPipeline,
+      volFogInjectPipeline,
+      volFogIntegratePipeline,
       ssrPipeline,
       indirectCompositePipeline,
       bloomBrightPipeline,
@@ -1033,6 +1187,29 @@ export class RacingRenderer {
         layout: device.createPipelineLayout({ label: 'racing-svgf-atrous-pl', bindGroupLayouts: [svgfAtrousLayout] }),
         compute: { module: svgfMod, entryPoint: 'cs_svgf_atrous' },
       }),
+      device.createComputePipelineAsync({
+        label: 'racing-froxel-cull-pipeline',
+        layout: device.createPipelineLayout({ label: 'racing-froxel-cull-pl', bindGroupLayouts: [froxelCullLayout] }),
+        compute: { module: froxelMod, entryPoint: 'cs_froxel_cull' },
+      }),
+      device.createComputePipelineAsync({
+        label: 'racing-megalights-pipeline',
+        layout: device.createPipelineLayout({ label: 'racing-megalights-pl', bindGroupLayouts: [megaLightsLayout] }),
+        compute: { module: megaMod, entryPoint: 'cs_megalights' },
+      }),
+      device.createComputePipelineAsync({
+        label: 'racing-volfog-inject-pipeline',
+        layout: device.createPipelineLayout({ label: 'racing-volfog-inject-pl', bindGroupLayouts: [volFogInjectLayout] }),
+        compute: { module: volFogMod, entryPoint: 'cs_fog_inject' },
+      }),
+      device.createComputePipelineAsync({
+        label: 'racing-volfog-integrate-pipeline',
+        layout: device.createPipelineLayout({
+          label: 'racing-volfog-integrate-pl',
+          bindGroupLayouts: [volFogIntegrateLayout],
+        }),
+        compute: { module: volFogMod, entryPoint: 'cs_fog_integrate' },
+      }),
       device.createRenderPipelineAsync({
         label: 'racing-ssr-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-ssr-pl', bindGroupLayouts: [ssrLayout] }),
@@ -1128,6 +1305,14 @@ export class RacingRenderer {
       svgfTemporalLayout,
       svgfAtrousPipeline,
       svgfAtrousLayout,
+      froxelCullPipeline,
+      froxelCullLayout,
+      megaLightsPipeline,
+      megaLightsLayout,
+      volFogInjectPipeline,
+      volFogInjectLayout,
+      volFogIntegratePipeline,
+      volFogIntegrateLayout,
       ssrPipeline,
       ssrLayout,
       indirectCompositePipeline,
@@ -1186,6 +1371,14 @@ export class RacingRenderer {
       svgfTemporalLayout: GPUBindGroupLayout;
       svgfAtrousPipeline: GPUComputePipeline;
       svgfAtrousLayout: GPUBindGroupLayout;
+      froxelCullPipeline: GPUComputePipeline;
+      froxelCullLayout: GPUBindGroupLayout;
+      megaLightsPipeline: GPUComputePipeline;
+      megaLightsLayout: GPUBindGroupLayout;
+      volFogInjectPipeline: GPUComputePipeline;
+      volFogInjectLayout: GPUBindGroupLayout;
+      volFogIntegratePipeline: GPUComputePipeline;
+      volFogIntegrateLayout: GPUBindGroupLayout;
       ssrPipeline: GPURenderPipeline;
       ssrLayout: GPUBindGroupLayout;
       indirectCompositePipeline: GPURenderPipeline;
@@ -1226,6 +1419,8 @@ export class RacingRenderer {
     this.enableTsr = options.enableTsr ?? this.preset.tsrEnabled;
     this.enableSsgi = options.enableSsgi ?? this.preset.ssgiEnabled;
     this.enableEnvCube = options.enableEnvCube ?? this.preset.envCubeFacesPerFrame > 0;
+    this.enableMegaLights = options.enableMegaLights ?? this.preset.megaLightsShadows;
+    this.enableVolumetricFog = options.enableVolumetricFog ?? this.preset.volumetricFog;
     this.enableSsr = options.enableSsr ?? this.preset.ssrReflections;
     this.enableParticles = options.enableParticles ?? this.preset.gpuParticles;
     this.enableBloom = options.enableBloom ?? this.preset.bloom;
@@ -1268,6 +1463,14 @@ export class RacingRenderer {
     this.svgfTemporalLayout = pipes.svgfTemporalLayout;
     this.svgfAtrousPipeline = pipes.svgfAtrousPipeline;
     this.svgfAtrousLayout = pipes.svgfAtrousLayout;
+    this.froxelCullPipeline = pipes.froxelCullPipeline;
+    this.froxelCullLayout = pipes.froxelCullLayout;
+    this.megaLightsPipeline = pipes.megaLightsPipeline;
+    this.megaLightsLayout = pipes.megaLightsLayout;
+    this.volFogInjectPipeline = pipes.volFogInjectPipeline;
+    this.volFogInjectLayout = pipes.volFogInjectLayout;
+    this.volFogIntegratePipeline = pipes.volFogIntegratePipeline;
+    this.volFogIntegrateLayout = pipes.volFogIntegrateLayout;
     this.ssrPipeline = pipes.ssrPipeline;
     this.ssrLayout = pipes.ssrLayout;
     this.indirectCompositePipeline = pipes.indirectCompositePipeline;
@@ -1348,9 +1551,42 @@ export class RacingRenderer {
       d.queue.writeBuffer(b, 0, new Uint32Array([MESHLET_DRAW_VERTICES, 0, 0, 0]));
       return b;
     };
-    this.shadowUniformBuffers = [mkShadowU(0), mkShadowU(1)];
-    this.shadowCullUniformBuffers = [mkShadowCullU(0), mkShadowCullU(1)];
-    this.shadowDrawArgsBuffers = [mkShadowArgs(0), mkShadowArgs(1)];
+    this.shadowUniformBuffers = Array.from({ length: NUM_CSM_CASCADES }, (_, i) => mkShadowU(i));
+    this.shadowCullUniformBuffers = Array.from({ length: NUM_CSM_CASCADES }, (_, i) => mkShadowCullU(i));
+    this.shadowDrawArgsBuffers = Array.from({ length: NUM_CSM_CASCADES }, (_, i) => mkShadowArgs(i));
+    this.shadowCascadesBuffer = d.createBuffer({
+      label: 'racing-shadow-cascades-u',
+      size: SHADOW_CASCADES_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.localShadowUniformBuffers = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) => mkShadowU(10 + i));
+    this.localShadowCullUniformBuffers = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) => mkShadowCullU(10 + i));
+    this.localShadowDrawArgsBuffers = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) => mkShadowArgs(10 + i));
+    this.localShadowMetaBuffer = d.createBuffer({
+      label: 'racing-local-shadow-meta',
+      size: LOCAL_SHADOW_MAX * LOCAL_SHADOW_META_STRIDE,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    this.froxelUniformBuffer = d.createBuffer({
+      label: 'racing-froxel-u',
+      size: FROXEL_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.clusterLightsBuffer = d.createBuffer({
+      label: 'racing-cluster-lights',
+      size: CLUSTER_LIGHTS_BYTES,
+      usage: GPUBufferUsage.STORAGE,
+    });
+    this.megaLightUniformBuffer = d.createBuffer({
+      label: 'racing-megalight-u',
+      size: MEGALIGHT_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.volFogUniformBuffer = d.createBuffer({
+      label: 'racing-volfog-u',
+      size: VOL_FOG_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
 
     this.particleUniformBuffer = d.createBuffer({
       label: 'racing-particle-uniforms',
@@ -1482,9 +1718,84 @@ export class RacingRenderer {
       size: this.workCapacity * 8,
       usage: GPUBufferUsage.STORAGE,
     });
-    this.shadowVisibleBuffers = [
-      d.createBuffer({ label: 'racing-shadow-vis-c0', size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
-      d.createBuffer({ label: 'racing-shadow-vis-c1', size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
+    this.shadowVisibleBuffers = Array.from({ length: NUM_CSM_CASCADES }, (_, i) =>
+      d.createBuffer({ label: `racing-shadow-vis-c${i}`, size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
+    );
+    this.localShadowVisibleBuffers = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) =>
+      d.createBuffer({ label: `racing-local-shadow-vis-${i}`, size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
+    );
+
+    this.froxelCullBindGroup = d.createBindGroup({
+      label: 'racing-froxel-cull-bg',
+      layout: this.froxelCullLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.froxelUniformBuffer } },
+        { binding: 1, resource: { buffer: this.lightBuffer } },
+        { binding: 2, resource: { buffer: this.clusterLightsBuffer } },
+      ],
+    });
+
+    // Dynamic 2048x2048 Local Shadow Atlas (2x2 tiles of 1024^2 for MegaLights headlights)
+    this.localShadowAtlasTexture = d.createTexture({
+      label: 'racing-local-shadow-atlas-2048',
+      size: [LOCAL_SHADOW_ATLAS_SIZE, LOCAL_SHADOW_ATLAS_SIZE],
+      format: 'depth32float',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.localShadowAtlasView = this.localShadowAtlasTexture.createView({ label: 'racing-local-shadow-atlas-view' });
+
+    // True 3D Froxel Volumetric Fog volumes (160x90x64 rgba16float)
+    const vf0 = d.createTexture({
+      label: 'racing-volfog-inject-0',
+      size: [VOL_FOG_W, VOL_FOG_H, VOL_FOG_D],
+      dimension: '3d',
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    const vf1 = d.createTexture({
+      label: 'racing-volfog-inject-1',
+      size: [VOL_FOG_W, VOL_FOG_H, VOL_FOG_D],
+      dimension: '3d',
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.volFogInjectTex = [vf0, vf1];
+    this.volFogInjectStorageViews = [
+      vf0.createView({ label: 'racing-volfog-inj-0-st', dimension: '3d' }),
+      vf1.createView({ label: 'racing-volfog-inj-1-st', dimension: '3d' }),
+    ];
+    this.volFogInjectSampleViews = [
+      vf0.createView({ label: 'racing-volfog-inj-0-sm', dimension: '3d' }),
+      vf1.createView({ label: 'racing-volfog-inj-1-sm', dimension: '3d' }),
+    ];
+    this.volFogAccumTex = d.createTexture({
+      label: 'racing-volfog-accum-3d',
+      size: [VOL_FOG_W, VOL_FOG_H, VOL_FOG_D],
+      dimension: '3d',
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.volFogAccumStorageView = this.volFogAccumTex.createView({ label: 'racing-volfog-accum-st', dimension: '3d' });
+    this.volFogAccumSampleView = this.volFogAccumTex.createView({ label: 'racing-volfog-accum-sm', dimension: '3d' });
+    this.volFogIntegrateBindGroups = [
+      d.createBindGroup({
+        label: 'racing-volfog-int-bg-0',
+        layout: this.volFogIntegrateLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.volFogUniformBuffer } },
+          { binding: 1, resource: this.volFogInjectSampleViews[0] },
+          { binding: 2, resource: this.volFogAccumStorageView },
+        ],
+      }),
+      d.createBindGroup({
+        label: 'racing-volfog-int-bg-1',
+        layout: this.volFogIntegrateLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.volFogUniformBuffer } },
+          { binding: 1, resource: this.volFogInjectSampleViews[1] },
+          { binding: 2, resource: this.volFogAccumStorageView },
+        ],
+      }),
     ];
 
     this.skyBindGroup = d.createBindGroup({
@@ -1595,6 +1906,8 @@ export class RacingRenderer {
     this.enableTsr = next.tsrEnabled;
     this.enableSsgi = next.ssgiEnabled;
     this.enableEnvCube = next.envCubeFacesPerFrame > 0;
+    this.enableMegaLights = next.megaLightsShadows;
+    this.enableVolumetricFog = next.volumetricFog;
     this.enableSsr = next.ssrReflections;
     this.enableParticles = next.gpuParticles;
     this.enableBloom = next.bloom;
@@ -1917,8 +2230,8 @@ export class RacingRenderer {
       this.visibleMeshletBuffer.destroy();
       this.occludedCandidateBuffer.destroy();
       this.phase2VisibleBuffer.destroy();
-      this.shadowVisibleBuffers[0].destroy();
-      this.shadowVisibleBuffers[1].destroy();
+      for (const b of this.shadowVisibleBuffers) b.destroy();
+      for (const b of this.localShadowVisibleBuffers) b.destroy();
       this.workItemBuffer = d.createBuffer({
         label: `racing-work-items-${this.workCapacity}`,
         size: this.workCapacity * 8,
@@ -1939,10 +2252,12 @@ export class RacingRenderer {
         size: this.workCapacity * 8,
         usage: GPUBufferUsage.STORAGE,
       });
-      this.shadowVisibleBuffers = [
-        d.createBuffer({ label: `racing-shadow-vis-c0-${this.workCapacity}`, size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
-        d.createBuffer({ label: `racing-shadow-vis-c1-${this.workCapacity}`, size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
-      ];
+      this.shadowVisibleBuffers = Array.from({ length: NUM_CSM_CASCADES }, (_, i) =>
+        d.createBuffer({ label: `racing-shadow-vis-c${i}-${this.workCapacity}`, size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
+      );
+      this.localShadowVisibleBuffers = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) =>
+        d.createBuffer({ label: `racing-local-shadow-vis-${i}-${this.workCapacity}`, size: this.workCapacity * 8, usage: GPUBufferUsage.STORAGE }),
+      );
       this.bindGroupsDirty = true;
       grew = true;
     }
@@ -1956,8 +2271,8 @@ export class RacingRenderer {
     this.shadowCurrentSize = wanted;
     this.shadowTexture?.destroy();
     this.shadowTexture = this.device.createTexture({
-      label: `racing-csm-${wanted}`,
-      size: [wanted, wanted, 2],
+      label: `racing-csm4-${wanted}`,
+      size: [wanted, wanted, NUM_CSM_CASCADES],
       format: 'depth32float',
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
@@ -1965,12 +2280,11 @@ export class RacingRenderer {
       label: 'racing-csm-array',
       dimension: '2d-array',
       baseArrayLayer: 0,
-      arrayLayerCount: 2,
+      arrayLayerCount: NUM_CSM_CASCADES,
     });
-    this.shadowLayerViews = [
-      this.shadowTexture.createView({ label: 'racing-csm-0', dimension: '2d', baseArrayLayer: 0, arrayLayerCount: 1 }),
-      this.shadowTexture.createView({ label: 'racing-csm-1', dimension: '2d', baseArrayLayer: 1, arrayLayerCount: 1 }),
-    ];
+    this.shadowLayerViews = Array.from({ length: NUM_CSM_CASCADES }, (_, c) =>
+      this.shadowTexture.createView({ label: `racing-csm-${c}`, dimension: '2d', baseArrayLayer: c, arrayLayerCount: 1 }),
+    );
     this.bindGroupsDirty = true;
   }
 
@@ -2015,6 +2329,10 @@ export class RacingRenderer {
     if (this.ssrHistoryTex) {
       this.ssrHistoryTex[0].destroy();
       this.ssrHistoryTex[1].destroy();
+    }
+    if (this.megaLightHistoryTex) {
+      this.megaLightHistoryTex[0].destroy();
+      this.megaLightHistoryTex[1].destroy();
     }
     if (this.tsrHistoryTex) {
       this.tsrHistoryTex[0].destroy();
@@ -2188,6 +2506,24 @@ export class RacingRenderer {
       ssr0.createView({ label: 'racing-ssr-hist-0-view' }),
       ssr1.createView({ label: 'racing-ssr-hist-1-view' }),
     ];
+
+    const ml0 = d.createTexture({
+      label: 'racing-megalight-hist-0',
+      size: [hw, hh],
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    const ml1 = d.createTexture({
+      label: 'racing-megalight-hist-1',
+      size: [hw, hh],
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.megaLightHistoryTex = [ml0, ml1];
+    this.megaLightHistoryViews = [
+      ml0.createView({ label: 'racing-megalight-hist-0-view' }),
+      ml1.createView({ label: 'racing-megalight-hist-1-view' }),
+    ];
     this.lumenResetPending = true;
 
     this.bloomTexA = d.createTexture({
@@ -2354,7 +2690,32 @@ export class RacingRenderer {
       });
     this.ssrBindGroups = [mkSsrBg(this.ssrHistoryViews[1], '0'), mkSsrBg(this.ssrHistoryViews[0], '1')];
 
-    const mkCompBg = (giView: GPUTextureView, ssrView: GPUTextureView, tag: string) =>
+    const mkMegaBg = (histRead: GPUTextureView, outWrite: GPUTextureView, tag: string) =>
+      d.createBindGroup({
+        label: `racing-megalights-bg-${tag}`,
+        layout: this.megaLightsLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.frameUniformBuffer } },
+          { binding: 1, resource: { buffer: this.megaLightUniformBuffer } },
+          { binding: 2, resource: this.depthView },
+          { binding: 3, resource: this.normalRoughView },
+          { binding: 4, resource: this.albedoMetalView },
+          { binding: 5, resource: this.velocityView },
+          { binding: 6, resource: histRead },
+          { binding: 7, resource: { buffer: this.lightBuffer } },
+          { binding: 8, resource: { buffer: this.localShadowMetaBuffer } },
+          { binding: 9, resource: this.localShadowAtlasView },
+          { binding: 10, resource: this.shadowSampler },
+          { binding: 11, resource: this.linearSampler },
+          { binding: 12, resource: outWrite },
+        ],
+      });
+    this.megaLightsBindGroups = [
+      mkMegaBg(this.megaLightHistoryViews[1], this.megaLightHistoryViews[0], '0'),
+      mkMegaBg(this.megaLightHistoryViews[0], this.megaLightHistoryViews[1], '1'),
+    ];
+
+    const mkCompBg = (giView: GPUTextureView, ssrView: GPUTextureView, megaView: GPUTextureView, tag: string) =>
       d.createBindGroup({
         label: `racing-indirect-composite-bg-${tag}`,
         layout: this.indirectCompositeLayout,
@@ -2368,12 +2729,14 @@ export class RacingRenderer {
           { binding: 6, resource: giView },
           { binding: 7, resource: ssrView },
           { binding: 8, resource: this.envCubeSampleView },
-          { binding: 9, resource: this.linearSampler },
+          { binding: 9, resource: megaView },
+          { binding: 10, resource: this.volFogAccumSampleView },
+          { binding: 11, resource: this.linearSampler },
         ],
       });
     this.indirectCompositeBindGroups = [
-      mkCompBg(this.svgfHistoryViews[0], this.ssrHistoryViews[0], '0'),
-      mkCompBg(this.svgfHistoryViews[1], this.ssrHistoryViews[1], '1'),
+      mkCompBg(this.svgfHistoryViews[0], this.ssrHistoryViews[0], this.megaLightHistoryViews[0], '0'),
+      mkCompBg(this.svgfHistoryViews[1], this.ssrHistoryViews[1], this.megaLightHistoryViews[1], '1'),
     ];
 
     this.bloomBrightBindGroup = d.createBindGroup({
@@ -2495,37 +2858,79 @@ export class RacingRenderer {
       ],
     });
 
-    const mkShadowCullBg = (i: 0 | 1) =>
+    const mkShadowCullBg = (uBuf: GPUBuffer, visBuf: GPUBuffer, argsBuf: GPUBuffer, tag: string) =>
       d.createBindGroup({
-        label: `racing-shadow-cull-bg-c${i}`,
+        label: `racing-shadow-cull-bg-${tag}`,
         layout: this.shadowCullLayout,
         entries: [
-          { binding: 0, resource: { buffer: this.shadowCullUniformBuffers[i] } },
+          { binding: 0, resource: { buffer: uBuf } },
           { binding: 1, resource: { buffer: this.instanceBuffer } },
           { binding: 2, resource: { buffer: this.megaDescBuffer } },
           { binding: 3, resource: { buffer: this.workItemBuffer } },
-          { binding: 4, resource: { buffer: this.shadowVisibleBuffers[i] } },
-          { binding: 5, resource: { buffer: this.shadowDrawArgsBuffers[i] } },
+          { binding: 4, resource: { buffer: visBuf } },
+          { binding: 5, resource: { buffer: argsBuf } },
           { binding: 6, resource: { buffer: this.megaLodMetaBuffer } },
         ],
       });
-    this.shadowCullBindGroups = [mkShadowCullBg(0), mkShadowCullBg(1)];
+    this.shadowCullBindGroups = Array.from({ length: NUM_CSM_CASCADES }, (_, i) =>
+      mkShadowCullBg(
+        this.shadowCullUniformBuffers[i],
+        this.shadowVisibleBuffers[i],
+        this.shadowDrawArgsBuffers[i],
+        `c${i}`,
+      ),
+    );
+    this.localShadowCullBindGroups = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) =>
+      mkShadowCullBg(
+        this.localShadowCullUniformBuffers[i],
+        this.localShadowVisibleBuffers[i],
+        this.localShadowDrawArgsBuffers[i],
+        `loc${i}`,
+      ),
+    );
 
-    const mkShadowBg = (i: 0 | 1) =>
+    const mkShadowBg = (uBuf: GPUBuffer, visBuf: GPUBuffer, tag: string) =>
       d.createBindGroup({
-        label: `racing-shadow-bg-c${i}`,
+        label: `racing-shadow-bg-${tag}`,
         layout: this.shadowLayout,
         entries: [
-          { binding: 0, resource: { buffer: this.shadowUniformBuffers[i] } },
+          { binding: 0, resource: { buffer: uBuf } },
           { binding: 1, resource: { buffer: this.instanceBuffer } },
           { binding: 2, resource: { buffer: this.megaVertexBuffer } },
           { binding: 3, resource: { buffer: this.megaDescBuffer } },
           { binding: 4, resource: { buffer: this.megaMeshletVertBuffer } },
           { binding: 5, resource: { buffer: this.megaMeshletTriBuffer } },
-          { binding: 6, resource: { buffer: this.shadowVisibleBuffers[i] } },
+          { binding: 6, resource: { buffer: visBuf } },
         ],
       });
-    this.shadowBindGroups = [mkShadowBg(0), mkShadowBg(1)];
+    this.shadowBindGroups = Array.from({ length: NUM_CSM_CASCADES }, (_, i) =>
+      mkShadowBg(this.shadowUniformBuffers[i], this.shadowVisibleBuffers[i], `c${i}`),
+    );
+    this.localShadowBindGroups = Array.from({ length: LOCAL_SHADOW_MAX }, (_, i) =>
+      mkShadowBg(this.localShadowUniformBuffers[i], this.localShadowVisibleBuffers[i], `loc${i}`),
+    );
+
+    const mkVolInjBg = (prevView: GPUTextureView, outView: GPUTextureView, tag: string) =>
+      d.createBindGroup({
+        label: `racing-volfog-inj-bg-${tag}`,
+        layout: this.volFogInjectLayout,
+        entries: [
+          { binding: 0, resource: { buffer: this.frameUniformBuffer } },
+          { binding: 1, resource: { buffer: this.volFogUniformBuffer } },
+          { binding: 2, resource: { buffer: this.shadowCascadesBuffer } },
+          { binding: 3, resource: { buffer: this.lightBuffer } },
+          { binding: 4, resource: { buffer: this.clusterLightsBuffer } },
+          { binding: 5, resource: this.shadowArrayView },
+          { binding: 6, resource: this.shadowSampler },
+          { binding: 7, resource: prevView },
+          { binding: 8, resource: this.linearSampler },
+          { binding: 9, resource: outView },
+        ],
+      });
+    this.volFogInjectBindGroups = [
+      mkVolInjBg(this.volFogInjectSampleViews[1], this.volFogInjectStorageViews[0], '0'),
+      mkVolInjBg(this.volFogInjectSampleViews[0], this.volFogInjectStorageViews[1], '1'),
+    ];
 
     this.depthPrepassBindGroup = d.createBindGroup({
       label: 'racing-depth-prepass-bg',
@@ -2572,6 +2977,8 @@ export class RacingRenderer {
         { binding: 10, resource: this.shadowSampler },
         { binding: 11, resource: { buffer: this.contactShadowBuffer } },
         { binding: 12, resource: { buffer: this.prevInstanceBuffer } },
+        { binding: 13, resource: { buffer: this.shadowCascadesBuffer } },
+        { binding: 14, resource: { buffer: this.clusterLightsBuffer } },
       ],
     });
   }
@@ -2597,6 +3004,21 @@ export class RacingRenderer {
     ve[12] = Math.round(ve[12] / texelWorld) * texelWorld;
     ve[13] = Math.round(ve[13] / texelWorld) * texelWorld;
     this.shadowProj.makeOrthographic(-radius, radius, -radius, radius, 1.0, 420.0);
+    out.multiplyMatrices(this.shadowProj, this.shadowView);
+  }
+
+  private buildSpotShadowMatrix(
+    out: Matrix4,
+    px: number,
+    py: number,
+    pz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    range: number,
+  ): void {
+    this.shadowView.makeLookAtView([px, py, pz], [px + dx * 10, py + dy * 10, pz + dz * 10], [0, 1, 0]);
+    this.shadowProj.makePerspectiveStandardZ((68 * Math.PI) / 180, 1.0, 0.45, Math.max(range, 10));
     out.multiplyMatrices(this.shadowProj, this.shadowView);
   }
 
@@ -2630,29 +3052,72 @@ export class RacingRenderer {
     world.packContactShadows(this.contactShadowStaging);
     queue.writeBuffer(this.contactShadowBuffer, 0, this.contactShadowStaging);
 
-    // CSM Shadow matrices (2-cascade active until Phase 4 upgrades to 4-cascade PCSS)
+    // 4-Cascade Texel-Snapped PCSS Sun/Moon Shadows
     const atmo = world.atmosphere;
-    const cascades = Math.min(this.preset.shadowCascades, 2);
+    const cascades = Math.min(this.preset.shadowCascades, NUM_CSM_CASCADES);
     const shadowSize = this.preset.shadowMapSize;
-    if (cascades >= 1) {
-      this.buildCascadeMatrix(this.shadowVP0, world.shadowFocus, atmo.sunDirection, 30, shadowSize);
-      this.shadowUniformF32.set(this.shadowVP0.elements, 0);
-      this.shadowUniformU32[16] = 0;
-      queue.writeBuffer(this.shadowUniformBuffers[0], 0, this.shadowUniformF32);
-      this.shadowVP0.extractFrustumPlanes(this.shadowCullF32, 0);
+    const csmRadii = [14, 42, 115, 280] as const;
+    for (let c = 0; c < cascades; c++) {
+      this.buildCascadeMatrix(this.shadowVPs[c], world.shadowFocus, atmo.sunDirection, csmRadii[c], shadowSize);
+      this.shadowUniformF32.set(this.shadowVPs[c].elements, 0);
+      this.shadowUniformU32[16] = c;
+      queue.writeBuffer(this.shadowUniformBuffers[c], 0, this.shadowUniformF32);
+      this.shadowVPs[c].extractFrustumPlanes(this.shadowCullF32, 0);
       this.shadowCullU32[24] = this.totalWorkCount;
-      queue.writeBuffer(this.shadowCullUniformBuffers[0], 0, this.shadowCullF32);
-      queue.writeBuffer(this.shadowDrawArgsBuffers[0], 4, this.zeroOneU32);
+      queue.writeBuffer(this.shadowCullUniformBuffers[c], 0, this.shadowCullF32);
+      queue.writeBuffer(this.shadowDrawArgsBuffers[c], 4, this.zeroOneU32);
+      this.shadowCascadesF32.set(this.shadowVPs[c].elements, c * 16);
     }
-    if (cascades >= 2) {
-      this.buildCascadeMatrix(this.shadowVP1, world.shadowFocus, atmo.sunDirection, 120, shadowSize);
-      this.shadowUniformF32.set(this.shadowVP1.elements, 0);
-      this.shadowUniformU32[16] = 1;
-      queue.writeBuffer(this.shadowUniformBuffers[1], 0, this.shadowUniformF32);
-      this.shadowVP1.extractFrustumPlanes(this.shadowCullF32, 0);
-      this.shadowCullU32[24] = this.totalWorkCount;
-      queue.writeBuffer(this.shadowCullUniformBuffers[1], 0, this.shadowCullF32);
-      queue.writeBuffer(this.shadowDrawArgsBuffers[1], 4, this.zeroOneU32);
+    this.shadowCascadesF32[64] = csmRadii[0];
+    this.shadowCascadesF32[65] = csmRadii[1];
+    this.shadowCascadesF32[66] = csmRadii[2];
+    this.shadowCascadesF32[67] = csmRadii[3];
+    this.shadowCascadesF32[68] = shadowSize;
+    this.shadowCascadesF32[69] = cascades;
+    this.shadowCascadesF32[70] = this.preset.pcssShadows ? 1.0 : 0.0;
+    this.shadowCascadesF32[71] = this.preset.contactShadows ? 1.0 : 0.0;
+    queue.writeBuffer(this.shadowCascadesBuffer, 0, this.shadowCascadesF32);
+
+    // Dynamic Local Shadow Atlas (up to 4 priority local shadow-casting spotlights in 2048^2 2x2 atlas)
+    const useMegaLightsNow = this.enableMegaLights && !this.debugMeshlets && this.debugViewMode === 0;
+    let localShadowCount = 0;
+    this.localShadowMetaU32.fill(0);
+    if (useMegaLightsNow) {
+      for (let li = 0; li < lightCount && localShadowCount < LOCAL_SHADOW_MAX; li++) {
+        const o = li * LIGHT_STRIDE_FLOATS;
+        const tile = this.lightStaging[o + 14];
+        if (tile >= -0.5) {
+          const slot = localShadowCount;
+          this.buildSpotShadowMatrix(
+            this.localShadowVP,
+            this.lightStaging[o],
+            this.lightStaging[o + 1],
+            this.lightStaging[o + 2],
+            this.lightStaging[o + 8],
+            this.lightStaging[o + 9],
+            this.lightStaging[o + 10],
+            this.lightStaging[o + 3],
+          );
+          this.shadowUniformF32.set(this.localShadowVP.elements, 0);
+          this.shadowUniformU32[16] = slot;
+          queue.writeBuffer(this.localShadowUniformBuffers[slot], 0, this.shadowUniformF32);
+          this.localShadowVP.extractFrustumPlanes(this.shadowCullF32, 0);
+          this.shadowCullU32[24] = this.totalWorkCount;
+          queue.writeBuffer(this.localShadowCullUniformBuffers[slot], 0, this.shadowCullF32);
+          queue.writeBuffer(this.localShadowDrawArgsBuffers[slot], 4, this.zeroOneU32);
+
+          const mf = slot * 24;
+          this.localShadowMetaF32.set(this.localShadowVP.elements, mf);
+          this.localShadowMetaF32[mf + 16] = (slot & 1) * 0.5;
+          this.localShadowMetaF32[mf + 17] = (slot >> 1) * 0.5;
+          this.localShadowMetaF32[mf + 18] = 0.5;
+          this.localShadowMetaF32[mf + 19] = 0.5;
+          this.localShadowMetaU32[mf + 20] = li;
+          this.localShadowMetaU32[mf + 21] = 1;
+          localShadowCount++;
+        }
+      }
+      queue.writeBuffer(this.localShadowMetaBuffer, 0, this.localShadowMetaBytes);
     }
 
     // FrameUniforms (592 bytes)
@@ -2663,6 +3128,7 @@ export class RacingRenderer {
     const useSsgiNow = this.enableSsgi && !this.debugMeshlets && (this.debugViewMode === 0 || this.debugViewMode === 3);
     const useEnvCubeNow = this.enableEnvCube && !this.debugMeshlets && this.debugViewMode === 0;
     const useSsrNow = this.enableSsr && !this.debugMeshlets && this.debugViewMode === 0;
+    const useVolFogNow = this.enableVolumetricFog && !this.debugMeshlets && this.debugViewMode === 0;
     const useLumenIndirect = useSsgiNow || useEnvCubeNow || useSsrNow;
     const flags =
       (this.enableConeCulling ? FLAG_CONE_CULL : 0) |
@@ -2670,15 +3136,16 @@ export class RacingRenderer {
       (this.debugMeshlets ? FLAG_DEBUG_MESHLETS : 0) |
       (world.wetness > 0.05 ? FLAG_WET_REFLECTIONS : 0) |
       (useTwoPhase ? FLAG_TWO_PHASE_HIZ : 0) |
-      (useLumenIndirect ? FLAG_LUMEN_INDIRECT : 0);
+      (useLumenIndirect ? FLAG_LUMEN_INDIRECT : 0) |
+      (useMegaLightsNow && localShadowCount > 0 ? FLAG_MEGALIGHTS : 0);
 
     const player = world.vehicles[world.playerVehicleId];
     const playerSpeed = player ? Math.abs(player.speedMs) : 0;
 
     f.set(camera.viewProjectionMatrix.elements, 0);
     f.set(this.frameIndex === 0 ? camera.viewProjectionMatrix.elements : this.prevViewProj, 16);
-    f.set(this.shadowVP0.elements, 32);
-    f.set(this.shadowVP1.elements, 48);
+    f.set(this.shadowVPs[0].elements, 32);
+    f.set(this.shadowVPs[1].elements, 48);
     f.set(camera.frustumPlanes, 64);
 
     f[88] = camera.position.x;
@@ -2948,10 +3415,60 @@ export class RacingRenderer {
       queue.writeBuffer(this.ssrUniformBuffer, 0, this.ssrBytes);
     }
 
+    // Phase 4 Clustered Forward+ Froxel, MegaLights, 3D Volumetric Fog & Composite uniforms
+    this.froxelF32.set(camera.viewMatrix.elements, 0);
+    this.froxelF32[16] = tanHalfFov * camera.aspect;
+    this.froxelF32[17] = tanHalfFov;
+    this.froxelF32[18] = 0.25;
+    this.froxelF32[19] = 360.0;
+    this.froxelU32[20] = FROXEL_GX;
+    this.froxelU32[21] = FROXEL_GY;
+    this.froxelU32[22] = FROXEL_GZ;
+    this.froxelU32[23] = lightCount;
+    queue.writeBuffer(this.froxelUniformBuffer, 0, this.froxelBytes);
+
+    if (useMegaLightsNow && localShadowCount > 0) {
+      this.megaLightF32[0] = this.halfWidth;
+      this.megaLightF32[1] = this.halfHeight;
+      this.megaLightF32[2] = this.renderWidth;
+      this.megaLightF32[3] = this.renderHeight;
+      this.megaLightU32[4] = localShadowCount;
+      this.megaLightU32[5] = this.frameIndex >>> 0;
+      this.megaLightU32[6] = this.lumenResetPending || this.frameIndex === 0 ? 1 : 0;
+      this.megaLightU32[7] = 1;
+      queue.writeBuffer(this.megaLightUniformBuffer, 0, this.megaLightBytes);
+    }
+
+    if (useVolFogNow) {
+      this.volFogU32[0] = VOL_FOG_W;
+      this.volFogU32[1] = VOL_FOG_H;
+      this.volFogU32[2] = VOL_FOG_D;
+      this.volFogU32[3] = this.frameIndex >>> 0;
+      this.volFogF32[4] = VOL_FOG_Z_NEAR;
+      this.volFogF32[5] = VOL_FOG_Z_FAR;
+      this.volFogF32[6] = 0.85;
+      this.volFogF32[7] = this.lumenResetPending || this.frameIndex === 0 ? 1.0 : 0.0;
+      this.volFogU32[8] = FROXEL_GX;
+      this.volFogU32[9] = FROXEL_GY;
+      this.volFogU32[10] = FROXEL_GZ;
+      this.volFogU32[11] = lightCount;
+      queue.writeBuffer(this.volFogUniformBuffer, 0, this.volFogBytes);
+    }
+
     this.compF32[0] = 0.92;
     this.compF32[1] = 1.08;
     this.compF32[2] = 0.85;
-    this.compU32[3] = (useSsgiNow ? 1 : 0) | (useSsrNow ? 2 : 0) | (useEnvCubeNow ? 4 : 0);
+    this.compU32[3] =
+      (useSsgiNow ? 1 : 0) |
+      (useSsrNow ? 2 : 0) |
+      (useEnvCubeNow ? 4 : 0) |
+      (useMegaLightsNow && localShadowCount > 0 ? 8 : 0) |
+      (useVolFogNow ? 16 : 0) |
+      (this.preset.contactShadows ? 32 : 0);
+    this.compF32[4] = VOL_FOG_Z_NEAR;
+    this.compF32[5] = VOL_FOG_Z_FAR;
+    this.compF32[6] = 0;
+    this.compF32[7] = 0;
     queue.writeBuffer(this.compositeUniformBuffer, 0, this.compBytes);
 
     if (useTsrNow) {
@@ -2995,24 +3512,30 @@ export class RacingRenderer {
       this.prevInstancesSynced = true;
     }
 
-    // Pass 1: Compute Culling (Main + CSM Cascades) + GPU Particles Simulation
+    // Pass 1: Compute Culling (Main + 4 CSM Cascades + Local Shadow Atlas + Froxel Light Grid + Particles)
     const cullPass = encoder.beginComputePass({
       label: 'racing-cull-and-sim-pass',
       timestampWrites: this.profiler.cullTimestamps,
     });
+    // Always run 16x9x24 Clustered Forward+ light culling
+    cullPass.setPipeline(this.froxelCullPipeline);
+    cullPass.setBindGroup(0, this.froxelCullBindGroup);
+    cullPass.dispatchWorkgroups(FROXEL_GX / 4, Math.ceil(FROXEL_GY / 4), FROXEL_GZ / 4);
+
     if (workgroups > 0) {
       cullPass.setPipeline(this.cullPipeline);
       cullPass.setBindGroup(0, this.cullBindGroup);
       cullPass.dispatchWorkgroups(workgroups);
-      if (cascades >= 1) {
+      if (cascades > 0 || localShadowCount > 0) {
         cullPass.setPipeline(this.shadowCullPipeline);
-        cullPass.setBindGroup(0, this.shadowCullBindGroups[0]);
-        cullPass.dispatchWorkgroups(workgroups);
-      }
-      if (cascades >= 2) {
-        cullPass.setPipeline(this.shadowCullPipeline);
-        cullPass.setBindGroup(0, this.shadowCullBindGroups[1]);
-        cullPass.dispatchWorkgroups(workgroups);
+        for (let c = 0; c < cascades; c++) {
+          cullPass.setBindGroup(0, this.shadowCullBindGroups[c]);
+          cullPass.dispatchWorkgroups(workgroups);
+        }
+        for (let l = 0; l < localShadowCount; l++) {
+          cullPass.setBindGroup(0, this.localShadowCullBindGroups[l]);
+          cullPass.dispatchWorkgroups(workgroups);
+        }
       }
     }
     if (activeParticles > 0) {
@@ -3022,7 +3545,7 @@ export class RacingRenderer {
     }
     cullPass.end();
 
-    // Pass 2: 2-Cascade CSM Shadows (depth-only indirect)
+    // Pass 2: 4-Cascade CSM Shadows + Dynamic 2048^2 Local Shadow Atlas (1 pass for all 4 headlight tiles!)
     const shadowActive = cascades >= 1 && workgroups > 0;
     if (shadowActive) {
       for (let c = 0; c < cascades; c++) {
@@ -3042,6 +3565,29 @@ export class RacingRenderer {
         sp.drawIndirect(this.shadowDrawArgsBuffers[c], 0);
         sp.end();
       }
+    }
+    if (localShadowCount > 0 && workgroups > 0) {
+      const tileSz = LOCAL_SHADOW_ATLAS_SIZE >> 1; // 1024x1024 per tile in 2x2 grid
+      const lp = encoder.beginRenderPass({
+        label: 'racing-local-shadow-atlas-pass',
+        colorAttachments: [],
+        depthStencilAttachment: {
+          view: this.localShadowAtlasView,
+          depthClearValue: 1.0,
+          depthLoadOp: 'clear',
+          depthStoreOp: 'store',
+        },
+      });
+      lp.setPipeline(this.shadowPipeline);
+      for (let l = 0; l < localShadowCount; l++) {
+        const tx = (l & 1) * tileSz;
+        const ty = (l >> 1) * tileSz;
+        lp.setViewport(tx, ty, tileSz, tileSz, 0, 1);
+        lp.setScissorRect(tx, ty, tileSz, tileSz);
+        lp.setBindGroup(0, this.localShadowBindGroups[l]);
+        lp.drawIndirect(this.localShadowDrawArgsBuffers[l], 0);
+      }
+      lp.end();
     }
 
     const recordHizBuild = (label: string, timestamps?: GPUComputePassTimestampWrites): void => {
@@ -3191,9 +3737,10 @@ export class RacingRenderer {
       );
     }
 
-    // Pass 5a-c (Consolidated single compute pass): Dynamic Car Cubemap + GGX Mips + 3D Clipmap + SSGI + SVGF
-    if ((useEnvCubeNow && envFaceCount > 0) || useSsgiNow) {
-      const lumenPass = encoder.beginComputePass({ label: 'racing-lumen-compute-pass' });
+    // Pass 5a-e (Consolidated single compute pass): EnvCube + Clipmap + SSGI + SVGF + MegaLights + 3D VolFog!
+    const runMegaNow = useMegaLightsNow && localShadowCount > 0;
+    if ((useEnvCubeNow && envFaceCount > 0) || useSsgiNow || runMegaNow || useVolFogNow) {
+      const lumenPass = encoder.beginComputePass({ label: 'racing-lumen-mega-volfog-pass' });
       if (useEnvCubeNow && envFaceCount > 0) {
         lumenPass.setPipeline(this.envCubeRenderPipeline);
         lumenPass.setBindGroup(0, this.envCubeRenderBindGroup);
@@ -3208,13 +3755,13 @@ export class RacingRenderer {
         this.envCubeNeedsFullInit = false;
       }
 
+      const giWGX = Math.ceil(this.halfWidth / 8);
+      const giWGY = Math.ceil(this.halfHeight / 8);
+
       if (useSsgiNow) {
         lumenPass.setPipeline(this.clipmapPipeline);
         lumenPass.setBindGroup(0, this.clipmapBindGroup);
         lumenPass.dispatchWorkgroups(CLIPMAP_W / 4, CLIPMAP_H / 4, CLIPMAP_D / 4);
-
-        const giWGX = Math.ceil(this.halfWidth / 8);
-        const giWGY = Math.ceil(this.halfHeight / 8);
 
         lumenPass.setPipeline(this.ssgiPipeline);
         lumenPass.setBindGroup(0, this.ssgiBindGroup);
@@ -3233,6 +3780,22 @@ export class RacingRenderer {
 
         lumenPass.setBindGroup(0, this.svgfAtrousPass3BindGroups[lumenWriteIdx]);
         lumenPass.dispatchWorkgroups(giWGX, giWGY);
+      }
+
+      if (runMegaNow) {
+        lumenPass.setPipeline(this.megaLightsPipeline);
+        lumenPass.setBindGroup(0, this.megaLightsBindGroups[lumenWriteIdx]);
+        lumenPass.dispatchWorkgroups(giWGX, giWGY);
+      }
+
+      if (useVolFogNow) {
+        lumenPass.setPipeline(this.volFogInjectPipeline);
+        lumenPass.setBindGroup(0, this.volFogInjectBindGroups[lumenWriteIdx]);
+        lumenPass.dispatchWorkgroups(Math.ceil(VOL_FOG_W / 8), Math.ceil(VOL_FOG_H / 4), Math.ceil(VOL_FOG_D / 2));
+
+        lumenPass.setPipeline(this.volFogIntegratePipeline);
+        lumenPass.setBindGroup(0, this.volFogIntegrateBindGroups[lumenWriteIdx]);
+        lumenPass.dispatchWorkgroups(Math.ceil(VOL_FOG_W / 8), Math.ceil(VOL_FOG_H / 8), 1);
       }
       lumenPass.end();
     }
@@ -3448,6 +4011,8 @@ export class RacingRenderer {
       tsrEnabled: this.enableTsr,
       ssgiEnabled: this.enableSsgi,
       envCubeEnabled: this.enableEnvCube,
+      megaLightsEnabled: this.enableMegaLights,
+      volFogEnabled: this.enableVolumetricFog,
     };
   }
 
@@ -3464,6 +4029,10 @@ export class RacingRenderer {
     this.albedoMetalTexture?.destroy();
     this.clipmapTexture.destroy();
     this.envCubeTexture.destroy();
+    this.localShadowAtlasTexture.destroy();
+    this.volFogInjectTex[0].destroy();
+    this.volFogInjectTex[1].destroy();
+    this.volFogAccumTex.destroy();
     this.ssgiRawTexture?.destroy();
     if (this.svgfHistoryTex) {
       this.svgfHistoryTex[0].destroy();
@@ -3473,6 +4042,10 @@ export class RacingRenderer {
     if (this.ssrHistoryTex) {
       this.ssrHistoryTex[0].destroy();
       this.ssrHistoryTex[1].destroy();
+    }
+    if (this.megaLightHistoryTex) {
+      this.megaLightHistoryTex[0].destroy();
+      this.megaLightHistoryTex[1].destroy();
     }
     if (this.tsrHistoryTex) {
       this.tsrHistoryTex[0].destroy();
@@ -3488,17 +4061,25 @@ export class RacingRenderer {
     for (const b of this.envPrefilterUniformBuffers) b.destroy();
     for (const b of this.svgfAtrousUniformBuffers) b.destroy();
     for (const b of [
+      ...this.shadowUniformBuffers,
+      ...this.shadowCullUniformBuffers,
+      ...this.shadowDrawArgsBuffers,
+      ...this.shadowVisibleBuffers,
+      ...this.localShadowUniformBuffers,
+      ...this.localShadowCullUniformBuffers,
+      ...this.localShadowDrawArgsBuffers,
+      ...this.localShadowVisibleBuffers,
+      this.shadowCascadesBuffer,
+      this.localShadowMetaBuffer,
+      this.froxelUniformBuffer,
+      this.clusterLightsBuffer,
+      this.megaLightUniformBuffer,
+      this.volFogUniformBuffer,
       this.frameUniformBuffer,
       this.lightBuffer,
       this.contactShadowBuffer,
       this.cullControlBuffer,
       this.phase2IndirectBuffer,
-      this.shadowUniformBuffers[0],
-      this.shadowUniformBuffers[1],
-      this.shadowCullUniformBuffers[0],
-      this.shadowCullUniformBuffers[1],
-      this.shadowDrawArgsBuffers[0],
-      this.shadowDrawArgsBuffers[1],
       this.particleUniformBuffer,
       this.particleBuffer,
       this.blurBrightUniformBuffer,
@@ -3525,8 +4106,6 @@ export class RacingRenderer {
       this.visibleMeshletBuffer,
       this.occludedCandidateBuffer,
       this.phase2VisibleBuffer,
-      this.shadowVisibleBuffers[0],
-      this.shadowVisibleBuffers[1],
     ]) {
       b.destroy();
     }

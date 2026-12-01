@@ -349,8 +349,16 @@ async function main(): Promise<void> {
       renderer.enableEnvCube = !renderer.enableEnvCube;
       return;
     }
+    if (e.code === 'KeyL') {
+      renderer.enableMegaLights = !renderer.enableMegaLights;
+      return;
+    }
+    if (e.code === 'KeyF') {
+      renderer.enableVolumetricFog = !renderer.enableVolumetricFog;
+      return;
+    }
     if (e.code === 'KeyM') {
-      renderer.debugViewMode = (renderer.debugViewMode + 1) % 4;
+      renderer.debugViewMode = (renderer.debugViewMode + 1) % 6;
       renderer.debugMeshlets = renderer.debugViewMode === 1;
       return;
     }
@@ -463,7 +471,7 @@ async function main(): Promise<void> {
     );
     lines.push(`GPU      ${name} [${gpuInfo.vendor}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`);
     lines.push(
-      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSGI ${mark(s.ssgiEnabled)}  Cube ${mark(s.envCubeEnabled)}  SSR ${mark(renderer.enableSsr)}  Bloom ${mark(renderer.enableBloom)}  MB ${mark(renderer.enableMotionBlur)}`,
+      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSGI ${mark(s.ssgiEnabled)}  Cube ${mark(s.envCubeEnabled)}  MegaL ${mark(s.megaLightsEnabled)}  VolFog ${mark(s.volFogEnabled)}  SSR ${mark(renderer.enableSsr)}`,
     );
     lines.push(
       `Res      Render ${s.renderWidth}×${s.renderHeight} -> Display ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
@@ -489,7 +497,7 @@ async function main(): Promise<void> {
     lines.push(
       `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
     );
-    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · U TSR · I SSGI · E Cube · V SSR · P rain · H Hi-Z · M debug');
+    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · U TSR · I SSGI · L MegaL · F VolFog · E Cube · V SSR · M debug');
     const err = renderer.getLastError();
     lines.push(err ? `⚠ WebGPU error: ${err}` : 'Errors   none');
     return lines.join('\n');
@@ -583,14 +591,38 @@ async function main(): Promise<void> {
       });
     }
 
-    // Pool nearest 8 avenue streetlamp point lights around player
+    // Populate 130+ live Clustered Forward+ dynamic lights:
+    //   - 40 pairs (80) avenue streetlamps ahead & behind
+    //   - 32 colorful neon storefront light pools along both building facades
+    //   - 4 pulsing red/blue emergency strobes ahead on the avenue
     const night = world.atmosphere.nightFactor;
-    const basePair = Math.max(0, Math.floor((-car.z - 18) / lampSpacing) - 1);
-    for (let i = 0; i < 4; i++) {
+    const basePair = Math.max(0, Math.floor((-car.z - 18) / lampSpacing) - 2);
+    let slot = 0;
+    for (let i = 0; i < 40; i++) {
       const z = -((basePair + i) * lampSpacing + 18);
       const inten = 34 * night;
-      world.setAmbientPointLight(i * 2, -14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
-      world.setAmbientPointLight(i * 2 + 1, 14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+      world.setAmbientPointLight(slot++, -14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+      world.setAmbientPointLight(slot++, 14.0, 7.6, z, 1.0, 0.68, 0.32, inten, 38);
+    }
+    const neonPalette: ReadonlyArray<readonly [number, number, number]> = [
+      [0.08, 0.85, 1.4], // electric cyan
+      [1.4, 0.14, 0.65], // underground magenta
+      [1.25, 0.52, 0.08], // amber neon
+      [0.25, 1.15, 0.45], // emerald accent
+    ];
+    for (let i = 0; i < 16; i++) {
+      const z = -((basePair + i) * 24 + 12);
+      const cL = neonPalette[i % neonPalette.length];
+      const cR = neonPalette[(i + 2) % neonPalette.length];
+      const inten = 22 * night;
+      world.setAmbientPointLight(slot++, -17.2, 3.0, z, cL[0], cL[1], cL[2], inten, 24);
+      world.setAmbientPointLight(slot++, 17.2, 3.0, z, cR[0], cR[1], cR[2], inten, 24);
+    }
+    const strobeFlash = Math.sin(tSec * 14.0) > 0 ? 1 : 0;
+    for (let i = 0; i < 2; i++) {
+      const z = car.z - 68 - i * 95;
+      world.setAmbientPointLight(slot++, -11.5, 2.2, z, 1.4, 0.08, 0.12, (12 + 46 * strobeFlash) * night, 34);
+      world.setAmbientPointLight(slot++, -9.8, 2.2, z, 0.10, 0.38, 1.6, (12 + 46 * (1 - strobeFlash)) * night, 34);
     }
 
     world.shadowFocus.set(car.x, 0, car.z - 14);
