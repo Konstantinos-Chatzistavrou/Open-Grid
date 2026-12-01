@@ -32,6 +32,7 @@ interface Slot {
   encoded: boolean; // copy recorded in an encoder that has not been submitted/scheduled yet
   pending: boolean; // mapAsync in flight
   mapped: boolean; // currently mapped (being read synchronously)
+  orphaned: boolean; // destroy() ran while mapAsync was in flight: the promise destroys the buffer
 }
 
 function ema(prev: number | null, sample: number): number {
@@ -95,6 +96,7 @@ export class GpuProfiler {
         encoded: false,
         pending: false,
         mapped: false,
+        orphaned: false,
       });
     }
   }
@@ -104,6 +106,7 @@ export class GpuProfiler {
    * Returns the claimed slot index, or -1 when every slot is still busy (that frame is skipped).
    */
   encodeResolve(encoder: GPUCommandEncoder): number {
+    if (this.destroyed) return -1;
     const index = this.slots.findIndex((s) => !s.encoded && !s.pending && !s.mapped);
     if (index < 0) {
       this.skippedSamples++;
@@ -120,6 +123,20 @@ export class GpuProfiler {
     return index;
   }
 
+  /**
+   * Puts a slot claimed by `encodeResolve` back to idle without scheduling a readback.
+   *
+   * Call this when the encoder that recorded the resolve is abandoned (`encoder.finish()` or
+   * `queue.submit()` threw): the copy never runs, so leaving `encoded = true` would leak the slot
+   * out of the ring forever. Safe to call with -1 or with an index that never became pending.
+   */
+  releaseSlot(index: number): void {
+    if (index < 0 || index >= this.slots.length) return;
+    const slot = this.slots[index];
+    if (slot.pending) return; // a readback owns it now; the promise will free it
+    slot.encoded = false;
+  }
+
   /** Call right after `queue.submit()`. Non-blocking; safe to call with -1. */
   scheduleReadback(index: number): void {
     if (index < 0 || this.destroyed) return;
@@ -130,19 +147,23 @@ export class GpuProfiler {
       .mapAsync(GPUMapMode.READ)
       .then(() => {
         slot.pending = false;
-        if (this.destroyed) return;
+        if (this.destroyed || slot.orphaned) {
+          // destroy() ran while this map was in flight: it is our job to release the buffer.
+          this.disposeSlot(slot);
+          return;
+        }
         slot.mapped = true;
         try {
           this.consume(slot.buffer.getMappedRange(0, STAGING_BYTES));
         } finally {
-          slot.buffer.unmap();
-          slot.mapped = false;
+          this.unmapSlot(slot);
         }
       })
       .catch(() => {
         // Device lost / buffer destroyed / aborted map: just free the slot.
         slot.pending = false;
-        slot.mapped = false;
+        if (this.destroyed || slot.orphaned) this.disposeSlot(slot);
+        else this.unmapSlot(slot);
       });
   }
 
@@ -177,12 +198,40 @@ export class GpuProfiler {
     return this.skippedSamples;
   }
 
+  private unmapSlot(slot: Slot): void {
+    try {
+      if (slot.mapped) slot.buffer.unmap();
+    } catch {
+      // Already unmapped or destroyed: nothing left to do.
+    }
+    slot.mapped = false;
+  }
+
+  /** Releases a staging buffer exactly once, after any in-flight map has settled. */
+  private disposeSlot(slot: Slot): void {
+    this.unmapSlot(slot);
+    try {
+      slot.buffer.destroy();
+    } catch {
+      // Destroyed already (destroy() ran twice, or a prior failure): idempotent by contract.
+    }
+  }
+
   destroy(): void {
+    if (this.destroyed) return;
     this.destroyed = true;
     this.querySet?.destroy();
     this.resolveBuffer?.destroy();
     for (const slot of this.slots) {
-      if (!slot.pending && !slot.mapped) slot.buffer.destroy();
+      slot.encoded = false;
+      if (slot.pending) {
+        // `mapAsync` is still in flight. Destroying the buffer now would reject the map promise and
+        // drop it on the floor: hand ownership to the readback handler instead, so the staging buffer
+        // is destroyed the moment the map settles (resolve or reject) and nothing leaks.
+        slot.orphaned = true;
+        continue;
+      }
+      this.disposeSlot(slot);
     }
     void this.device;
   }

@@ -21,20 +21,52 @@ export function mat4Multiply(out: Float32Array, a: Float32Array, b: Float32Array
   return out;
 }
 
-/** Right-handed view matrix (camera looks down -Z in view space). */
+/**
+ * Right-handed view matrix (camera looks down -Z in view space).
+ *
+ * `up` is only a hint: when it is (nearly) parallel to the view direction the `forward x up` side
+ * vector collapses to zero and the whole matrix degenerates (zero basis -> NaNs downstream once it
+ * is inverted or fed to the frustum extractor). In that case we fall back to an alternate up axis
+ * that is guaranteed to be far from parallel, so the matrix stays finite and orthonormal.
+ */
 export function mat4LookAt(out: Float32Array, eye: Vec3, target: Vec3, up: Vec3): Float32Array {
   let fx = target[0] - eye[0];
   let fy = target[1] - eye[1];
   let fz = target[2] - eye[2];
-  const fl = Math.hypot(fx, fy, fz) || 1;
-  fx /= fl;
-  fy /= fl;
-  fz /= fl;
+  const fl = Math.hypot(fx, fy, fz);
+  if (fl < 1e-9) {
+    // eye == target: no view direction exists. Look down -Z rather than emitting a zero vector.
+    fx = 0;
+    fy = 0;
+    fz = -1;
+  } else {
+    fx /= fl;
+    fy /= fl;
+    fz /= fl;
+  }
   // s = f x up
   let sx = fy * up[2] - fz * up[1];
   let sy = fz * up[0] - fx * up[2];
   let sz = fx * up[1] - fy * up[0];
-  const sl = Math.hypot(sx, sy, sz) || 1;
+  let sl = Math.hypot(sx, sy, sz);
+  if (sl < 1e-6) {
+    // `up` is (nearly) parallel to forward. Pick the world axis least aligned with forward.
+    const ax = Math.abs(fx);
+    const ay = Math.abs(fy);
+    const az = Math.abs(fz);
+    const alt: Vec3 = ay <= ax && ay <= az ? [0, 1, 0] : ax <= az ? [1, 0, 0] : [0, 0, 1];
+    sx = fy * alt[2] - fz * alt[1];
+    sy = fz * alt[0] - fx * alt[2];
+    sz = fx * alt[1] - fy * alt[0];
+    sl = Math.hypot(sx, sy, sz);
+    if (sl < 1e-6) {
+      // Unreachable for a unit forward vector; keep the matrix finite no matter what.
+      sx = 1;
+      sy = 0;
+      sz = 0;
+      sl = 1;
+    }
+  }
   sx /= sl;
   sy /= sl;
   sz /= sl;
@@ -495,6 +527,10 @@ export class Renderer {
   get profilerStats(): ProfilerStats {
     return this.profiler.stats;
   }
+  /** Frames whose GPU readback was dropped because all profiler ring slots were still in flight. */
+  get profilerSkipped(): number {
+    return this.profiler.skipped;
+  }
 
   toggleCamera(): void {
     this.cameraMode = this.cameraMode === 'chase' ? 'orbit' : 'chase';
@@ -671,7 +707,23 @@ export class Renderer {
     renderPass.end();
 
     const slot = this.profiler.encodeResolve(encoder);
-    queue.submit([encoder.finish({ label: `frame-${this.frameIndex}-commands` })]);
+
+    // If recording finished but the command buffer is never submitted, the copy the profiler just
+    // recorded never runs. Release the claimed ring slot immediately, otherwise it stays `encoded`
+    // forever, the ring silently shrinks, and every frame ends up skipped.
+    let commands: GPUCommandBuffer;
+    try {
+      commands = encoder.finish({ label: `frame-${this.frameIndex}-commands` });
+    } catch (error) {
+      this.profiler.releaseSlot(slot);
+      throw error;
+    }
+    try {
+      queue.submit([commands]);
+    } catch (error) {
+      this.profiler.releaseSlot(slot);
+      throw error;
+    }
     this.profiler.scheduleReadback(slot);
 
     this.frameIndex++;
