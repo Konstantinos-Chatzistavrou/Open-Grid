@@ -91,6 +91,11 @@ struct ShadowCascades {
 @group(0) @binding(12) var<storage, read> prevInstances: array<InstanceRecord>;
 @group(0) @binding(13) var<uniform> csm: ShadowCascades;
 @group(0) @binding(14) var<storage, read> clusterLights: array<u32>;
+@group(0) @binding(15) var<storage, read> tangents: array<vec4<f32>>;
+@group(0) @binding(16) var pbrAlbedoArray: texture_2d_array<f32>;
+@group(0) @binding(17) var pbrNormalArray: texture_2d_array<f32>;
+@group(0) @binding(18) var pbrOrmArray: texture_2d_array<f32>;
+@group(0) @binding(19) var anisoSampler: sampler;
 
 const PI: f32 = 3.14159265;
 const FLAG_DEBUG_MESHLETS: u32 = 4u;
@@ -124,6 +129,7 @@ struct VsOut {
   @location(8) @interpolate(flat) carTelemetry: vec2<f32>, // x = speedNorm, y = brakeHeat
   @location(9) currClipUnjittered: vec4<f32>,
   @location(10) prevClipUnjittered: vec4<f32>,
+  @location(11) worldTangent: vec4<f32>,
 };
 
 struct FsOut {
@@ -162,6 +168,7 @@ fn vs_main(
   let mv = vertices[globalVertIdx];
   let lp = mv.posU.xyz;
   let ln = mv.normV.xyz;
+  let lt = tangents[globalVertIdx];
 
   let worldPos = inst.col0.xyz * lp.x + inst.col1.xyz * lp.y + inst.col2.xyz * lp.z + inst.col3.xyz;
   // Exact inverse-transpose for orthogonal-rotation + axis-scale columns: divide each column by |col|^2.
@@ -173,6 +180,7 @@ fn vs_main(
     (inst.col1.xyz / c1Len2) * ln.y +
     (inst.col2.xyz / c2Len2) * ln.z,
   );
+  let worldTan = normalize(inst.col0.xyz * lt.x + inst.col1.xyz * lt.y + inst.col2.xyz * lt.z + vec3<f32>(1e-5, 0.0, 0.0));
 
   let matIndex = u32(inst.extra.w) + (packed >> 16u);
 
@@ -195,6 +203,7 @@ fn vs_main(
   vout.extraInfo = vec4<f32>(inst.extra.x, inst.extra.z, f32(matIndex), f32(item.meshletIndex * 31u + item.instanceIndex));
   vout.halfScale = vec3<f32>(sqrt(c0Len2), sqrt(c1Len2), sqrt(c2Len2));
   vout.carTelemetry = vec2<f32>(inst.col0.w, inst.col1.w);
+  vout.worldTangent = vec4<f32>(worldTan, lt.w);
   return vout;
 }
 
@@ -403,7 +412,7 @@ fn fs_main(fin: VsOut) -> FsOut {
   let prevUv = vec2<f32>(prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5);
   fout.velocity = currUv - prevUv;
 
-  let n = normalize(fin.worldNormal);
+  var n = normalize(fin.worldNormal);
   let toCam = frame.cameraPos.xyz - fin.worldPos;
   let dist = length(toCam);
   let v = toCam / max(dist, 0.0001);
@@ -411,6 +420,9 @@ fn fs_main(fin: VsOut) -> FsOut {
 
   let matIdx = u32(fin.extraInfo.z);
   let mat = materials[matIdx];
+  if (mat.baseColorFactor.a < 0.95) {
+    discard;
+  }
   let kind = fin.tintKind.w;
   let night = frame.skyHorizonNight.w;
   let wetness = frame.sunColorWetness.w;
@@ -471,11 +483,19 @@ fn fs_main(fin: VsOut) -> FsOut {
     let puddleMask = smoothstep(0.40, 0.74, puddleNoise + tyreTrack * 0.14);
     let wetPuddle = puddleMask * wetness * select(0.0, 1.0, isRoad && top && (flags & FLAG_WET_REFLECTIONS) != 0u);
 
-    let asphalt = vec3<f32>(0.017, 0.019, 0.025) * (0.78 + 0.42 * grain) * mix(1.0, 0.48, wetPuddle);
+    let asphaltTex = textureSampleLevel(pbrAlbedoArray, anisoSampler, p.xz * 0.28, 0, 0.0).rgb;
+    let asphaltNorm = textureSampleLevel(pbrNormalArray, anisoSampler, p.xz * 0.28, 0, 0.0).xyz * 2.0 - 1.0;
+    let asphaltOrm = textureSampleLevel(pbrOrmArray, anisoSampler, p.xz * 0.28, 0, 0.0);
+    if (isRoad && top) {
+      let bumpStr = mix(0.28, 0.04, wetPuddle) * gf;
+      n = normalize(n + vec3<f32>(asphaltNorm.x, 0.0, asphaltNorm.y) * bumpStr);
+    }
+
+    let asphalt = mix(vec3<f32>(0.017, 0.019, 0.025) * (0.78 + 0.42 * grain), asphaltTex * 0.24, 0.55 * gf) * mix(1.0, 0.48, wetPuddle);
     let sidewalk = vec3<f32>(0.055, 0.060, 0.072) * (0.86 + 0.28 * grain);
     albedo = mix(select(sidewalk, asphalt, isRoad), paintColor * 0.85, paint);
     metallic = 0.0;
-    roughness = select(0.86, mix(0.46, 0.05, wetPuddle), isRoad);
+    roughness = select(0.86, mix(clamp(asphaltOrm.g * 0.82, 0.24, 0.62), 0.05, wetPuddle), isRoad);
     clearcoat = select(0.0, mix(0.18, 0.96, wetPuddle), isRoad && top);
 
     // Subtle kerb edge darkening at |x| = AVENUE_HALF
@@ -527,13 +547,47 @@ fn fs_main(fin: VsOut) -> FsOut {
       roughness = 0.78;
     }
   } else if (abs(kind - 3.0) < 0.25) {
-    // ---------------------------------------------------------------- AAA Metallic Flake Clearcoat Car Paint
-    if (mat.pbrParams.w > 0.4 && mat.pbrParams.z < 0.1) {
-      let flake = hash21(floor(fin.localPos.xz * 260.0 + fin.localPos.y * 190.0));
-      let sparkle = smoothstep(0.86, 0.99, flake) * (1.0 - smoothstep(4.0, 22.0, dist));
-      roughness = clamp(roughness - sparkle * 0.08, 0.05, 0.95);
-      albedo = albedo * (1.0 + sparkle * 0.35);
-      clearcoat = max(clearcoat, 0.92);
+    // ---------------------------------------------------------------- UE 5.8 Substrate Automotive Multi-Layer PBR
+    let T = normalize(fin.worldTangent.xyz - n * dot(fin.worldTangent.xyz, n) + vec3<f32>(1e-5, 0.0, 0.0));
+    let B = cross(n, T) * fin.worldTangent.w;
+    let albedoLuma = dot(albedo, vec3<f32>(0.3, 0.6, 0.1));
+    let nearCar = 1.0 - smoothstep(4.5, 24.0, dist);
+
+    if (mat.pbrParams.z < 0.1) {
+      if (albedoLuma < 0.11 && metallic < 0.35 && fin.localPos.y < 0.85) {
+        // 2x2 Twill Carbon Fiber (diffuser, splitter, wing, aero trim) from PBR texture_2d_array Layer 1!
+        let cfUv = (fin.localPos.xz + vec2<f32>(fin.localPos.y * 0.5)) * 2.8;
+        let cfCol = textureSampleLevel(pbrAlbedoArray, anisoSampler, cfUv, 1, 0.0).rgb;
+        let cfNorm = textureSampleLevel(pbrNormalArray, anisoSampler, cfUv, 1, 0.0).xyz * 2.0 - 1.0;
+        let cfOrm = textureSampleLevel(pbrOrmArray, anisoSampler, cfUv, 1, 0.0);
+        n = normalize(n + (T * cfNorm.x + B * cfNorm.y) * (0.32 * nearCar));
+        albedo = mix(albedo, cfCol * 0.65, 0.72 * nearCar);
+        roughness = mix(roughness, cfOrm.g, 0.65 * nearCar);
+        clearcoat = max(clearcoat, 0.88);
+      } else if (metallic > 0.72) {
+        // Anisotropic Brushed Alloy (exhaust tips, trim, badging) from PBR texture_2d_array Layer 2!
+        let mUv = fin.uv * 4.0 + fin.localPos.xz * 2.0;
+        let mNorm = textureSampleLevel(pbrNormalArray, anisoSampler, mUv, 2, 0.0).xyz * 2.0 - 1.0;
+        let mOrm = textureSampleLevel(pbrOrmArray, anisoSampler, mUv, 2, 0.0);
+        n = normalize(n + (T * mNorm.x + B * mNorm.y) * (0.18 * nearCar));
+        roughness = clamp(mix(roughness, mOrm.g, 0.45 * nearCar), 0.06, 0.45);
+      } else if (mat.pbrParams.w > 0.35 || roughness < 0.45) {
+        // Substrate Automotive Paint: Metallic Flake + Pearlescent Iridescence + Clearcoat Orange-Peel + Rain Wetness
+        let ndvCar = max(dot(n, v), 0.001);
+        // 1. Pearlescent thin-film iridescence (subtle cool-pearl highlight shift at grazing angles)
+        let pearl = pow(1.0 - ndvCar, 2.8);
+        let pearlTint = mix(albedo * 1.05, albedo * vec3<f32>(0.88, 0.96, 1.18) + vec3<f32>(0.02, 0.03, 0.06), pearl * 0.48);
+        albedo = pearlTint;
+        // 2. Micro-flake metallic sparkle
+        let flake = hash21(floor(fin.localPos.xz * 280.0 + fin.localPos.y * 210.0));
+        let sparkle = smoothstep(0.84, 0.99, flake) * nearCar;
+        albedo = albedo * (1.0 + sparkle * 0.38);
+        roughness = clamp(roughness - sparkle * 0.07 - wetness * 0.05, 0.04, 0.85);
+        // 3. Subtle automotive clearcoat orange-peel micro-normal + rain beading
+        let peel = sin(fin.localPos.x * 95.0) * cos(fin.localPos.z * 95.0 + fin.localPos.y * 65.0);
+        n = normalize(n + (T * peel + B * (peel * 0.7)) * (0.0045 * nearCar));
+        clearcoat = max(clearcoat, mix(0.92, 1.0, wetness));
+      }
     }
   } else if (abs(kind - 4.0) < 0.25) {
     // ---------------------------------------------------------------- Streetlamp posts & emissive heads
@@ -541,13 +595,13 @@ fn fs_main(fin: VsOut) -> FsOut {
       emissive = mat.baseColorFactor.rgb * mat.pbrParams.z * max(night, 0.08);
     }
   } else if (abs(kind - 5.0) < 0.25) {
-    // ---------------------------------------------------------------- Racing wheel assembly: thermal brake rotor glow + speed sheen
+    // ---------------------------------------------------------------- Racing wheel assembly: brushed alloy + ceramic rotor
     let speedNorm = fin.carTelemetry.x;
     let brakeHeat = fin.carTelemetry.y;
     let radial = length(fin.localPos.yz);
-    // Spoke spin-blur softens rim specular roughness at high speed
     if (radial < 0.24 && radial > 0.08) {
-      roughness = mix(roughness, 0.16, speedNorm * 0.65);
+      let rOrm = textureSampleLevel(pbrOrmArray, anisoSampler, fin.localPos.yz * 2.2 + 0.5, 3, 0.0);
+      roughness = mix(rOrm.g, 0.16, speedNorm * 0.65);
     }
     // Glowing ceramic brake disc under hard braking
     if (brakeHeat > 0.05 && radial < 0.19 && radial > 0.07) {

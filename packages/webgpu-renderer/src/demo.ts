@@ -457,6 +457,13 @@ async function main(): Promise<void> {
     setDepthPrepass: (on: boolean) => {
       renderer.enableDepthPrepass = on;
     },
+    setCameraMode: (mode: DemoCameraMode) => {
+      const idx = CAMERA_MODES.indexOf(mode);
+      if (idx >= 0) {
+        camIdx = idx;
+        renderer.invalidateHiZ();
+      }
+    },
   };
   (window as unknown as { __ogRenderer?: typeof diag }).__ogRenderer = diag;
 

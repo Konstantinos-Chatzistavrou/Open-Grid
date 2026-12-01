@@ -13,6 +13,8 @@ export {
   Vector3,
   clamp,
   expLerpAlpha,
+  halton,
+  halton23JitterNdc,
   wrapAngle,
   type EulerOrder,
   type Vec3Tuple,
@@ -28,6 +30,17 @@ export {
   type TimeOfDayPreset,
 } from './Quality.ts';
 export { AdaptiveDRS, type AdaptiveDrsOptions } from './AdaptiveDRS.ts';
+export {
+  TextureArrayManager,
+  VramLruTracker,
+  PBR_LAYER_ASPHALT,
+  PBR_LAYER_CARBON,
+  PBR_LAYER_BRUSHED_ALLOY,
+  PBR_LAYER_CERAMIC_ROTOR,
+  PBR_LAYER_BUILDING_GLASS,
+  type VramBudgetStats,
+  type VramTextureEntry,
+} from './TextureArrayManager.ts';
 export {
   CONTACT_SHADOW_STRIDE_FLOATS,
   DEFAULT_WHEEL_LAYOUT,

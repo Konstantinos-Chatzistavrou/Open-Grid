@@ -30,6 +30,8 @@ import froxelCullWgsl from './shaders/froxel_cull.wgsl?raw';
 import megaLightsWgsl from './shaders/megalights.wgsl?raw';
 import volumetricFogWgsl from './shaders/volumetric_fog.wgsl?raw';
 import indirectCompositeWgsl from './shaders/indirect_composite.wgsl?raw';
+import transparentGlassWgsl from './shaders/transparent_glass.wgsl?raw';
+import skidmarksWgsl from './shaders/skidmarks.wgsl?raw';
 import bloomWgsl from './shaders/bloom.wgsl?raw';
 import tsrWgsl from './shaders/tsr.wgsl?raw';
 import motionBlurWgsl from './shaders/motion_blur.wgsl?raw';
@@ -42,10 +44,12 @@ import {
   MATERIAL_STRIDE,
   MESHLET_DESC_STRIDE,
   MESHLET_LOD_META_STRIDE,
+  MESH_TANGENT_STRIDE,
   MESH_VERTEX_STRIDE,
   type ParsedOgMesh,
 } from './MeshletAsset.ts';
 import { MeshletProfiler, type MeshletProfilerStats } from './MeshletProfiler.ts';
+import { TextureArrayManager } from './TextureArrayManager.ts';
 import { QUALITY_PRESETS, resolvePreset, type QualityPreset, type QualityPresetName } from './Quality.ts';
 import {
   CONTACT_SHADOW_STRIDE_FLOATS,
@@ -65,6 +69,9 @@ const SHADOW_CULL_UNIFORM_BYTES = 112;
 const PARTICLE_UNIFORM_BYTES = 176; // mat4 (64) + 6 x vec4 (96) + vec4<u32> (16)
 const PARTICLE_STRIDE_BYTES = 48; // 3 x vec4<f32>
 const MAX_PARTICLES = 4096;
+const MAX_SKIDMARKS = 1024;
+const SKIDMARK_STRIDE_FLOATS = 16; // 4 x vec4<f32> = 64 bytes
+const SKIDMARK_STRIDE_BYTES = SKIDMARK_STRIDE_FLOATS * 4;
 const POST_UNIFORM_BYTES = 32;
 const TSR_UNIFORM_BYTES = 32;
 const MOTION_BLUR_UNIFORM_BYTES = 32;
@@ -216,6 +223,8 @@ export interface RacingFrameStats {
   readonly envCubeEnabled: boolean;
   readonly megaLightsEnabled: boolean;
   readonly volFogEnabled: boolean;
+  readonly vramUsedMb: number;
+  readonly activeSkidmarks: number;
 }
 
 async function compileShader(device: GPUDevice, label: string, code: string): Promise<GPUShaderModule> {
@@ -317,6 +326,10 @@ export class RacingRenderer {
   private readonly ssrLayout: GPUBindGroupLayout;
   private readonly indirectCompositePipeline: GPURenderPipeline;
   private readonly indirectCompositeLayout: GPUBindGroupLayout;
+  private readonly glassPipeline: GPURenderPipeline;
+  private readonly glassLayout: GPUBindGroupLayout;
+  private readonly skidmarkPipeline: GPURenderPipeline;
+  private readonly skidmarkLayout: GPUBindGroupLayout;
   private readonly bloomBrightPipeline: GPURenderPipeline;
   private readonly bloomBlurPipeline: GPURenderPipeline;
   private readonly bloomLayout: GPUBindGroupLayout;
@@ -359,6 +372,12 @@ export class RacingRenderer {
   private readonly volFogUniformBuffer: GPUBuffer;
   private readonly particleUniformBuffer: GPUBuffer;
   private readonly particleBuffer: GPUBuffer;
+  private readonly skidmarkBuffer: GPUBuffer;
+  private readonly skidmarkStaging = new Float32Array(MAX_SKIDMARKS * SKIDMARK_STRIDE_FLOATS);
+  private skidCursor = 0;
+  private skidActiveCount = 0;
+  private readonly prevRearTirePos = new Map<number, [number, number, number, number, number, number]>();
+  private readonly textureArrays: TextureArrayManager;
   private readonly blurBrightUniformBuffer: GPUBuffer;
   private readonly blurHUniformBuffer: GPUBuffer;
   private readonly blurVUniformBuffer: GPUBuffer;
@@ -384,6 +403,7 @@ export class RacingRenderer {
   private megaMeshletTriBuffer: GPUBuffer;
   private megaMaterialBuffer: GPUBuffer;
   private megaLodMetaBuffer: GPUBuffer;
+  private megaTangentBuffer: GPUBuffer;
 
   // Split Static/Dynamic GPU buffers (static uploaded ONCE, dynamic uploaded as small slice!)
   private instanceCapacity = 256;
@@ -511,6 +531,8 @@ export class RacingRenderer {
   private readonly volFogIntegrateBindGroups: [GPUBindGroup, GPUBindGroup];
   private ssrBindGroups!: [GPUBindGroup, GPUBindGroup];
   private indirectCompositeBindGroups!: [GPUBindGroup, GPUBindGroup];
+  private glassBindGroup!: GPUBindGroup;
+  private readonly skidmarkBindGroup: GPUBindGroup;
   private bloomBrightBindGroup!: GPUBindGroup;
   private bloomHBindGroup!: GPUBindGroup;
   private bloomVBindGroup!: GPUBindGroup;
@@ -621,6 +643,8 @@ export class RacingRenderer {
       volFogMod,
       ssrMod,
       compositeMod,
+      glassMod,
+      skidMod,
       bloomMod,
       tsrMod,
       mbMod,
@@ -643,6 +667,8 @@ export class RacingRenderer {
       compileShader(device, 'volumetric_fog.wgsl', volumetricFogWgsl),
       compileShader(device, 'ssr.wgsl', ssrWgsl),
       compileShader(device, 'indirect_composite.wgsl', indirectCompositeWgsl),
+      compileShader(device, 'transparent_glass.wgsl', transparentGlassWgsl),
+      compileShader(device, 'skidmarks.wgsl', skidmarksWgsl),
       compileShader(device, 'bloom.wgsl', bloomCode),
       compileShader(device, 'tsr.wgsl', tsrWgsl),
       compileShader(device, 'motion_blur.wgsl', motionBlurWgsl),
@@ -701,6 +727,7 @@ export class RacingRenderer {
         { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 6, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
       ],
     });
 
@@ -722,6 +749,11 @@ export class RacingRenderer {
         { binding: 12, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 13, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 14, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
+        { binding: 15, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 16, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+        { binding: 17, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+        { binding: 18, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+        { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
 
@@ -955,6 +987,31 @@ export class RacingRenderer {
       ],
     });
 
+    const glassLayout = device.createBindGroupLayout({
+      label: 'racing-glass-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 6, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: 'cube' } },
+        { binding: 10, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ],
+    });
+
+    const skidmarkLayout = device.createBindGroupLayout({
+      label: 'racing-skidmarks-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+      ],
+    });
+
     const bloomLayout = device.createBindGroupLayout({
       label: 'racing-bloom-bgl',
       entries: [
@@ -1056,6 +1113,8 @@ export class RacingRenderer {
       volFogIntegratePipeline,
       ssrPipeline,
       indirectCompositePipeline,
+      glassPipeline,
+      skidmarkPipeline,
       bloomBrightPipeline,
       bloomBlurPipeline,
       tsrPipeline,
@@ -1228,6 +1287,46 @@ export class RacingRenderer {
         primitive: { topology: 'triangle-list', cullMode: 'none' },
       }),
       device.createRenderPipelineAsync({
+        label: 'racing-glass-pipeline',
+        layout: device.createPipelineLayout({ label: 'racing-glass-pl', bindGroupLayouts: [glassLayout] }),
+        vertex: { module: glassMod, entryPoint: 'vs_glass' },
+        fragment: {
+          module: glassMod,
+          entryPoint: 'fs_glass',
+          targets: [
+            {
+              format: 'rgba16float',
+              blend: {
+                color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              },
+            },
+          ],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none', frontFace: 'ccw' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: false, depthCompare: 'greater' },
+      }),
+      device.createRenderPipelineAsync({
+        label: 'racing-skidmarks-pipeline',
+        layout: device.createPipelineLayout({ label: 'racing-skidmarks-pl', bindGroupLayouts: [skidmarkLayout] }),
+        vertex: { module: skidMod, entryPoint: 'vs_skid' },
+        fragment: {
+          module: skidMod,
+          entryPoint: 'fs_skid',
+          targets: [
+            {
+              format: 'rgba16float',
+              blend: {
+                color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+              },
+            },
+          ],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: false, depthCompare: 'greater-equal' },
+      }),
+      device.createRenderPipelineAsync({
         label: 'racing-bloom-bright-pipeline',
         layout: device.createPipelineLayout({ label: 'racing-bloom-bright-pl', bindGroupLayouts: [bloomLayout] }),
         vertex: { module: bloomMod, entryPoint: 'vs_fullscreen' },
@@ -1317,6 +1416,10 @@ export class RacingRenderer {
       ssrLayout,
       indirectCompositePipeline,
       indirectCompositeLayout,
+      glassPipeline,
+      glassLayout,
+      skidmarkPipeline,
+      skidmarkLayout,
       bloomBrightPipeline,
       bloomBlurPipeline,
       bloomLayout,
@@ -1383,6 +1486,10 @@ export class RacingRenderer {
       ssrLayout: GPUBindGroupLayout;
       indirectCompositePipeline: GPURenderPipeline;
       indirectCompositeLayout: GPUBindGroupLayout;
+      glassPipeline: GPURenderPipeline;
+      glassLayout: GPUBindGroupLayout;
+      skidmarkPipeline: GPURenderPipeline;
+      skidmarkLayout: GPUBindGroupLayout;
       bloomBrightPipeline: GPURenderPipeline;
       bloomBlurPipeline: GPURenderPipeline;
       bloomLayout: GPUBindGroupLayout;
@@ -1475,6 +1582,10 @@ export class RacingRenderer {
     this.ssrLayout = pipes.ssrLayout;
     this.indirectCompositePipeline = pipes.indirectCompositePipeline;
     this.indirectCompositeLayout = pipes.indirectCompositeLayout;
+    this.glassPipeline = pipes.glassPipeline;
+    this.glassLayout = pipes.glassLayout;
+    this.skidmarkPipeline = pipes.skidmarkPipeline;
+    this.skidmarkLayout = pipes.skidmarkLayout;
     this.bloomBrightPipeline = pipes.bloomBrightPipeline;
     this.bloomBlurPipeline = pipes.bloomBlurPipeline;
     this.bloomLayout = pipes.bloomLayout;
@@ -1598,6 +1709,20 @@ export class RacingRenderer {
       size: MAX_PARTICLES * PARTICLE_STRIDE_BYTES,
       usage: GPUBufferUsage.STORAGE,
     });
+    this.skidmarkBuffer = d.createBuffer({
+      label: 'racing-skidmarks-ring',
+      size: MAX_SKIDMARKS * SKIDMARK_STRIDE_BYTES,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    this.skidmarkBindGroup = d.createBindGroup({
+      label: 'racing-skidmarks-bg',
+      layout: this.skidmarkLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.frameUniformBuffer } },
+        { binding: 1, resource: { buffer: this.skidmarkBuffer } },
+      ],
+    });
+    this.textureArrays = new TextureArrayManager(d, 256);
     this.particleComputeBindGroup = d.createBindGroup({
       label: 'racing-particles-cs-bg',
       layout: this.particleComputeLayout,
@@ -1699,6 +1824,7 @@ export class RacingRenderer {
     this.megaMeshletTriBuffer = minStorage('mega-mtris-init', 4);
     this.megaMaterialBuffer = minStorage('mega-mats-init', MATERIAL_STRIDE);
     this.megaLodMetaBuffer = minStorage('mega-lod-meta-init', MESHLET_LOD_META_STRIDE);
+    this.megaTangentBuffer = minStorage('mega-tangents-init', MESH_TANGENT_STRIDE);
 
     this.instanceBuffer = minStorage('racing-instances', this.instanceCapacity * INSTANCE_STRIDE_BYTES);
     this.prevInstanceBuffer = minStorage('racing-prev-instances', this.instanceCapacity * INSTANCE_STRIDE_BYTES);
@@ -1979,6 +2105,7 @@ export class RacingRenderer {
     }
 
     const vertsF32 = new Float32Array(Math.max(1, totalVerts) * 8);
+    const tangentsF32 = new Float32Array(Math.max(1, totalVerts) * 4);
     const descsU32 = new Uint32Array(Math.max(1, totalMeshlets) * 12);
     const lodMetaF32 = new Float32Array(Math.max(1, totalMeshlets) * 8);
     const mVertsU32 = new Uint32Array(Math.max(1, totalMVerts));
@@ -1998,7 +2125,30 @@ export class RacingRenderer {
       entry.materialBase = matCursor;
       entry.meshletCount = h.meshletCount;
 
-      if (h.vertexCount > 0) vertsF32.set(p.vertices, vCursor * 8);
+      if (h.vertexCount > 0) {
+        vertsF32.set(p.vertices, vCursor * 8);
+        if (p.tangents && p.tangents.length >= h.vertexCount * 4) {
+          tangentsF32.set(p.tangents.subarray(0, h.vertexCount * 4), vCursor * 4);
+        } else {
+          // Synthesize orthonormal fallback tangents for v1 assets
+          for (let vi = 0; vi < h.vertexCount; vi++) {
+            const nx = p.vertices[vi * 8 + 4];
+            const ny = p.vertices[vi * 8 + 5];
+            const nz = p.vertices[vi * 8 + 6];
+            const ax = Math.abs(ny) < 0.9 ? 0 : 1;
+            const ay = Math.abs(ny) < 0.9 ? 1 : 0;
+            const tx = ay * nz;
+            const ty = -ax * nz;
+            const tz = ax * ny - ay * nx;
+            const tl = Math.hypot(tx, ty, tz) || 1;
+            const to = (vCursor + vi) * 4;
+            tangentsF32[to] = tx / tl;
+            tangentsF32[to + 1] = ty / tl;
+            tangentsF32[to + 2] = tz / tl;
+            tangentsF32[to + 3] = 1.0;
+          }
+        }
+      }
 
       for (let i = 0; i < h.meshletCount; i++) {
         const src = i * 12;
@@ -2038,6 +2188,7 @@ export class RacingRenderer {
     this.megaMeshletTriBuffer.destroy();
     this.megaMaterialBuffer.destroy();
     this.megaLodMetaBuffer.destroy();
+    this.megaTangentBuffer.destroy();
 
     const d = this.device;
     const upload = (label: string, data: ArrayBufferView): GPUBuffer => {
@@ -2056,6 +2207,7 @@ export class RacingRenderer {
     this.megaMeshletTriBuffer = upload('mega-meshlet-triangles', mTrisU8);
     this.megaMaterialBuffer = upload('mega-materials', matsF32);
     this.megaLodMetaBuffer = upload('mega-lod-meta', lodMetaF32);
+    this.megaTangentBuffer = upload('mega-tangents', tangentsF32);
     this.bindGroupsDirty = true;
   }
 
@@ -2943,6 +3095,7 @@ export class RacingRenderer {
         { binding: 4, resource: { buffer: this.megaMeshletVertBuffer } },
         { binding: 5, resource: { buffer: this.megaMeshletTriBuffer } },
         { binding: 6, resource: { buffer: this.visibleMeshletBuffer } },
+        { binding: 7, resource: { buffer: this.megaMaterialBuffer } },
       ],
     });
 
@@ -2957,6 +3110,7 @@ export class RacingRenderer {
         { binding: 4, resource: { buffer: this.megaMeshletVertBuffer } },
         { binding: 5, resource: { buffer: this.megaMeshletTriBuffer } },
         { binding: 6, resource: { buffer: this.phase2VisibleBuffer } },
+        { binding: 7, resource: { buffer: this.megaMaterialBuffer } },
       ],
     });
 
@@ -2979,6 +3133,29 @@ export class RacingRenderer {
         { binding: 12, resource: { buffer: this.prevInstanceBuffer } },
         { binding: 13, resource: { buffer: this.shadowCascadesBuffer } },
         { binding: 14, resource: { buffer: this.clusterLightsBuffer } },
+        { binding: 15, resource: { buffer: this.megaTangentBuffer } },
+        { binding: 16, resource: this.textureArrays.albedoArrayView },
+        { binding: 17, resource: this.textureArrays.normalArrayView },
+        { binding: 18, resource: this.textureArrays.ormArrayView },
+        { binding: 19, resource: this.textureArrays.anisoSampler },
+      ],
+    });
+
+    this.glassBindGroup = d.createBindGroup({
+      label: 'racing-glass-bg',
+      layout: this.glassLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.frameUniformBuffer } },
+        { binding: 1, resource: { buffer: this.instanceBuffer } },
+        { binding: 2, resource: { buffer: this.megaVertexBuffer } },
+        { binding: 3, resource: { buffer: this.megaDescBuffer } },
+        { binding: 4, resource: { buffer: this.megaMeshletVertBuffer } },
+        { binding: 5, resource: { buffer: this.megaMeshletTriBuffer } },
+        { binding: 6, resource: { buffer: this.megaMaterialBuffer } },
+        { binding: 7, resource: { buffer: this.visibleMeshletBuffer } },
+        { binding: 8, resource: this.hdrView },
+        { binding: 9, resource: this.envCubeSampleView },
+        { binding: 10, resource: this.linearSampler },
       ],
     });
   }
@@ -3022,6 +3199,92 @@ export class RacingRenderer {
     out.multiplyMatrices(this.shadowProj, this.shadowView);
   }
 
+  private updateSkidmarks(world: RacingWorld): void {
+    const queue = this.device.queue;
+    for (let i = 0; i < world.vehicles.length; i++) {
+      const v = world.vehicles[i];
+      if (!v.visible) continue;
+      const fx = -Math.sin(v.yaw);
+      const fz = -Math.cos(v.yaw);
+      const rx = Math.cos(v.yaw);
+      const rz = -Math.sin(v.yaw);
+
+      const lx = v.x - fx * 1.38 - rx * 0.86;
+      const lz = v.z - fz * 1.38 - rz * 0.86;
+      const rxp = v.x - fx * 1.38 + rx * 0.86;
+      const rzp = v.z - fz * 1.38 + rz * 0.86;
+
+      const prev = this.prevRearTirePos.get(v.id);
+      const skidIntensity = Math.max(
+        v.slipRatio * 1.35,
+        v.braking * 0.95,
+        Math.abs(v.speedMs) > 22 && Math.abs(v.steerAngle) > 0.04 ? Math.min(1, Math.abs(v.steerAngle) * 4.5) : 0,
+      );
+
+      if (prev && skidIntensity > 0.14) {
+        const distL = Math.hypot(lx - prev[0], lz - prev[1]);
+        const distR = Math.hypot(rxp - prev[2], rzp - prev[3]);
+        // Only stamp connected ribbon segments (ignore teleports/respawns > 8 m)
+        if (distL > 0.25 && distL < 8.0 && distR > 0.25 && distR < 8.0) {
+          const stamp = (x0: number, z0: number, x1: number, z1: number, prx: number, prz: number): void => {
+            const slot = this.skidCursor;
+            this.skidCursor = (this.skidCursor + 1) % MAX_SKIDMARKS;
+            if (this.skidActiveCount < MAX_SKIDMARKS) this.skidActiveCount++;
+            const o = slot * SKIDMARK_STRIDE_FLOATS;
+            const s = this.skidmarkStaging;
+            s[o] = x0;
+            s[o + 1] = 0;
+            s[o + 2] = z0;
+            s[o + 3] = skidIntensity;
+            s[o + 4] = x1;
+            s[o + 5] = 0;
+            s[o + 6] = z1;
+            s[o + 7] = skidIntensity;
+            s[o + 8] = prx;
+            s[o + 9] = 0;
+            s[o + 10] = prz;
+            s[o + 11] = 0.17; // 34 cm wide racing slick
+            s[o + 12] = rx;
+            s[o + 13] = 0;
+            s[o + 14] = rz;
+            s[o + 15] = world.wetness;
+            queue.writeBuffer(
+              this.skidmarkBuffer,
+              slot * SKIDMARK_STRIDE_BYTES,
+              s.buffer,
+              o * 4,
+              SKIDMARK_STRIDE_BYTES,
+            );
+          };
+          stamp(prev[0], prev[1], lx, lz, prev[4], prev[5]);
+          stamp(prev[2], prev[3], rxp, rzp, prev[4], prev[5]);
+          prev[0] = lx;
+          prev[1] = lz;
+          prev[2] = rxp;
+          prev[3] = rzp;
+          prev[4] = rx;
+          prev[5] = rz;
+        } else if (distL >= 8.0) {
+          prev[0] = lx;
+          prev[1] = lz;
+          prev[2] = rxp;
+          prev[3] = rzp;
+          prev[4] = rx;
+          prev[5] = rz;
+        }
+      } else if (!prev) {
+        this.prevRearTirePos.set(v.id, [lx, lz, rxp, rzp, rx, rz]);
+      } else {
+        prev[0] = lx;
+        prev[1] = lz;
+        prev[2] = rxp;
+        prev[3] = rzp;
+        prev[4] = rx;
+        prev[5] = rz;
+      }
+    }
+  }
+
   // ------------------------------------------------------------------------- Frame Render
   render(world: RacingWorld, camera: RacingCamera, timeSec = performance.now() * 0.001): void {
     if (this.destroyed) return;
@@ -3038,6 +3301,7 @@ export class RacingRenderer {
     this.rebuildMegaBuffers();
     this.syncWorldBuffers(world);
     this.rebuildBindGroupsIfNeeded();
+    this.updateSkidmarks(world);
 
     camera.aspect = this.renderWidth / this.renderHeight;
     camera.updateMatrices();
@@ -3819,7 +4083,7 @@ export class RacingRenderer {
       sp.end();
     }
 
-    // Pass 6b: Indirect Lighting Composite (Direct HDR + Denoised SSGI + Glossy SSR + 256^2 Cubemap IBL)
+    // Pass 6b: Indirect Lighting Composite (Direct HDR + Contact Shadows + MegaLights + SSGI + Glossy SSR + VolFog)
     {
       const compPass = encoder.beginRenderPass({
         label: 'racing-indirect-composite-pass',
@@ -3836,6 +4100,36 @@ export class RacingRenderer {
       compPass.setBindGroup(0, this.indirectCompositeBindGroups[lumenWriteIdx]);
       compPass.draw(3);
       compPass.end();
+    }
+
+    // Pass 6c: Persistent Ring-Buffered Tire Skidmarks + Dedicated Transparent Automotive Glass & Lenses
+    if (!this.debugMeshlets && this.debugViewMode === 0 && (this.skidActiveCount > 0 || workgroups > 0)) {
+      const fwdPass = encoder.beginRenderPass({
+        label: 'racing-skidmarks-and-glass-pass',
+        colorAttachments: [
+          {
+            view: this.hdrCompositeView,
+            loadOp: 'load',
+            storeOp: 'store',
+          },
+        ],
+        depthStencilAttachment: {
+          view: this.depthView,
+          depthLoadOp: 'load',
+          depthStoreOp: 'store',
+        },
+      });
+      if (this.skidActiveCount > 0) {
+        fwdPass.setPipeline(this.skidmarkPipeline);
+        fwdPass.setBindGroup(0, this.skidmarkBindGroup);
+        fwdPass.draw(6, this.skidActiveCount);
+      }
+      if (workgroups > 0) {
+        fwdPass.setPipeline(this.glassPipeline);
+        fwdPass.setBindGroup(0, this.glassBindGroup);
+        fwdPass.drawIndirect(this.cullControlBuffer, 0);
+      }
+      fwdPass.end();
     }
 
     // Save composite lit HDR into prevHdrTexture for next frame's TRUE multi-bounce SSGI!
@@ -4013,6 +4307,8 @@ export class RacingRenderer {
       envCubeEnabled: this.enableEnvCube,
       megaLightsEnabled: this.enableMegaLights,
       volFogEnabled: this.enableVolumetricFog,
+      vramUsedMb: +(this.textureArrays.vram.getStats().usedBytes / (1024 * 1024)).toFixed(1),
+      activeSkidmarks: this.skidActiveCount,
     };
   }
 
@@ -4020,6 +4316,7 @@ export class RacingRenderer {
     if (this.destroyed) return;
     this.destroyed = true;
     this.profiler.destroy();
+    this.textureArrays.destroy();
     this.depthTexture?.destroy();
     this.hdrTexture?.destroy();
     this.hdrCompositeTexture?.destroy();
@@ -4100,6 +4397,8 @@ export class RacingRenderer {
       this.megaMeshletTriBuffer,
       this.megaMaterialBuffer,
       this.megaLodMetaBuffer,
+      this.megaTangentBuffer,
+      this.skidmarkBuffer,
       this.instanceBuffer,
       this.prevInstanceBuffer,
       this.workItemBuffer,

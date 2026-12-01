@@ -32,6 +32,8 @@ const presetArgIdx = process.argv.indexOf('--preset');
 const startPreset = presetArgIdx >= 0 ? process.argv[presetArgIdx + 1] : 'high';
 const todArgIdx = process.argv.indexOf('--tod');
 const startTod = todArgIdx >= 0 ? process.argv[todArgIdx + 1] : 'night';
+const camArgIdx = process.argv.indexOf('--cam');
+const startCam = camArgIdx >= 0 ? process.argv[camArgIdx + 1] : null;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -186,6 +188,10 @@ async function main() {
       throw new Error(`Renderer never produced GPU readback stats. HUD:\n${hud}\nErrors:\n${errors.join('\n')}`);
     }
 
+    if (startCam) {
+      await cdp.evaluate(`window.__ogRenderer.setCameraMode('${startCam}')`);
+      await sleep(300);
+    }
     // Let Hi-Z settle for a few frames
     await sleep(600);
     const highStats = await cdp.evaluate(`window.__ogRenderer.getStats()`);

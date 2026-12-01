@@ -50,6 +50,11 @@ struct MeshletWorkItem {
   meshletIndex: u32,
 };
 
+struct MaterialRecord {
+  baseColorFactor: vec4<f32>,
+  pbrParams: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(0) @binding(1) var<storage, read> instances: array<InstanceRecord>;
 @group(0) @binding(2) var<storage, read> vertices: array<MeshVertex>;
@@ -57,6 +62,7 @@ struct MeshletWorkItem {
 @group(0) @binding(4) var<storage, read> meshletVertices: array<u32>;
 @group(0) @binding(5) var<storage, read> meshletTriangles: array<u32>;
 @group(0) @binding(6) var<storage, read> visibleMeshlets: array<MeshletWorkItem>;
+@group(0) @binding(7) var<storage, read> materials: array<MaterialRecord>;
 
 struct DepthVsOut {
   @invariant @builtin(position) clipPos: vec4<f32>,
@@ -80,7 +86,9 @@ fn vs_depth(
 
   let triCount = (desc.countsOffsets.z >> 8u) & 0xffu;
   let triIdx = vid / 3u;
-  if (triIdx >= triCount) {
+  let mat = materials[u32(inst.extra.w) + (desc.countsOffsets.z >> 16u)];
+  // Skip transparent glass in opaque depth pre-pass so interior & background refract through glass
+  if (triIdx >= triCount || mat.baseColorFactor.a < 0.95) {
     out.clipPos = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     return out;
   }
