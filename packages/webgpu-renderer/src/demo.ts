@@ -60,10 +60,11 @@ function hudText(renderer: Renderer, fps: number): string {
     `Backing  ${renderer.backingWidth}×${renderer.backingHeight}  (?scale=${renderer.scale.toFixed(2)} × dpr ${renderer.devicePixelRatioUsed.toFixed(2)})`,
   );
   lines.push(`Frame    ${fps.toFixed(1)} FPS   CPU submit ${fmt(renderer.cpuSubmitMs, 2)} ms`);
+  const skippedSuffix = `   skipped ${renderer.profilerSkipped}`;
   if (features.timestampQuery) {
-    lines.push(`GPU Cull ${fmt(stats.cullMs)} ms   Render ${fmt(stats.renderMs)} ms   Total ${fmt(stats.totalGpuMs)} ms`);
+    lines.push(`GPU Cull ${fmt(stats.cullMs)} ms   Render ${fmt(stats.renderMs)} ms   Total ${fmt(stats.totalGpuMs)} ms${skippedSuffix}`);
   } else {
-    lines.push('GPU time n/a (timestamp-query unsupported)');
+    lines.push(`GPU time n/a (timestamp-query unsupported)${skippedSuffix}`);
   }
   const visible = stats.visibleInstancesExact;
   if (visible === null) {
@@ -99,7 +100,16 @@ async function main(): Promise<void> {
   let lastHud = 0;
 
   const loop = (now: number): void => {
-    renderer.frame(now);
+    try {
+      renderer.frame(now);
+    } catch (e) {
+      // A failed finish()/submit() releases the profiler ring slot inside frame(); stop cleanly here
+      // instead of spinning on a broken device with an empty canvas.
+      const message = e instanceof Error ? e.message : String(e);
+      hud.textContent = `⚠ frame failed: ${message}`;
+      console.error(e);
+      return;
+    }
     frames++;
     const t = performance.now();
     if (t - windowStart >= 500) {
