@@ -336,8 +336,14 @@ async function main(): Promise<void> {
       renderer.drs.enabled = !renderer.drs.enabled;
       return;
     }
+    if (e.code === 'KeyU') {
+      renderer.enableTsr = !renderer.enableTsr;
+      renderer.invalidateHiZ();
+      return;
+    }
     if (e.code === 'KeyM') {
-      renderer.debugMeshlets = !renderer.debugMeshlets;
+      renderer.debugViewMode = (renderer.debugViewMode + 1) % 3;
+      renderer.debugMeshlets = renderer.debugViewMode === 1;
       return;
     }
     const presetKey: Record<string, QualityPresetName> = {
@@ -345,7 +351,7 @@ async function main(): Promise<void> {
       Digit2: 'medium',
       Digit3: 'high',
       Digit4: 'ultra',
-      Digit5: 'max',
+      Digit5: 'cinematic',
     };
     if (e.code in presetKey) {
       renderer.setPreset(presetKey[e.code]);
@@ -415,6 +421,15 @@ async function main(): Promise<void> {
     setTimeOfDay: (t: TimeOfDayPreset) => world.setTimeOfDay(t),
     setDebugMeshlets: (on: boolean) => {
       renderer.debugMeshlets = on;
+      renderer.debugViewMode = on ? 1 : 0;
+    },
+    setDebugView: (mode: number) => {
+      renderer.debugViewMode = mode;
+      renderer.debugMeshlets = mode === 1;
+    },
+    setTsr: (on: boolean) => {
+      renderer.enableTsr = on;
+      renderer.invalidateHiZ();
     },
     setHiZ: (on: boolean) => {
       renderer.enableHiZ = on;
@@ -440,10 +455,10 @@ async function main(): Promise<void> {
     );
     lines.push(`GPU      ${name} [${gpuInfo.vendor}]${gpuInfo.isFallbackAdapter ? ' ⚠ FALLBACK' : ''}`);
     lines.push(
-      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  Hi-Z ${mark(renderer.enableHiZ)}  SSR ${mark(renderer.enableSsr)}  Particles ${mark(renderer.enableParticles)}  Bloom ${mark(renderer.enableBloom)}  FXAA ${mark(renderer.enableFxaa)}  DRS ${mark(s.drsEnabled)}`,
+      `Pipeline EarlyZ ${mark(renderer.enableDepthPrepass)}  2P-HiZ ${mark(renderer.enableHiZ)}  TSR ${mark(s.tsrEnabled)}  SSR ${mark(renderer.enableSsr)}  Particles ${mark(renderer.enableParticles)}  Bloom ${mark(renderer.enableBloom)}  MB ${mark(renderer.enableMotionBlur)}  DRS ${mark(s.drsEnabled)}`,
     );
     lines.push(
-      `Backing  ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)}×dpr ${s.dprUsed.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
+      `Res      Render ${s.renderWidth}×${s.renderHeight} -> Display ${s.backingWidth}×${s.backingHeight} (scale ${s.effectiveScale.toFixed(2)})   ${fps.toFixed(1)} FPS   CPU ${fmt(s.cpuSubmitMs, 2)} ms`,
     );
     if (features.timestampQuery) {
       lines.push(
@@ -466,7 +481,7 @@ async function main(): Promise<void> {
     lines.push(
       `Pack     6 cars · ${(car.speed * 3.6).toFixed(0)} km/h · ${manual ? 'manual' : 'auto'} · cam ${CAMERA_MODES[camIdx]} · ${activeCarLabel}`,
     );
-    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · V SSR · P rain · Z EarlyZ · H Hi-Z · R DRS · M meshlets');
+    lines.push('Keys     WASD drive · C cam · 1-5 quality · T weather · U TSR · V SSR · P rain · Z EarlyZ · H Hi-Z · R DRS · M debug');
     const err = renderer.getLastError();
     lines.push(err ? `⚠ WebGPU error: ${err}` : 'Errors   none');
     return lines.join('\n');

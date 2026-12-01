@@ -139,22 +139,31 @@ fn ignDither(pixel: vec2<f32>) -> f32 {
   return fract(magic.z * fract(dot(pixel, magic.xy))) - 0.5;
 }
 
+fn sampleRcas(uv: vec2<f32>, center: vec3<f32>, sharpness: f32) -> vec3<f32> {
+  let px = post.invSize;
+  let n = textureSampleLevel(hdrTex, linearSampler, uv + vec2<f32>(0.0, -px.y), 0.0).rgb;
+  let s = textureSampleLevel(hdrTex, linearSampler, uv + vec2<f32>(0.0,  px.y), 0.0).rgb;
+  let w = textureSampleLevel(hdrTex, linearSampler, uv + vec2<f32>(-px.x, 0.0), 0.0).rgb;
+  let e = textureSampleLevel(hdrTex, linearSampler, uv + vec2<f32>( px.x, 0.0), 0.0).rgb;
+
+  let mn = min(center, min(min(n, s), min(w, e)));
+  let mx = max(center, max(max(n, s), max(w, e)));
+  // Adaptive sharpening weight clamped to prevent ringing on high-contrast headlights/windows
+  let lumaMax = max(mx.r, max(mx.g, mx.b));
+  let lumaMin = min(mn.r, min(mn.g, mn.b));
+  let amp = clamp(min(lumaMin, 2.0 - min(lumaMax, 2.0)) / max(lumaMax, 1e-4), 0.0, 1.0);
+  let k = -sharpness * sqrt(amp) * 0.25;
+  let res = (center + (n + s + w + e) * k) / max(1.0 + 4.0 * k, 1e-4);
+  return clamp(res, mn, mx);
+}
+
 @fragment
 fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
   var hdr = sampleHdrFxaa(fin.uv);
 
-  // High-speed peripheral radial motion blur (keeps car and horizon apex crisp)
-  let focus = vec2<f32>(0.5, 0.54);
-  let fromCenter = fin.uv - focus;
-  let edgeWeight = smoothstep(0.24, 0.72, length(fromCenter));
-  let blurAmt = post.speedNorm * edgeWeight * 0.022;
-  if ((post.flags & 8u) != 0u && blurAmt > 0.0012) {
-    var acc = hdr * 0.36;
-    acc = acc + textureSampleLevel(hdrTex, linearSampler, fin.uv - fromCenter * blurAmt * 0.45, 0.0).rgb * 0.26;
-    acc = acc + textureSampleLevel(hdrTex, linearSampler, fin.uv - fromCenter * blurAmt * 0.90, 0.0).rgb * 0.20;
-    acc = acc + textureSampleLevel(hdrTex, linearSampler, fin.uv - fromCenter * blurAmt * 1.40, 0.0).rgb * 0.12;
-    acc = acc + textureSampleLevel(hdrTex, linearSampler, fin.uv - fromCenter * blurAmt * 1.95, 0.0).rgb * 0.06;
-    hdr = acc;
+  // Subtle RCAS sharpening when TSR is active (bit 4)
+  if ((post.flags & 16u) != 0u) {
+    hdr = sampleRcas(fin.uv, hdr, 0.42);
   }
 
   // Real-time wet-road SSR with silky anisotropic vertical asphalt streak filter (5-tap)
@@ -182,7 +191,6 @@ fn fs_post(fin: VsOut) -> @location(0) vec4<f32> {
   hdr = hdr * (1.0 - r2 * (0.12 + 0.14 * clamp(post.speedNorm, 0.0, 1.0)));
 
   // AgX polynomial outputs display-referred sRGB (~gamma 2.2) directly — do NOT double-gamma!
-  // Apply subtle racing punch curve so night skies and wet tarmac stay deep & velvety.
   var mapped = agxTonemap(hdr * post.exposure);
   mapped = pow(mapped, vec3<f32>(1.14));
   mapped = clamp(mapped + vec3<f32>(ignDither(fin.pos.xy) / 255.0), vec3<f32>(0.0), vec3<f32>(1.0));

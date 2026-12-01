@@ -1,26 +1,43 @@
 /**
- * Quality.ts — Racing-specific graphics presets (`low`..`max`) and atmosphere/weather configs
- * tuned for smooth AAA racing frame pacing on integrated and discrete WebGPU hardware.
+ * Quality.ts — Scalable UE 5.8-grade WebGPU racing presets (`low` -> `cinematic`)
+ * plus atmosphere & weather presets.
+ *
+ * Targets on Intel Core i3-1315U Gen12-LP (1920x1080):
+ *   - low / medium / high: 60+ FPS (High <= 15 ms GPU at 75% TSR)
+ *   - ultra / cinematic:   ~30-35+ FPS (<= 30 ms GPU, zero visual compromises, 100+ FPS on dGPU)
  */
 
-export type QualityPresetName = 'low' | 'medium' | 'high' | 'ultra' | 'max';
+export type QualityPresetName = 'low' | 'medium' | 'high' | 'ultra' | 'cinematic';
 
 export interface QualityPreset {
   readonly name: QualityPresetName;
   readonly maxDpr: number;
+  /** Internal render scale before TSR/composite (e.g. 0.75 = 75% -> 100% TSR). */
   readonly renderScale: number;
   readonly drsMinScale: number;
+  /** Continuous GPU meshlet LOD screen-space pixel error threshold. */
+  readonly lodErrorThresholdPx: number;
   readonly shadowMapSize: number;
-  readonly shadowCascades: 0 | 1 | 2;
+  readonly shadowCascades: 0 | 1 | 2 | 4;
+  readonly pcssShadows: boolean;
+  readonly contactShadows: boolean;
   readonly depthPrepass: boolean;
+  readonly twoPhaseHiZ: boolean;
   readonly hizOcclusion: boolean;
+  readonly tsrEnabled: boolean;
+  readonly ssgiEnabled: boolean;
+  readonly ssgiRays: number;
   readonly ssrReflections: boolean;
+  readonly envCubeFacesPerFrame: 0 | 1 | 2 | 6;
+  readonly volumetricFog: boolean;
+  readonly megaLightsShadows: boolean;
   readonly gpuParticles: boolean;
   readonly particleCount: number;
   readonly bloom: boolean;
   readonly bloomIntensity: number;
   readonly motionBlur: boolean;
   readonly fxaa: boolean;
+  readonly dofInOrbit: boolean;
   readonly maxDynamicLights: number;
   readonly maxDrawDistance: number;
 }
@@ -29,103 +46,159 @@ export const QUALITY_PRESETS: Readonly<Record<QualityPresetName, QualityPreset>>
   low: {
     name: 'low',
     maxDpr: 1.0,
-    renderScale: 0.75,
+    renderScale: 0.67,
     drsMinScale: 0.55,
+    lodErrorThresholdPx: 2.5,
     shadowMapSize: 0,
     shadowCascades: 0,
+    pcssShadows: false,
+    contactShadows: false,
     depthPrepass: true,
+    twoPhaseHiZ: false,
     hizOcclusion: true,
+    tsrEnabled: false,
+    ssgiEnabled: false,
+    ssgiRays: 0,
     ssrReflections: false,
+    envCubeFacesPerFrame: 0,
+    volumetricFog: false,
+    megaLightsShadows: false,
     gpuParticles: false,
     particleCount: 0,
     bloom: false,
     bloomIntensity: 0.0,
     motionBlur: false,
-    fxaa: false,
-    maxDynamicLights: 4,
+    fxaa: true,
+    dofInOrbit: false,
+    maxDynamicLights: 16,
     maxDrawDistance: 750,
   },
   medium: {
     name: 'medium',
-    maxDpr: 1.15,
-    renderScale: 0.85,
-    drsMinScale: 0.65,
+    maxDpr: 1.0,
+    renderScale: 0.67,
+    drsMinScale: 0.60,
+    lodErrorThresholdPx: 1.8,
     shadowMapSize: 1024,
-    shadowCascades: 1,
+    shadowCascades: 2,
+    pcssShadows: false,
+    contactShadows: false,
     depthPrepass: true,
+    twoPhaseHiZ: true,
     hizOcclusion: true,
+    tsrEnabled: true,
+    ssgiEnabled: false,
+    ssgiRays: 0,
     ssrReflections: true,
+    envCubeFacesPerFrame: 0,
+    volumetricFog: false,
+    megaLightsShadows: false,
     gpuParticles: true,
     particleCount: 512,
     bloom: true,
     bloomIntensity: 0.34,
     motionBlur: true,
-    fxaa: true,
-    maxDynamicLights: 8,
+    fxaa: false,
+    dofInOrbit: false,
+    maxDynamicLights: 48,
     maxDrawDistance: 950,
   },
   high: {
     name: 'high',
-    maxDpr: 1.35,
-    renderScale: 0.95,
-    drsMinScale: 0.70,
-    shadowMapSize: 1536,
-    shadowCascades: 2,
+    maxDpr: 1.0,
+    renderScale: 0.75,
+    drsMinScale: 0.65,
+    lodErrorThresholdPx: 1.35,
+    shadowMapSize: 1024,
+    shadowCascades: 4,
+    pcssShadows: true,
+    contactShadows: true,
     depthPrepass: true,
+    twoPhaseHiZ: true,
     hizOcclusion: true,
+    tsrEnabled: true,
+    ssgiEnabled: true,
+    ssgiRays: 2,
     ssrReflections: true,
+    envCubeFacesPerFrame: 1,
+    volumetricFog: true,
+    megaLightsShadows: true,
     gpuParticles: true,
     particleCount: 1024,
     bloom: true,
     bloomIntensity: 0.42,
     motionBlur: true,
-    fxaa: true,
-    maxDynamicLights: 14,
-    maxDrawDistance: 1150,
+    fxaa: false,
+    dofInOrbit: true,
+    maxDynamicLights: 128,
+    maxDrawDistance: 1200,
   },
   ultra: {
     name: 'ultra',
-    maxDpr: 1.5,
-    renderScale: 1.0,
+    maxDpr: 1.0,
+    renderScale: 0.85,
     drsMinScale: 0.75,
+    lodErrorThresholdPx: 1.0,
     shadowMapSize: 2048,
-    shadowCascades: 2,
+    shadowCascades: 4,
+    pcssShadows: true,
+    contactShadows: true,
     depthPrepass: true,
+    twoPhaseHiZ: true,
     hizOcclusion: true,
+    tsrEnabled: true,
+    ssgiEnabled: true,
+    ssgiRays: 4,
     ssrReflections: true,
+    envCubeFacesPerFrame: 2,
+    volumetricFog: true,
+    megaLightsShadows: true,
     gpuParticles: true,
     particleCount: 2048,
     bloom: true,
     bloomIntensity: 0.48,
     motionBlur: true,
-    fxaa: true,
-    maxDynamicLights: 16,
-    maxDrawDistance: 1350,
+    fxaa: false,
+    dofInOrbit: true,
+    maxDynamicLights: 256,
+    maxDrawDistance: 1450,
   },
-  max: {
-    name: 'max',
-    maxDpr: 2.0,
+  cinematic: {
+    name: 'cinematic',
+    maxDpr: 1.0,
     renderScale: 1.0,
-    drsMinScale: 0.80,
+    drsMinScale: 0.85,
+    lodErrorThresholdPx: 0.75,
     shadowMapSize: 2048,
-    shadowCascades: 2,
+    shadowCascades: 4,
+    pcssShadows: true,
+    contactShadows: true,
     depthPrepass: true,
+    twoPhaseHiZ: true,
     hizOcclusion: true,
+    tsrEnabled: true,
+    ssgiEnabled: true,
+    ssgiRays: 4,
     ssrReflections: true,
+    envCubeFacesPerFrame: 6,
+    volumetricFog: true,
+    megaLightsShadows: true,
     gpuParticles: true,
     particleCount: 4096,
     bloom: true,
     bloomIntensity: 0.54,
     motionBlur: true,
-    fxaa: true,
-    maxDynamicLights: 16,
-    maxDrawDistance: 1600,
+    fxaa: false,
+    dofInOrbit: true,
+    maxDynamicLights: 256,
+    maxDrawDistance: 1650,
   },
 };
 
-export const QUALITY_ORDER: readonly QualityPresetName[] = ['low', 'medium', 'high', 'ultra', 'max'];
+export const QUALITY_ORDER: readonly QualityPresetName[] = ['low', 'medium', 'high', 'ultra', 'cinematic'];
 
 export function resolvePreset(name: string | null | undefined, fallback: QualityPresetName = 'high'): QualityPreset {
+  if (name === 'max') return QUALITY_PRESETS.cinematic;
   if (name && name in QUALITY_PRESETS) {
     return QUALITY_PRESETS[name as QualityPresetName];
   }

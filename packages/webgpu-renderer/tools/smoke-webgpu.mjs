@@ -25,6 +25,13 @@ const debugShotIdx = process.argv.indexOf('--shot-debug');
 const debugShotPath = debugShotIdx >= 0 ? process.argv[debugShotIdx + 1] : null;
 const meshIdx = process.argv.indexOf('--mesh');
 const meshPath = meshIdx >= 0 ? path.resolve(process.argv[meshIdx + 1]) : null;
+const resIdx = process.argv.indexOf('--res');
+const resStr = resIdx >= 0 ? process.argv[resIdx + 1] : '1280x720';
+const [vpWidth, vpHeight] = resStr.split('x').map((n) => Math.max(320, parseInt(n, 10) || 720));
+const presetArgIdx = process.argv.indexOf('--preset');
+const startPreset = presetArgIdx >= 0 ? process.argv[presetArgIdx + 1] : 'high';
+const todArgIdx = process.argv.indexOf('--tod');
+const startTod = todArgIdx >= 0 ? process.argv[todArgIdx + 1] : 'night';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -139,7 +146,7 @@ async function main() {
       '--enable-features=Vulkan',
       '--use-angle=vulkan',
       '--ignore-gpu-blocklist',
-      '--window-size=1280,720',
+      `--window-size=${vpWidth},${vpHeight}`,
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
       '--disable-background-timer-throttling',
@@ -154,14 +161,14 @@ async function main() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1280,
-      height: 720,
+      width: vpWidth,
+      height: vpHeight,
       deviceScaleFactor: 1,
       mobile: false,
     });
 
     const meshQuery = meshPath ? '&mesh=/__test.ogmesh' : '';
-    const url = `http://127.0.0.1:${port}/?preset=high&tod=night${meshQuery}`;
+    const url = `http://127.0.0.1:${port}/?preset=${startPreset}&tod=${startTod}${meshQuery}`;
     await cdp.send('Page.navigate', { url });
 
     // Wait for renderer hook to initialize and produce GPU readback stats
@@ -210,7 +217,7 @@ async function main() {
     for (const [preset, tod] of [
       ['low', 'dusk'],
       ['ultra', 'day'],
-      ['max', 'night'],
+      ['cinematic', 'night'],
     ]) {
       await cdp.evaluate(`window.__ogRenderer.setPreset('${preset}'); window.__ogRenderer.setTimeOfDay('${tod}');`);
       await sleep(500);

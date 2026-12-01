@@ -25,6 +25,7 @@ struct FrameUniforms {
   screenParams: vec4<f32>,
   shadowParams: vec4<f32>,
   counts: vec4<u32>,
+  lodJitter: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;

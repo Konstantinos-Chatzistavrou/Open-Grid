@@ -25,6 +25,7 @@ struct FrameUniforms {
   screenParams: vec4<f32>,
   shadowParams: vec4<f32>,
   counts: vec4<u32>,
+  lodJitter: vec4<f32>, // x = jitterNdcX, y = jitterNdcY, z = lodErrorThresholdPx, w = debugMode
 };
 
 struct InstanceRecord {
@@ -81,6 +82,7 @@ struct ContactShadow {
 @group(0) @binding(9) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(10) var shadowSampler: sampler_comparison;
 @group(0) @binding(11) var<storage, read> contactShadows: array<ContactShadow>;
+@group(0) @binding(12) var<storage, read> prevInstances: array<InstanceRecord>;
 
 const PI: f32 = 3.14159265;
 const FLAG_DEBUG_MESHLETS: u32 = 4u;
@@ -96,7 +98,7 @@ const LOTS_END_X: f32 = 78.0;
 const STREET_HALF: f32 = 9.0;
 
 struct VsOut {
-  @builtin(position) clipPos: vec4<f32>,
+  @invariant @builtin(position) clipPos: vec4<f32>,
   @location(0) worldPos: vec3<f32>,
   @location(1) worldNormal: vec3<f32>,
   @location(2) localPos: vec3<f32>,
@@ -106,6 +108,14 @@ struct VsOut {
   @location(6) @interpolate(flat) extraInfo: vec4<f32>, // x = emissiveBoost, y = seed, z = matIndex, w = meshletId
   @location(7) @interpolate(flat) halfScale: vec3<f32>,
   @location(8) @interpolate(flat) carTelemetry: vec2<f32>, // x = speedNorm, y = brakeHeat
+  @location(9) currClipUnjittered: vec4<f32>,
+  @location(10) prevClipUnjittered: vec4<f32>,
+};
+
+struct FsOut {
+  @location(0) hdrReactive: vec4<f32>,      // rgb = linear HDR, a = TSR reactive mask (0..1)
+  @location(1) velocity: vec2<f32>,         // rg16float UV motion vector (currUv - prevUv)
+  @location(2) normalRoughness: vec4<f32>,  // xyz = world normal, w = roughness
 };
 
 fn readTriangleLocalIndex(byteOffset: u32) -> u32 {
@@ -151,7 +161,16 @@ fn vs_main(
 
   let matIndex = u32(inst.extra.w) + (packed >> 16u);
 
-  vout.clipPos = frame.viewProj * vec4<f32>(worldPos, 1.0);
+  let prevInst = prevInstances[item.instanceIndex];
+  let prevWorldPos = prevInst.col0.xyz * lp.x + prevInst.col1.xyz * lp.y + prevInst.col2.xyz * lp.z + prevInst.col3.xyz;
+
+  let unjitteredClip = frame.viewProj * vec4<f32>(worldPos, 1.0);
+  var clip = unjitteredClip;
+  clip.x = clip.x + frame.lodJitter.x * clip.w;
+  clip.y = clip.y + frame.lodJitter.y * clip.w;
+  vout.clipPos = clip;
+  vout.currClipUnjittered = unjitteredClip;
+  vout.prevClipUnjittered = frame.prevViewProj * vec4<f32>(prevWorldPos, 1.0);
   vout.worldPos = worldPos;
   vout.worldNormal = worldNormal;
   vout.localPos = lp * vec3<f32>(sqrt(c0Len2), sqrt(c1Len2), sqrt(c2Len2));
@@ -312,7 +331,14 @@ fn evalShadowFactor(worldPos: vec3<f32>, n: vec3<f32>, camDist: f32) -> f32 {
 
 // --------------------------------------------------------------------------- Fragment main
 @fragment
-fn fs_main(fin: VsOut) -> @location(0) vec4<f32> {
+fn fs_main(fin: VsOut) -> FsOut {
+  var fout: FsOut;
+  let currNdc = fin.currClipUnjittered.xy / max(fin.currClipUnjittered.w, 1e-5);
+  let prevNdc = fin.prevClipUnjittered.xy / max(fin.prevClipUnjittered.w, 1e-5);
+  let currUv = vec2<f32>(currNdc.x * 0.5 + 0.5, 0.5 - currNdc.y * 0.5);
+  let prevUv = vec2<f32>(prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5);
+  fout.velocity = currUv - prevUv;
+
   let n = normalize(fin.worldNormal);
   let toCam = frame.cameraPos.xyz - fin.worldPos;
   let dist = length(toCam);
@@ -495,7 +521,9 @@ fn fs_main(fin: VsOut) -> @location(0) vec4<f32> {
     let mc = meshletDebugColor(u32(fin.extraInfo.w));
     let sunDir = normalize(frame.sunDirIntensity.xyz);
     let shade = 0.35 + 0.65 * max(dot(n, sunDir), 0.0);
-    return vec4<f32>(mc * shade * 1.25, 1.0);
+    fout.hdrReactive = vec4<f32>(mc * shade * 1.25, 0.0);
+    fout.normalRoughness = vec4<f32>(n, roughness);
+    return fout;
   }
 
   // ------------------------------------------------------------------ Direct sun/moon + 2-cascade shadows
@@ -559,5 +587,19 @@ fn fs_main(fin: VsOut) -> @location(0) vec4<f32> {
   let fogTint = mix(frame.fogColorSpeed.rgb, frame.skyHorizonNight.rgb, 0.35);
   color = mix(color, fogTint, clamp(fogAmt, 0.0, 0.96));
 
-  return vec4<f32>(color, 1.0);
+  // Reactive mask for TSR: high on emissive brake/headlights and wet glossy streaks to prevent ghosting
+  let emissiveMag = max(emissive.r, max(emissive.g, emissive.b));
+  let reactive = clamp(emissiveMag * 0.25 + select(0.0, 0.15, abs(kind - 1.0) < 0.25 && roughness < 0.18), 0.0, 0.95);
+
+  // Debug view: motion vectors visualization when lodJitter.w == 2.0
+  if (abs(frame.lodJitter.w - 2.0) < 0.25) {
+    let mvVis = vec3<f32>(abs(fout.velocity.x) * 40.0, abs(fout.velocity.y) * 40.0, 0.05);
+    fout.hdrReactive = vec4<f32>(mvVis, 0.95);
+    fout.normalRoughness = vec4<f32>(n, roughness);
+    return fout;
+  }
+
+  fout.hdrReactive = vec4<f32>(max(color, vec3<f32>(0.0)), reactive);
+  fout.normalRoughness = vec4<f32>(n, roughness);
+  return fout;
 }

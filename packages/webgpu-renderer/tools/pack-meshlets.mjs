@@ -20,16 +20,22 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptClusterizer } from 'meshoptimizer/clusterizer';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import {
   MESHLET_DESC_STRIDE,
+  MESHLET_LOD_META_STRIDE,
+  MESH_TANGENT_STRIDE,
   MATERIAL_STRIDE,
   MESH_VERTEX_STRIDE,
   OGMESH_ALIGNMENT,
+  OGMESH_FLAG_HAS_LOD_DAG,
   OGMESH_FLAG_HAS_NORMALS,
+  OGMESH_FLAG_HAS_TANGENTS,
   OGMESH_FLAG_HAS_UVS,
   OGMESH_HEADER_BYTES,
   OGMESH_MAGIC,
   OGMESH_VERSION,
+  OGMESH_VERSION_2,
 } from '../src/MeshletAsset.ts';
 
 /** pos.xyz, uv.x, normal.xyz, uv.y — exactly the 32-byte MeshVertex the shader reads. */
@@ -48,6 +54,7 @@ function usage() {
     '  --max-verts <n>     max vertices per meshlet (default 64, max 255)',
     '  --max-tris <n>      max triangles per meshlet (default 124, max 255)',
     '  --cone-weight <f>   cone culling weight 0..1 (default 0.25)',
+    '  --v2                emit .ogmesh v2 with hierarchical LOD 0/1/2 DAG + tangents',
     '  --json              machine-readable result on stdout',
     '  -h, --help          this text',
   ].join('\n');
@@ -55,10 +62,11 @@ function usage() {
 
 function parseArgs(argv) {
   const positional = [];
-  const options = { maxVerts: 64, maxTris: 124, coneWeight: 0.25, json: false, help: false };
+  const options = { maxVerts: 64, maxTris: 124, coneWeight: 0.25, v2: false, json: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--json') options.json = true;
+    else if (arg === '--v2' || arg === '--lods') options.v2 = true;
     else if (arg === '-h' || arg === '--help') options.help = true;
     else if (arg === '--max-verts') options.maxVerts = Number(argv[++i]);
     else if (arg === '--max-tris') options.maxTris = Number(argv[++i]);
@@ -375,15 +383,20 @@ function collectGeometry(document, warnings) {
 function buildMaterialTable(materials) {
   // Default: a neutral dielectric so a primitive without a material still shades sensibly.
   if (materials.length === 0) {
-    return { floats: new Float32Array([1, 1, 1, 1, 0, 0.75, 0, 0]), count: 1 };
+    return { floats: new Float32Array([1, 1, 1, 1, 0, 0.75, 0, 0]), alphaFlags: [0], count: 1 };
   }
   const floats = new Float32Array(materials.length * (MATERIAL_STRIDE / 4));
+  const alphaFlags = new Array(materials.length).fill(0);
   materials.forEach((material, i) => {
     const o = i * (MATERIAL_STRIDE / 4);
     const baseColor = material.getBaseColorFactor(); // linear RGBA
     const emissive = material.getEmissiveFactor();
     const strength = material.getEmissiveStrength ? material.getEmissiveStrength() : 1;
     const emissiveStrength = Math.max(emissive[0], emissive[1], emissive[2]) > 0 ? strength : 0;
+    const alphaMode = material.getAlphaMode ? material.getAlphaMode() : 'OPAQUE';
+    const name = (material.getName ? material.getName() : '') || '';
+    const isGlass = alphaMode === 'BLEND' || baseColor[3] < 0.96 || /glass|window|windshield|lens/i.test(name);
+    alphaFlags[i] = isGlass ? 1 : 0;
     floats[o + 0] = baseColor[0];
     floats[o + 1] = baseColor[1];
     floats[o + 2] = baseColor[2];
@@ -391,17 +404,138 @@ function buildMaterialTable(materials) {
     floats[o + 4] = material.getMetallicFactor();
     floats[o + 5] = material.getRoughnessFactor();
     floats[o + 6] = emissiveStrength;
-    floats[o + 7] = 0;
+    floats[o + 7] = isGlass ? 0.95 : (material.getMetallicFactor() > 0.35 ? 0.9 : 0.0);
   });
-  return { floats, count: materials.length };
+  return { floats, alphaFlags, count: materials.length };
+}
+
+/** Computes orthonormal per-vertex tangents (tx, ty, tz, handedness) from indexed triangles + UVs. */
+function computeTangents(vertices, vertexCount, primitives) {
+  const tan1 = new Float32Array(vertexCount * 3);
+  const tan2 = new Float32Array(vertexCount * 3);
+  for (const prim of primitives) {
+    const idx = prim.indices;
+    for (let t = 0; t + 2 < idx.length; t += 3) {
+      const i0 = idx[t];
+      const i1 = idx[t + 1];
+      const i2 = idx[t + 2];
+      const o0 = i0 * FLOATS_PER_VERTEX;
+      const o1 = i1 * FLOATS_PER_VERTEX;
+      const o2 = i2 * FLOATS_PER_VERTEX;
+      const x1 = vertices[o1] - vertices[o0];
+      const y1 = vertices[o1 + 1] - vertices[o0 + 1];
+      const z1 = vertices[o1 + 2] - vertices[o0 + 2];
+      const x2 = vertices[o2] - vertices[o0];
+      const y2 = vertices[o2 + 1] - vertices[o0 + 1];
+      const z2 = vertices[o2 + 2] - vertices[o0 + 2];
+      const s1 = vertices[o1 + 3] - vertices[o0 + 3];
+      const t1 = vertices[o1 + 7] - vertices[o0 + 7];
+      const s2 = vertices[o2 + 3] - vertices[o0 + 3];
+      const t2 = vertices[o2 + 7] - vertices[o0 + 7];
+      const denom = s1 * t2 - s2 * t1;
+      if (Math.abs(denom) < 1e-8) continue;
+      const r = 1 / denom;
+      const sx = (t2 * x1 - t1 * x2) * r;
+      const sy = (t2 * y1 - t1 * y2) * r;
+      const sz = (t2 * z1 - t1 * z2) * r;
+      const bx = (s1 * x2 - s2 * x1) * r;
+      const by = (s1 * y2 - s2 * y1) * r;
+      const bz = (s1 * z2 - s2 * z1) * r;
+      for (const vi of [i0, i1, i2]) {
+        tan1[vi * 3] += sx;
+        tan1[vi * 3 + 1] += sy;
+        tan1[vi * 3 + 2] += sz;
+        tan2[vi * 3] += bx;
+        tan2[vi * 3 + 1] += by;
+        tan2[vi * 3 + 2] += bz;
+      }
+    }
+  }
+  const out = new Float32Array(vertexCount * 4);
+  for (let i = 0; i < vertexCount; i++) {
+    const o = i * FLOATS_PER_VERTEX;
+    const nx = vertices[o + 4];
+    const ny = vertices[o + 5];
+    const nz = vertices[o + 6];
+    let tx = tan1[i * 3];
+    let ty = tan1[i * 3 + 1];
+    let tz = tan1[i * 3 + 2];
+    const ndt = nx * tx + ny * ty + nz * tz;
+    tx -= nx * ndt;
+    ty -= ny * ndt;
+    tz -= nz * ndt;
+    let len = Math.hypot(tx, ty, tz);
+    if (len < 1e-6) {
+      // Deterministic orthogonal fallback when UVs are absent/degenerate
+      const ax = Math.abs(nx) < 0.9 ? 1 : 0;
+      const ay = Math.abs(nx) < 0.9 ? 0 : 1;
+      tx = ny * 0 - nz * ay;
+      ty = nz * ax - nx * 0;
+      tz = nx * ay - ny * ax;
+      len = Math.hypot(tx, ty, tz) || 1;
+    }
+    tx /= len;
+    ty /= len;
+    tz /= len;
+    const cx = ny * tz - nz * ty;
+    const cy = nz * tx - nx * tz;
+    const cz = nx * ty - ny * tx;
+    const sign = cx * tan2[i * 3] + cy * tan2[i * 3 + 1] + cz * tan2[i * 3 + 2] < 0 ? -1 : 1;
+    out[i * 4] = tx;
+    out[i * 4 + 1] = ty;
+    out[i * 4 + 2] = tz;
+    out[i * 4 + 3] = sign;
+  }
+  return out;
+}
+
+/** Computes a tight bounding sphere over the vertices referenced by `indices`. */
+function computePrimitiveSphere(vertices, indices) {
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < indices.length; i++) {
+    const o = indices[i] * FLOATS_PER_VERTEX;
+    const x = vertices[o], y = vertices[o + 1], z = vertices[o + 2];
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
+  }
+  const cx = 0.5 * (minX + maxX), cy = 0.5 * (minY + maxY), cz = 0.5 * (minZ + maxZ);
+  let r2 = 0;
+  for (let i = 0; i < indices.length; i++) {
+    const o = indices[i] * FLOATS_PER_VERTEX;
+    const dx = vertices[o] - cx, dy = vertices[o + 1] - cy, dz = vertices[o + 2] - cz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 > r2) r2 = d2;
+  }
+  return [cx, cy, cz, Math.sqrt(r2)];
 }
 
 // --------------------------------------------------------------------------- assembly
-function assemble({ vertices, vertexCount, meshletVertices, triangleBytes, descs, meshletCount, materialFloats, materialCount, flags, bounds }) {
+function assemble({
+  version,
+  vertices,
+  vertexCount,
+  meshletVertices,
+  triangleBytes,
+  descs,
+  meshletCount,
+  materialFloats,
+  materialCount,
+  lodMetaFloats,
+  tangentFloats,
+  flags,
+  bounds,
+}) {
   const vertexBytes = vertexCount * MESH_VERTEX_STRIDE;
   const descBytes = meshletCount * MESHLET_DESC_STRIDE;
   const meshletVertexBytes = meshletVertices.length * 4;
   const materialBytes = materialCount * MATERIAL_STRIDE;
+  const lodMetaBytes = lodMetaFloats ? meshletCount * MESHLET_LOD_META_STRIDE : 0;
+  const tangentBytes = tangentFloats ? vertexCount * MESH_TANGENT_STRIDE : 0;
 
   const align = (value) => (value + (OGMESH_ALIGNMENT - 1)) & ~(OGMESH_ALIGNMENT - 1);
   const vertexOffset = OGMESH_HEADER_BYTES;
@@ -409,13 +543,15 @@ function assemble({ vertices, vertexCount, meshletVertices, triangleBytes, descs
   const meshletVertexOffset = align(descOffset + descBytes);
   const triangleOffset = align(meshletVertexOffset + meshletVertexBytes);
   const materialOffset = align(triangleOffset + triangleBytes.length);
-  const total = align(materialOffset + materialBytes);
+  const lodMetaOffset = align(materialOffset + materialBytes);
+  const tangentOffset = align(lodMetaOffset + lodMetaBytes);
+  const total = align(tangentOffset + tangentBytes);
 
   const out = new Uint8Array(total);
   const view = new DataView(out.buffer);
 
   view.setUint32(0, OGMESH_MAGIC, true);
-  view.setUint32(4, OGMESH_VERSION, true);
+  view.setUint32(4, version, true);
   view.setUint32(8, vertexCount, true);
   view.setUint32(12, meshletCount, true);
   view.setUint32(16, meshletVertices.length, true);
@@ -436,6 +572,12 @@ function assemble({ vertices, vertexCount, meshletVertices, triangleBytes, descs
   out.set(new Uint8Array(meshletVertices.buffer, meshletVertices.byteOffset, meshletVertexBytes), meshletVertexOffset);
   out.set(triangleBytes, triangleOffset);
   out.set(new Uint8Array(materialFloats.buffer, materialFloats.byteOffset, materialBytes), materialOffset);
+  if (lodMetaFloats && lodMetaBytes > 0) {
+    out.set(new Uint8Array(lodMetaFloats.buffer, lodMetaFloats.byteOffset, lodMetaBytes), lodMetaOffset);
+  }
+  if (tangentFloats && tangentBytes > 0) {
+    out.set(new Uint8Array(tangentFloats.buffer, tangentFloats.byteOffset, tangentBytes), tangentOffset);
+  }
 
   return {
     bytes: out,
@@ -446,6 +588,8 @@ function assemble({ vertices, vertexCount, meshletVertices, triangleBytes, descs
       meshletVertices: meshletVertexOffset,
       meshletTriangles: triangleOffset,
       materials: materialOffset,
+      lodMeta: lodMetaOffset,
+      tangents: tangentOffset,
       totalBytes: total,
     },
   };
@@ -466,6 +610,7 @@ async function main() {
 
   await MeshoptDecoder.ready;
   await MeshoptClusterizer.ready;
+  if (options.v2) await MeshoptSimplifier.ready;
   if (!MeshoptClusterizer.supported) throw new Error('meshoptimizer clusterizer is not supported on this platform');
 
   const io = new NodeIO()
@@ -482,20 +627,20 @@ async function main() {
 
   const meshletVerticesList = [];
   const triangleBytesList = [];
-  // MeshletDesc is mixed: 8 floats (boundsSphere, coneAxisCutoff) + 4 u32 (countsOffsets).
-  // They must be collected separately and interleaved as raw 32-bit words, never through a float array.
   const descFloatList = [];
   const descIntList = [];
-  let vertexOffset = 0; // running element offset into meshletVertices
+  const lodMetaList = [];
+  let vertexOffset = 0;
   let triangleByteOffset = 0;
   let degenerateCones = 0;
   let meshletTriangleTotal = 0;
+  const lodCounts = [0, 0, 0];
 
-  for (const primitive of primitives) {
-    let materialIndex = primitive.materialIndex;
-    if (materialIndex >= materialCount) materialIndex = 0;
+  const meshScale = options.v2 ? Math.max(MeshoptSimplifier.getScale(vertices, POSITION_STRIDE_FLOATS), 1e-4) : 1;
+
+  function emitClusterLevel(indices, materialIndex, parentSphere, clusterErr, parentErr, lodLevel, matFlag) {
     const buffers = MeshoptClusterizer.buildMeshlets(
-      primitive.indices,
+      indices,
       vertices,
       POSITION_STRIDE_FLOATS,
       options.maxVerts,
@@ -503,6 +648,7 @@ async function main() {
       options.coneWeight,
     );
     const bounds = MeshoptClusterizer.computeMeshletBounds(buffers, vertices, POSITION_STRIDE_FLOATS);
+    let emitted = 0;
 
     for (let i = 0; i < buffers.meshletCount; i++) {
       const meshlet = MeshoptClusterizer.extractMeshlet(buffers, i);
@@ -510,17 +656,11 @@ async function main() {
       const meshletTriangleCount = meshlet.triangles.length / 3;
       if (meshletVertexCount === 0 || meshletTriangleCount === 0) continue;
 
-      // Meshlet vertices: global indices, concatenated.
       for (let v = 0; v < meshletVertexCount; v++) meshletVerticesList.push(meshlet.vertices[v]);
-
-      // Meshlet triangles: 3 x u8 local indices. meshoptimizer no longer pads each stream to a
-      // 4-byte multiple, so pad here: every meshlet's triangleByteOffset must stay 4-byte aligned
-      // for a WGSL `array<u32>` read.
       for (let t = 0; t < meshlet.triangles.length; t++) triangleBytesList.push(meshlet.triangles[t]);
       while (triangleBytesList.length % 4 !== 0) triangleBytesList.push(0);
 
       const b = bounds[i];
-      // Cone culling: a degenerate cone (no meaningful axis) must never cull, so cut it off at 1.
       const axisLength = Math.hypot(b.coneAxisX, b.coneAxisY, b.coneAxisZ);
       let axisX = b.coneAxisX;
       let axisY = b.coneAxisY;
@@ -545,15 +685,68 @@ async function main() {
       }
 
       descFloatList.push(b.centerX, b.centerY, b.centerZ, b.radius, axisX, axisY, axisZ, cutoff);
-      // countsOffsets: x = vertexOffset, y = triangleByteOffset, z = counts | materialIndex, w = 0
       const packedCounts =
         ((meshletVertexCount & 0xff) | ((meshletTriangleCount & 0xff) << 8) | ((materialIndex & 0xffff) << 16)) >>> 0;
       descIntList.push(vertexOffset >>> 0, triangleByteOffset >>> 0, packedCounts, 0);
 
+      if (options.v2) {
+        lodMetaList.push(
+          parentSphere[0],
+          parentSphere[1],
+          parentSphere[2],
+          parentSphere[3],
+          clusterErr,
+          parentErr,
+          lodLevel,
+          matFlag,
+        );
+      }
+
       vertexOffset += meshletVertexCount;
-      meshletTriangleTotal += meshletTriangleCount;
+      if (lodLevel === 0) meshletTriangleTotal += meshletTriangleCount;
       triangleByteOffset = triangleBytesList.length;
+      lodCounts[lodLevel] = (lodCounts[lodLevel] || 0) + 1;
+      emitted++;
     }
+    return emitted;
+  }
+
+  for (const primitive of primitives) {
+    let materialIndex = primitive.materialIndex;
+    if (materialIndex >= materialCount) materialIndex = 0;
+    const matFlag = materialTable.alphaFlags[materialIndex] || 0;
+
+    if (!options.v2 || primitive.indices.length < 180) {
+      const sp = options.v2 ? computePrimitiveSphere(vertices, primitive.indices) : [0, 0, 0, 1];
+      emitClusterLevel(primitive.indices, materialIndex, sp, 0.0, 1e30, 0, matFlag);
+      continue;
+    }
+
+    // Build 3-level monotonic LOD hierarchy (LOD 0 = 100%, LOD 1 = ~45%, LOD 2 = ~18%)
+    const parentSphere = computePrimitiveSphere(vertices, primitive.indices);
+    const target1 = Math.max(36, Math.floor((primitive.indices.length / 3) * 0.45) * 3);
+    const [idx1, relErr1] = MeshoptSimplifier.simplify(primitive.indices, vertices, POSITION_STRIDE_FLOATS, target1, 0.04);
+    const hasLod1 = idx1.length > 0 && idx1.length < primitive.indices.length * 0.85;
+
+    let idx2 = null;
+    let relErr2 = 0;
+    let hasLod2 = false;
+    if (hasLod1 && idx1.length >= 120) {
+      const target2 = Math.max(24, Math.floor((primitive.indices.length / 3) * 0.18) * 3);
+      const [cand2, e2] = MeshoptSimplifier.simplify(idx1, vertices, POSITION_STRIDE_FLOATS, target2, 0.12);
+      if (cand2.length > 0 && cand2.length < idx1.length * 0.85) {
+        idx2 = cand2;
+        relErr2 = e2;
+        hasLod2 = true;
+      }
+    }
+
+    const err1 = hasLod1 ? Math.max(relErr1 * meshScale, parentSphere[3] * 0.004) : 1e30;
+    const err2 = hasLod2 ? Math.max(relErr2 * meshScale, err1 * 2.2) : 1e30;
+
+    emitClusterLevel(primitive.indices, materialIndex, parentSphere, 0.0, err1, 0, matFlag);
+    if (hasLod1) emitClusterLevel(idx1, materialIndex, parentSphere, err1, err2, 1, matFlag);
+    if (hasLod2 && idx2) emitClusterLevel(idx2, materialIndex, parentSphere, err2, 1e30, 2, matFlag);
   }
 
   if (descFloatList.length === 0) throw new Error('meshlet generation produced no meshlets');
@@ -595,10 +788,18 @@ async function main() {
   }
 
   const hasUvs = geometry.missingUvs < primitives.length;
-  let flags = OGMESH_FLAG_HAS_NORMALS; // the packer always emits unit normals (generated if absent)
+  let flags = OGMESH_FLAG_HAS_NORMALS;
   if (hasUvs) flags |= OGMESH_FLAG_HAS_UVS;
+  let lodMetaFloats = null;
+  let tangentFloats = null;
+  if (options.v2) {
+    flags |= OGMESH_FLAG_HAS_LOD_DAG | OGMESH_FLAG_HAS_TANGENTS;
+    lodMetaFloats = Float32Array.from(lodMetaList);
+    tangentFloats = computeTangents(vertices, vertexCount, primitives);
+  }
 
   const { bytes, layout } = assemble({
+    version: options.v2 ? OGMESH_VERSION_2 : OGMESH_VERSION,
     vertices,
     vertexCount,
     meshletVertices,
@@ -607,6 +808,8 @@ async function main() {
     meshletCount,
     materialFloats: materialTable.floats,
     materialCount,
+    lodMetaFloats,
+    tangentFloats,
     flags,
     bounds: { min, max, radius },
   });

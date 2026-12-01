@@ -66,6 +66,7 @@ export class MeshletProfiler {
   private readonly resolveBuffer: GPUBuffer | null = null;
   private readonly drawArgsBuffer: GPUBuffer;
   private readonly cullStatsBuffer: GPUBuffer;
+  private readonly cullStatsOffset: number;
   private readonly slots: Slot[] = [];
   private destroyed = false;
 
@@ -88,9 +89,11 @@ export class MeshletProfiler {
     drawArgsBuffer: GPUBuffer,
     cullStatsBuffer: GPUBuffer,
     timestampSupported: boolean,
+    cullStatsOffset = 0,
   ) {
     this.drawArgsBuffer = drawArgsBuffer;
     this.cullStatsBuffer = cullStatsBuffer;
+    this.cullStatsOffset = cullStatsOffset;
     this.timestampSupported = timestampSupported;
 
     if (timestampSupported) {
@@ -145,7 +148,7 @@ export class MeshletProfiler {
     }
     // drawArgs.instanceCount lives at offset 4 (4 bytes), cullStats has 4 x u32 (16 bytes).
     encoder.copyBufferToBuffer(this.drawArgsBuffer, 4, slot.buffer, COUNTERS_OFFSET, 4);
-    encoder.copyBufferToBuffer(this.cullStatsBuffer, 0, slot.buffer, COUNTERS_OFFSET + 4, 16);
+    encoder.copyBufferToBuffer(this.cullStatsBuffer, this.cullStatsOffset, slot.buffer, COUNTERS_OFFSET + 4, 16);
     slot.encoded = true;
     return index;
   }

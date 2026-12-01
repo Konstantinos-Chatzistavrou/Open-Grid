@@ -591,3 +591,24 @@ export function wrapAngle(rad: number): number {
 export function expLerpAlpha(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * Math.max(0, dt));
 }
+
+/** Radical-inverse Halton sequence value in (0, 1) for 1-based index `i` and prime `base`. */
+export function halton(index: number, base: number): number {
+  let f = 1;
+  let r = 0;
+  let i = Math.max(1, index | 0);
+  while (i > 0) {
+    f /= base;
+    r += f * (i % base);
+    i = Math.floor(i / base);
+  }
+  return r;
+}
+
+/** 16-sample Halton (2, 3) sub-pixel jitter converted to WebGPU NDC offsets for a `width x height` target. */
+export function halton23JitterNdc(frameIndex: number, width: number, height: number): [number, number] {
+  const sample = (frameIndex % 16) + 1;
+  const jx = halton(sample, 2) - 0.5;
+  const jy = halton(sample, 3) - 0.5;
+  return [(jx * 2) / Math.max(width, 1), (jy * 2) / Math.max(height, 1)];
+}

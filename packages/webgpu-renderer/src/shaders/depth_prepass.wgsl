@@ -1,6 +1,6 @@
-// depth_prepass.wgsl — Reversed-Z depth-only meshlet pre-pass (hardware depth-only, no fragment shader).
-// Produces bit-exact clip Z matching `meshlet_pbr.wgsl` so the expensive PBR shader runs with
-// `depthCompare: 'equal'` and `depthWriteEnabled: false` (zero fragment overdraw).
+// depth_prepass.wgsl — Cross-GPU `@invariant` Reversed-Z depth-only meshlet pre-pass.
+// Uses identical vertex transform + jitter math as `meshlet_pbr.wgsl` so `depthCompare: 'equal'`
+// is 100% bit-exact and flicker-free on Intel, NVIDIA, AMD, and Apple GPUs.
 
 struct FrameUniforms {
   viewProj: mat4x4<f32>,
@@ -22,6 +22,7 @@ struct FrameUniforms {
   screenParams: vec4<f32>,
   shadowParams: vec4<f32>,
   counts: vec4<u32>,
+  lodJitter: vec4<f32>, // x = jitterNdcX, y = jitterNdcY, z = lodErrorThresholdPx, w = debugMode
 };
 
 struct InstanceRecord {
@@ -57,6 +58,10 @@ struct MeshletWorkItem {
 @group(0) @binding(5) var<storage, read> meshletTriangles: array<u32>;
 @group(0) @binding(6) var<storage, read> visibleMeshlets: array<MeshletWorkItem>;
 
+struct DepthVsOut {
+  @invariant @builtin(position) clipPos: vec4<f32>,
+};
+
 fn readTriangleLocalIndex(byteOffset: u32) -> u32 {
   let word = meshletTriangles[byteOffset >> 2u];
   let shift = (byteOffset & 3u) * 8u;
@@ -67,7 +72,8 @@ fn readTriangleLocalIndex(byteOffset: u32) -> u32 {
 fn vs_depth(
   @builtin(vertex_index) vid: u32,
   @builtin(instance_index) iid: u32,
-) -> @builtin(position) vec4<f32> {
+) -> DepthVsOut {
+  var out: DepthVsOut;
   let item = visibleMeshlets[iid];
   let inst = instances[item.instanceIndex];
   let desc = meshletDescs[item.meshletIndex];
@@ -75,7 +81,8 @@ fn vs_depth(
   let triCount = (desc.countsOffsets.z >> 8u) & 0xffu;
   let triIdx = vid / 3u;
   if (triIdx >= triCount) {
-    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    out.clipPos = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    return out;
   }
 
   let localIdx = readTriangleLocalIndex(desc.countsOffsets.y + vid);
@@ -83,5 +90,9 @@ fn vs_depth(
   let lp = vertices[globalVertIdx].posU.xyz;
 
   let worldPos = inst.col0.xyz * lp.x + inst.col1.xyz * lp.y + inst.col2.xyz * lp.z + inst.col3.xyz;
-  return frame.viewProj * vec4<f32>(worldPos, 1.0);
+  var clip = frame.viewProj * vec4<f32>(worldPos, 1.0);
+  clip.x = clip.x + frame.lodJitter.x * clip.w;
+  clip.y = clip.y + frame.lodJitter.y * clip.w;
+  out.clipPos = clip;
+  return out;
 }
