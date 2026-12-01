@@ -688,7 +688,12 @@ export async function bootCustomWebGPUSession(
     const brakeHeat = Math.max(0, Math.min(1, (maxBrakeTemp - 260) / 450));
     const speedMs = out[OUT.speed] || 0;
     const braking = Math.max(out[OUT.brake] || 0, mergedRaw.handbrake);
-    const slipRatio = Math.max(0, Math.min(1, Math.max(maxSlip * 1.4, mergedRaw.handbrake * (Math.abs(speedMs) > 6 ? 0.85 : 0))));
+    // Gate heavy tire smoke/spray above genuine wheelspin/drift slip (> 0.18) so straight-line cruising stays crisp
+    const driftSlip = Math.max(0, (maxSlip - 0.18) * 1.65);
+    const slipRatio = Math.max(
+      0,
+      Math.min(1, Math.max(driftSlip, mergedRaw.handbrake * (Math.abs(speedMs) > 6 ? 0.85 : 0))),
+    );
 
     playerState.x = modelX;
     playerState.y = modelY;
@@ -845,7 +850,7 @@ function createCustomEngineOverlay(opts: CustomOverlayOptions) {
   const root = document.createElement('div');
   root.id = 'og-custom-bar';
   root.style.cssText =
-    'position:fixed;top:12px;right:12px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:8px;' +
+    'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;align-items:center;gap:8px;' +
     'font:600 12px/1.3 "JetBrains Mono",ui-monospace,monospace;color:#eef3ff;pointer-events:none;';
 
   const bar = document.createElement('div');
@@ -925,17 +930,25 @@ function createCustomEngineOverlay(opts: CustomOverlayOptions) {
   gpuPanel.id = 'og-gpu-hud';
   gpuPanel.hidden = !opts.showGpuHud;
   gpuPanel.style.cssText =
-    'margin:0;padding:10px 12px;border-radius:10px;pointer-events:auto;min-width:270px;' +
+    'position:fixed;top:12px;right:12px;z-index:40;margin:0;padding:10px 12px;border-radius:10px;pointer-events:auto;min-width:270px;' +
     'background:rgba(7,10,18,0.84);backdrop-filter:blur(10px);border:1px solid rgba(99,102,241,0.32);' +
     'color:#dbeafe;font:500 11px/1.45 "JetBrains Mono",ui-monospace,monospace;white-space:pre;';
 
+  // Push #laps below the GPU panel whenever it is visible so nothing overlaps
+  const syncLapsOffset = () => {
+    const lapsEl = document.getElementById('laps');
+    if (lapsEl) lapsEl.style.top = gpuPanel.hidden ? '' : '240px';
+  };
+  syncLapsOffset();
+
   const toggleGpuHud = () => {
     gpuPanel.hidden = !gpuPanel.hidden;
+    syncLapsOffset();
   };
   gpuBtn.addEventListener('click', toggleGpuHud);
 
-  root.append(bar, gpuPanel);
-  document.body.appendChild(root);
+  root.append(bar);
+  document.body.append(root, gpuPanel);
 
   const fmt = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(2)} ms`);
 
@@ -984,6 +997,7 @@ function createCustomEngineOverlay(opts: CustomOverlayOptions) {
     },
     dispose: () => {
       root.remove();
+      gpuPanel.remove();
     },
   };
 }

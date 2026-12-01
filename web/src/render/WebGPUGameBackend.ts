@@ -90,14 +90,14 @@ export class WebGPUGameBackend implements RenderBackend {
     this.world.ambientPointLightCount = 0;
     this.world.dynamicTopologyVersion++;
 
-    // Baseline ground apron 6 cm below real tile roads so there is zero z-fighting with .ground.glb
+    // Baseline ground apron 6 cm below real tile roads (buildUnitCubeOgMesh spans [-1, +1] -> top at y = -0.06)
     const m = new Matrix4();
     m.compose(
-      { x: worldSpec.spawn.x, y: -0.56, z: worldSpec.spawn.z } as never,
+      { x: worldSpec.spawn.x, y: -1.06, z: worldSpec.spawn.z } as never,
       { x: 0, y: 0, z: 0, w: 1 } as never,
       { x: 6000, y: 1, z: 6000 } as never,
     );
-    this.world.addStaticInstance(this.unitCubeAsset, m, [0.5, 0.52, 0.56], SurfaceKind.RoadDeck, false, 1);
+    this.world.addStaticInstance(this.unitCubeAsset, m, [0.06, 0.065, 0.072], SurfaceKind.RoadDeck, false, 1);
 
     for (let i = 0; i < worldSpec.vehicles.length; i++) {
       const v = worldSpec.vehicles[i];
@@ -175,6 +175,12 @@ export class WebGPUGameBackend implements RenderBackend {
     this.camera.setLookAt(cam.eyeX, cam.eyeY, cam.eyeZ, cam.targetX, cam.targetY, cam.targetZ, cam.fovDeg);
     if (this.renderer) {
       this.renderer.enableDof = cam.mode === 'orbit' && this.renderer.currentPreset.dofInOrbit;
+      if (this.renderer.enableDof) {
+        this.renderer.dofFocusDistance = Math.max(
+          2.0,
+          Math.hypot(cam.targetX - cam.eyeX, cam.targetY - cam.eyeY, cam.targetZ - cam.eyeZ),
+        );
+      }
     }
 
     for (let i = 0; i < snap.vehicles.length; i++) {
