@@ -7,9 +7,13 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": false,
-    "types": ["vite/client", "@webgpu/types"]
+    "types": ["vite/client", "@webgpu/types"],
+    "paths": {
+      "@open-grid/webgpu-renderer": ["../packages/webgpu-renderer/src/index.ts"]
+    }
   },
   "include": ["src"]
 }

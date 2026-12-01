@@ -20,6 +20,7 @@
 /web/node_modules/
 /server/node_modules/
 /web/dist/
+/web/.cache/
 /packages/vehicle-physics/dist/
 /packages/vehicle-physics/node_modules/
 

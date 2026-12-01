@@ -1,4 +1,8 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Dev only: the game POSTs its status line here every 2 s, printed in the dev-server log, so a
 // session in any browser (including the user's own Chrome profile) can be checked from the terminal.
@@ -45,9 +49,27 @@ const itchRelativeCss: Plugin = {
 // public/data is a symlink to ../data; public/assets holds the car and city glTF files.
 export default defineConfig({
   base: isItchBuild ? './' : '/',
+  resolve: {
+    alias: {
+      '@open-grid/webgpu-renderer': path.resolve(__dirname, '../packages/webgpu-renderer/src/index.ts'),
+    },
+  },
   plugins: [telemetry, itchRelativeCss],
   server: { fs: { allow: ['..'] }, host: '127.0.0.1', port: 5173, headers: isolationHeaders },
   preview: { headers: isolationHeaders },
-  build: { target: 'es2022', assetsInlineLimit: 0 },
+  build: {
+    target: 'es2022',
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        // Isolate Three.js into its own async chunk so ?engine=custom downloads 0 KB of Three.js
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three-vendor';
+          if (id.includes('node_modules/@dimforge/rapier3d-compat')) return 'rapier-vendor';
+          return undefined;
+        },
+      },
+    },
+  },
   optimizeDeps: { exclude: ['@dimforge/rapier3d-compat'] },
 });
