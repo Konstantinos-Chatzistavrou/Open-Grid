@@ -25,7 +25,7 @@ const GLASS: [number, number, number] = [0.045, 0.055, 0.07];
 const DARK: [number, number, number] = [0.025, 0.025, 0.028];
 const GRILLE: [number, number, number] = [0.06, 0.06, 0.07];
 
-class Builder {
+export class Builder {
   p: number[] = []; n: number[] = []; c: number[] = [];
   /** a triangle whose normal is made to point away from `inside` */
   tri(a: number[], b: number[], c: number[], col: number[], inside: number[]) {
