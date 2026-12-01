@@ -32,6 +32,7 @@ import type {
   VehicleFrameState,
 } from './RenderBackend';
 import { WebGPUGameBackend } from './WebGPUGameBackend';
+import { createCityWorldRuntime, type CityWorldRuntimeWithPhysics } from './WorldBuilder';
 
 interface CatalogCarEntry {
   id: string;
@@ -87,6 +88,8 @@ export interface CustomWorldHooks {
 }
 
 export interface CustomWorldRuntime {
+  physicsTick?(dt: number): void;
+  rawGraph?: { nodes: number[][]; edges: { a: number; b: number; w: number; hw: string; ms?: number; name?: string; pts?: number[][] }[] } | null;
   step(dt: number, playerX: number, playerY: number, playerZ: number, playerYaw: number, playerSpeedMs: number): void;
   getTrafficBlips(out: Blip[]): void;
   getStats(): {
@@ -321,25 +324,26 @@ export async function bootCustomWebGPUSession(
     pedestrianCount: opts.pedestrianCount ?? 24,
   });
 
-  // Optional Phase 4 world / city / traffic / pedestrian runtime
-  let worldRuntime: CustomWorldRuntime | null = null;
-  if (worldHooks?.initWorld) {
-    setLoadingStatus(`Streaming ${city.name} 1:1 city, traffic & pedestrians…`, 72);
-    try {
-      worldRuntime = await worldHooks.initWorld({
-        backend,
-        pw,
-        city,
-        route: routeData,
-        asphaltSurface: core.info.surfaces.asphalt,
-        wallSurface: core.info.surfaces.wall,
-        maxTraffic: opts.trafficCount ?? 18,
-        maxPedestrians: opts.pedestrianCount ?? 24,
-        spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: startYaw },
-      });
-    } catch (err) {
-      console.warn('[CustomGameSession] World hook init failed, keeping flat circuit:', err);
-    }
+  // Phase 4: Stream real 1:1 city tiles, colliders, streetlamps, traffic & pedestrians
+  let worldRuntime: CustomWorldRuntime | CityWorldRuntimeWithPhysics | null = null;
+  setLoadingStatus(`Streaming ${city.name} 1:1 city, traffic & pedestrians…`, 72);
+  try {
+    const worldCtx = {
+      backend,
+      pw,
+      city,
+      route: routeData,
+      asphaltSurface: core.info.surfaces.asphalt,
+      wallSurface: core.info.surfaces.wall,
+      maxTraffic: opts.trafficCount ?? 18,
+      maxPedestrians: opts.pedestrianCount ?? 24,
+      spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: startYaw },
+    };
+    worldRuntime = worldHooks?.initWorld
+      ? await worldHooks.initWorld(worldCtx)
+      : await createCityWorldRuntime(worldCtx);
+  } catch (err) {
+    console.warn('[CustomGameSession] World init failed, keeping flat circuit:', err);
   }
 
   setLoadingStatus('Starting 400 Hz chassis physics…', 90);
@@ -377,6 +381,7 @@ export async function bootCustomWebGPUSession(
     minimap.setTileBase(city.base);
     minimap.setLandmarks(city.landmarks);
     minimap.setRoute(routeData.samples, routeData.closed !== false);
+    if (worldRuntime?.rawGraph) minimap.addGraph(worldRuntime.rawGraph);
     minimap.themeMode = currentAtmosphere === 'day' ? 'day' : 'night';
   }
 
@@ -637,6 +642,7 @@ export async function bootCustomWebGPUSession(
     accumSec = Math.min(accumSec + dt, DT * 8);
     let substeps = 0;
     while (accumSec >= DT && substeps < 8) {
+      worldRuntime?.physicsTick?.(DT);
       car.tick(mergedRaw, input.assists);
       pw.world.step();
       stepWeather(DT);

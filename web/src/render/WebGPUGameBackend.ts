@@ -90,14 +90,14 @@ export class WebGPUGameBackend implements RenderBackend {
     this.world.ambientPointLightCount = 0;
     this.world.dynamicTopologyVersion++;
 
-    // Baseline flat ground deck (upgraded to full circuits & 1:1 city tiles in Phase 4)
+    // Baseline ground apron 6 cm below real tile roads so there is zero z-fighting with .ground.glb
     const m = new Matrix4();
     m.compose(
-      { x: worldSpec.spawn.x, y: -0.5, z: worldSpec.spawn.z } as never,
+      { x: worldSpec.spawn.x, y: -0.56, z: worldSpec.spawn.z } as never,
       { x: 0, y: 0, z: 0, w: 1 } as never,
-      { x: 4000, y: 1, z: 4000 } as never,
+      { x: 6000, y: 1, z: 6000 } as never,
     );
-    this.world.addStaticInstance(this.unitCubeAsset, m, [1, 1, 1], SurfaceKind.RoadDeck, false, 1);
+    this.world.addStaticInstance(this.unitCubeAsset, m, [0.5, 0.52, 0.56], SurfaceKind.RoadDeck, false, 1);
 
     for (let i = 0; i < worldSpec.vehicles.length; i++) {
       const v = worldSpec.vehicles[i];
@@ -233,6 +233,14 @@ export class WebGPUGameBackend implements RenderBackend {
   resize(_w: number, _h: number): void {
     // RacingRenderer observes canvas clientWidth/clientHeight automatically on next frame.
     this.renderer?.invalidateHiZ();
+  }
+
+  getLampAsset(): MeshAssetHandle | null {
+    return this.lampAsset;
+  }
+
+  getUnitCubeAsset(): MeshAssetHandle | null {
+    return this.unitCubeAsset;
   }
 
   dispose(): void {

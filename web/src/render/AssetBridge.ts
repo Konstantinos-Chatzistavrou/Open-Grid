@@ -86,6 +86,7 @@ function applyGlbManifestToOgMesh(parsed: ParsedOgMesh, manifest: GlbManifest | 
   for (let i = 0; i < count; i++) {
     const info = manifest.materials[i];
     const o = i * 8;
+    const n = info.name.toLowerCase();
     if (info.isGlass) {
       // Alpha < 0.95 routes automatically to transparent_glass.wgsl (Fresnel, refraction, rain streaks)
       mats[o] = Math.min(mats[o], 0.14);
@@ -95,6 +96,80 @@ function applyGlbManifestToOgMesh(parsed: ParsedOgMesh, manifest: GlbManifest | 
       mats[o + 4] = 0.05;
       mats[o + 5] = 0.05;
       mats[o + 7] = 1.0;
+    } else if (n === 'road' || n === 'asphalt') {
+      // Rich dark urban asphalt (SurfaceKind.RoadDeck adds wet puddle reflections + micro-grain)
+      mats[o] = 0.042;
+      mats[o + 1] = 0.044;
+      mats[o + 2] = 0.048;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.02;
+      mats[o + 5] = 0.56;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.12;
+    } else if (n === 'sidewalk' || n === 'plaza') {
+      mats[o] = 0.22;
+      mats[o + 1] = 0.225;
+      mats[o + 2] = 0.235;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.78;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.0;
+    } else if (n === 'curb') {
+      mats[o] = 0.30;
+      mats[o + 1] = 0.30;
+      mats[o + 2] = 0.31;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.72;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.0;
+    } else if (n === 'marking' || n === 'crosswalk' || n === 'line') {
+      mats[o] = 0.84;
+      mats[o + 1] = 0.81;
+      mats[o + 2] = 0.70;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.42;
+      mats[o + 6] = 0.06;
+      mats[o + 7] = 0.0;
+    } else if (n === 'grass' || n === 'park') {
+      mats[o] = 0.055;
+      mats[o + 1] = 0.135;
+      mats[o + 2] = 0.048;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.0;
+      mats[o + 5] = 0.90;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.0;
+    } else if (n === 'water') {
+      mats[o] = 0.015;
+      mats[o + 1] = 0.038;
+      mats[o + 2] = 0.068;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.08;
+      mats[o + 5] = 0.08;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.92;
+    } else if (n === 'facade') {
+      // Architectural glass & stone facade (SurfaceKind.CityBuilding adds procedural lit window grid)
+      mats[o] = 0.16;
+      mats[o + 1] = 0.19;
+      mats[o + 2] = 0.24;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.28;
+      mats[o + 5] = 0.30;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.35;
+    } else if (n === 'roof') {
+      mats[o] = 0.075;
+      mats[o + 1] = 0.08;
+      mats[o + 2] = 0.09;
+      mats[o + 3] = 1.0;
+      mats[o + 4] = 0.04;
+      mats[o + 5] = 0.86;
+      mats[o + 6] = 0.0;
+      mats[o + 7] = 0.0;
     } else if (info.isPaint) {
       if (paintRgb) {
         mats[o] = paintRgb[0];
