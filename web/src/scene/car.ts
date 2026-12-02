@@ -15,6 +15,7 @@ import type { CarPaintWgslUniforms } from '../fx/carPaintWgsl';
 import { exactBox } from './parts/fit';
 import { Driver } from './driver';
 import { mergeStaticMeshes } from './merge';
+import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
 
 // Brake glow: nits per renderer emissive unit (see CarVisual.applyRotorTemp). The renderer is not calibrated in nits, so
 // this is the one look choice: 25 (chosen: the brighter, more cinematic option, a strong bloom from ~900 C), 78 would
@@ -583,6 +584,46 @@ export class CarVisual {
     let saved = 0;
     for (const r of rigid) saved += mergeStaticMeshes(r, keep.filter((k) => k !== r), named, tagFor(r));
     saved += mergeStaticMeshes(model, [...keep, ...rigid], named, tagFor(model));
+    // Also merge duplicate static sub-meshes inside each wheel hub (e.g. rim/bolt/tyre primitives sharing a material)
+    // while keeping blur discs and brake glow rings intact so spin/steer/blur animations work identically.
+    for (const w of this.wheels) {
+      saved += mergeStaticMeshes(w.node, [], (o) => o.name.startsWith('wheel_blur_') || o.name.startsWith('wheel_brake_glow'));
+    }
+
+    // Move cabin interior, calipers, discs, wheel wells, mirrors, and small trim to PROP_DETAIL_LAYER:
+    // 100% rendered in main camera & garage, skipped in wet-road planar reflection & rear-view mirror.
+    const DETAIL_RE = /^(interior|seat|dashboard|dash|steering|wheel_well|underbody|caliper|disc|hood_inner|hardware|mechanical|nav_screen|wheel_driver|mirror_)/i;
+    const movingDirect = new Set<THREE.Object3D>([
+      this.contactShadow,
+      this.driver.root,
+      ...rigid,
+      ...this.custom.ownedNodes(),
+      ...this.wheels.map((w) => w.node),
+      ...this.wheels.map((w) => w.caliper).filter((c): c is THREE.Object3D => !!c),
+    ]);
+    const isDetailPart = (o: THREE.Object3D) => {
+      for (let p: THREE.Object3D | null = o; p && p !== model; p = p.parent) {
+        if (DETAIL_RE.test(p.name)) return true;
+      }
+      const matName = ((o as THREE.Mesh).isMesh && !Array.isArray((o as THREE.Mesh).material))
+        ? ((o as THREE.Mesh).material as THREE.Material)?.name ?? ''
+        : '';
+      return /^(interior|dash|hardware|mechanical|caliper|disc|wheel_well|trim|rubber|grille|exhaust_bore)/i.test(matName);
+    };
+    model.updateMatrixWorld(true);
+    model.traverse((o) => {
+      if (o === model) return;
+      if ((o as THREE.Mesh).isMesh && isDetailPart(o)) {
+        o.layers.set(PROP_DETAIL_LAYER);
+      }
+      // Freeze local matrices on all static car sub-meshes & hidden aftermarket children (~1,250+ nodes skipped per frame!)
+      // Moving container nodes themselves (wheels, calipers, detachable rigid groups, customizer anchors) stay auto-updated.
+      if (!movingDirect.has(o) && o.parent !== this.driver.root) {
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      }
+    });
+
     let drawn = 0;
     model.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) drawn++; });
     model.userData.mergedAway = saved;
@@ -1082,7 +1123,9 @@ export class CarVisual {
       bounceQuad.receiveShadow = false;
       bounceQuad.renderOrder = 1;
 
+      mergeStaticMeshes(shimmers, []);
       g.add(plumes, shimmers, bounceQuad);
+      g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.layers.set(PROP_DETAIL_LAYER); });
       g.visible = false;
       this.model.add(g);
       this.flameGroup = g;

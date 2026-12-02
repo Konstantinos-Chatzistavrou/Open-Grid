@@ -628,6 +628,8 @@ export class NycProps {
   private byId = new Map<number, LightCand>();
   private taken = new Set<number>();
   private lampIntensity: number;
+  /** True after GPU shader warmup so empty/idle pre-allocated InstancedMeshes can skip draw calls without shader recompiles. */
+  private warmed = false;
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, opts: NycPropsOptions = {}) {
     this.root.name = 'nyc_props';
@@ -800,6 +802,7 @@ export class NycProps {
       let i = 0;
       for (const t of this.nearNow.values()) if (t.set === set && i < NEAR_CAP) { arr.set(t.m, i * 16); arr2.set(t.m, i * 16); i++; }
       N.bark.count = N.leaves.count = Math.max(1, i);
+      if (this.warmed) { N.bark.visible = i > 0; N.leaves.visible = i > 0; }
       if (!i) { arr.fill(0, 0, 16); arr2.fill(0, 0, 16); }
       for (const a of [N.bark.instanceMatrix, N.leaves.instanceMatrix]) { a.addUpdateRange(0, Math.max(1, i) * 16); a.needsUpdate = true; }
     }
@@ -808,6 +811,24 @@ export class NycProps {
   async warm(renderer: THREE.WebGPURenderer) {
     this.flush();
     await renderer.compileAsync(this.scene, this.camera);
+    this.warmed = true;
+    this.hideEmptyPreallocs();
+  }
+
+  private hideEmptyPreallocs() {
+    this.shardMesh.visible = this.activeShardCount > 0;
+    this.debrisMesh.visible = this.activeDebrisCount > 0;
+    this.sparkMesh.visible = this.activeSparkCount > 0;
+    for (const sp of TREE_SPECIES) {
+      const N = this.nearTrees[sp.id];
+      if (!N) continue;
+      let has = false;
+      const set = `tree_${sp.id}`;
+      for (const t of this.nearNow.values()) { if (t.set === set) { has = true; break; } }
+      N.bark.visible = has;
+      N.leaves.visible = has;
+    }
+    this.flush();
   }
 
   private isInsideAnyBuilding(gx: number, gy: number, margin = 0.85): boolean {
@@ -959,9 +980,10 @@ export class NycProps {
 
   private flush() {
     const lamp = this.sets.lamp, lampDirty = lamp.isDirty, lo = lamp.dirtyLo, hi = lamp.dirtyHi;
-    for (const s of Object.values(this.sets)) s.flush();
-    this.steamSet.flush();
-    this.signs.flush();
+    const hide = this.warmed;
+    for (const s of Object.values(this.sets)) s.flush(hide);
+    this.steamSet.flush(hide);
+    this.signs.flush(hide);
     if (lampDirty && hi >= lo) {
       // the pools mirror the lamp slots: copy and upload only the slots written since the last flush (the whole 6,000-slot
       // buffer was 384 KB per tile load, and per frame while a knocked-down lamp post falls)
@@ -975,6 +997,7 @@ export class NycProps {
       pm.needsUpdate = true;
     }
     this.pools.count = lamp.mesh.count;
+    if (hide) this.pools.visible = lamp.used > 0;
   }
 
   /** Spawn a burst of orange-white metallic/electric sparks at (x, y, z) in Three.js coordinates. */
@@ -1323,6 +1346,7 @@ export class NycProps {
 
     // 2. 3D glass shards (zero CPU cost when inactive)
     if (this.activeShardCount > 0) {
+      if (!this.shardMesh.visible) this.shardMesh.visible = true;
       const shardArr = this.shardMesh.instanceMatrix.array as Float32Array;
       let lo = Infinity, hi = -1;   // slots written this frame (uploaded alone)
       for (let i = 0; i < this.shards.length; i++) {
@@ -1355,11 +1379,15 @@ export class NycProps {
         _mat4.toArray(shardArr, i * 16);
       }
       this.shardMesh.count = this.activeShardCount > 0 ? this.shards.length : 1;
+      if (this.warmed) this.shardMesh.visible = this.activeShardCount > 0;
       if (hi >= lo) { this.shardMesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16); this.shardMesh.instanceMatrix.needsUpdate = true; }
+    } else if (this.warmed && this.shardMesh.visible) {
+      this.shardMesh.visible = false;
     }
 
     // 3. 3D brick & concrete masonry wall chunks (zero CPU cost when inactive)
     if (this.activeDebrisCount > 0) {
+      if (!this.debrisMesh.visible) this.debrisMesh.visible = true;
       const debrisArr = this.debrisMesh.instanceMatrix.array as Float32Array;
       let lo = Infinity, hi = -1;   // slots written this frame (uploaded alone)
       for (let i = 0; i < this.debris.length; i++) {
@@ -1392,11 +1420,15 @@ export class NycProps {
         _mat4.toArray(debrisArr, i * 16);
       }
       this.debrisMesh.count = this.activeDebrisCount > 0 ? this.debris.length : 1;
+      if (this.warmed) this.debrisMesh.visible = this.activeDebrisCount > 0;
       if (hi >= lo) { this.debrisMesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16); this.debrisMesh.instanceMatrix.needsUpdate = true; }
+    } else if (this.warmed && this.debrisMesh.visible) {
+      this.debrisMesh.visible = false;
     }
 
     // 4. Electric & metallic collision sparks (zero CPU cost when inactive)
     if (this.activeSparkCount > 0) {
+      if (!this.sparkMesh.visible) this.sparkMesh.visible = true;
       const sparkArr = this.sparkMesh.instanceMatrix.array as Float32Array;
       let lo = Infinity, hi = -1;   // slots written this frame (uploaded alone)
       for (let i = 0; i < this.sparks.length; i++) {
@@ -1427,7 +1459,10 @@ export class NycProps {
         _mat4.toArray(sparkArr, i * 16);
       }
       this.sparkMesh.count = this.activeSparkCount > 0 ? this.sparks.length : 1;
+      if (this.warmed) this.sparkMesh.visible = this.activeSparkCount > 0;
       if (hi >= lo) { this.sparkMesh.instanceMatrix.addUpdateRange(lo * 16, (hi - lo + 1) * 16); this.sparkMesh.instanceMatrix.needsUpdate = true; }
+    } else if (this.warmed && this.sparkMesh.visible) {
+      this.sparkMesh.visible = false;
     }
   }
 
@@ -1438,6 +1473,10 @@ export class NycProps {
     onImpact?: (impulse: number, kind?: 'pole' | 'shop' | 'wall', wx?: number, wz?: number) => void,
   ) {
     this.time += dt;
+    if (!this.warmed && this.time > 0.25) {
+      this.warmed = true;
+      this.hideEmptyPreallocs();
+    }
     nycTime.value = this.time;
     this.updateNearTrees();
     if (carPos && carVel && dt > 0) {

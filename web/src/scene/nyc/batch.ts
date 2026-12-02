@@ -47,6 +47,8 @@ export interface Alloc {
   meshletCount?: number;
   meshletIdxStart?: number;
   meshletIdxCount?: number;
+  visible?: boolean;
+  savedIdx?: Uint32Array;
 }
 export interface BatchReport {
   materials: number;
@@ -112,7 +114,7 @@ export class MaterialBatch {
   readonly mesh: THREE.Mesh;
   readonly culler: GpuMeshletCuller | null = null;
 
-  constructor(private scene: THREE.Scene, readonly material: THREE.Material, useMeshlets = false) {
+  constructor(private parent: THREE.Object3D, readonly material: THREE.Material, useMeshlets = false, private onTopologyChange?: () => void) {
     this.grow(4096, 8192);
     if (useMeshlets) {
       this.culler = new GpuMeshletCuller(this.geometry, 512, 131072);
@@ -123,7 +125,11 @@ export class MaterialBatch {
     this.mesh.receiveShadow = true;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.frustumCulled = false;   // the batch spans the whole streamed city (culled per-meshlet on GPU)
-    this.scene.add(this.mesh);
+    if (material.userData?.farOnly) {
+      // Far LOD tiles sit >= 380 m away (past mirrorCam.far=135 and planar fade=180): draw in main view only!
+      this.mesh.layers.set(2);
+    }
+    this.parent.add(this.mesh);
   }
 
   get empty() { return this.allocs.size === 0; }
@@ -161,6 +167,7 @@ export class MaterialBatch {
       this.geometry.setIndex(new THREE.BufferAttribute(this.index, 1).setUsage(THREE.StaticDrawUsage));
       this.geometry.setDrawRange(0, this.usedI);
     }
+    this.onTopologyChange?.();
   }
 
   private reserveVerts(n: number): number {
@@ -281,9 +288,30 @@ export class MaterialBatch {
     return alloc;
   }
 
+  /** Toggle visibility of a live tile allocation in O(1) without removing/re-uploading vertices (e.g. far-tile LOD hiding). */
+  setVisible(alloc: Alloc, visible: boolean) {
+    if (!this.allocs.has(alloc)) return;
+    const cur = alloc.visible !== false;
+    if (cur === visible) return;
+    alloc.visible = visible;
+    if (this.culler && alloc.meshletStart !== undefined && alloc.meshletCount !== undefined) {
+      this.culler.setRangeVisible(alloc.meshletStart, alloc.meshletCount, visible);
+    } else {
+      if (!visible) {
+        alloc.savedIdx = this.index.slice(alloc.idxStart, alloc.idxStart + alloc.idxCount);
+        this.index.fill(0, alloc.idxStart, alloc.idxStart + alloc.idxCount);
+      } else if (alloc.savedIdx) {
+        this.index.set(alloc.savedIdx, alloc.idxStart);
+        alloc.savedIdx = undefined;
+      }
+      dirty(this.geometry.index as THREE.BufferAttribute, alloc.idxStart, alloc.idxCount);
+    }
+  }
+
   /** Free a tile's range: zero its triangles first, so nothing stale is drawn before the buffers compact. */
   remove(alloc: Alloc) {
     if (!this.allocs.delete(alloc)) return;
+    alloc.savedIdx = undefined;
     if (this.culler && alloc.meshletStart !== undefined && alloc.meshletCount !== undefined) {
       this.culler.disableRange(alloc.meshletStart, alloc.meshletCount);
     } else {
@@ -316,6 +344,12 @@ export class MaterialBatch {
           indexCount: a.meshletIdxCount,
           vertDelta: nv - a.vertStart,
         });
+      } else if (a.savedIdx) {
+        const delta = nv - a.vertStart;
+        for (let j = 0; j < a.idxCount; j++) {
+          a.savedIdx[j] += delta;
+          this.index[ni + j] = 0;
+        }
       } else {
         if (scratch.length < a.idxCount) scratch = new Uint32Array(a.idxCount);
         // indices first into scratch: the destination can overlap the source block
@@ -372,18 +406,33 @@ export class CityBatcher {
   private batches = new Map<THREE.Material, MaterialBatch>();
   private tiles = new Map<string, { batch: MaterialBatch; alloc: Alloc }[]>();
   private rejected = 0;
+  /** Static world-space container holding all GPU-meshlet-batched city meshes (near + far tiles). */
+  readonly bundleGroup = new THREE.Group();
   /** Reused every cull: [all resets..., all culls...] -> one renderer.compute() = one compute pass, one queue.submit. */
   private computeList: THREE.ComputeNode[] = [];
   private cullScratch: THREE.ComputeNode[] = [];
 
-  constructor(private scene: THREE.Scene, readonly useMeshlets = false) {}
+  constructor(private scene: THREE.Scene, readonly useMeshlets = false) {
+    this.bundleGroup.name = 'nyc_static_bundle';
+    this.bundleGroup.matrixAutoUpdate = false;
+    this.bundleGroup.matrixWorldAutoUpdate = false;
+    this.bundleGroup.updateMatrixWorld(true);
+    this.scene.add(this.bundleGroup);
+  }
+
+  private invalidateBundle = () => {
+    // Topology changed (batch added/grown/removed)
+  };
 
   /** Batch a tile mesh. False = leave it in the scene as its own mesh. */
   add(tileKey: string, mesh: THREE.Mesh): boolean {
     const material = mesh.material as THREE.Material;
     if (!material || Array.isArray(mesh.material)) return false;
     let batch = this.batches.get(material);
-    if (!batch) { batch = new MaterialBatch(this.scene, material, this.useMeshlets); this.batches.set(material, batch); }
+    if (!batch) {
+      batch = new MaterialBatch(this.bundleGroup, material, this.useMeshlets, this.invalidateBundle);
+      this.batches.set(material, batch);
+    }
     const alloc = batch.add(mesh);
     if (!alloc) { this.rejected++; return false; }
     const list = this.tiles.get(tileKey);
@@ -401,7 +450,10 @@ export class CityBatcher {
     // backend's per-group bookkeeping (keyed by the array) is not re-created every pass.
     const list = this.computeList, culls = this.cullScratch;
     list.length = 0; culls.length = 0;
-    for (const b of this.batches.values()) b.prepareCull(renderer, camera, list, culls);
+    for (const b of this.batches.values()) {
+      if (!b.mesh.visible || !b.mesh.layers.test(camera.layers)) continue;
+      b.prepareCull(renderer, camera, list, culls);
+    }
     for (let i = 0; i < culls.length; i++) list.push(culls[i]);
     culls.length = 0;
     if (list.length) renderer.compute(list);
@@ -429,6 +481,13 @@ export class CityBatcher {
     return this.batches.get(material)?.mesh ?? null;
   }
 
+  /** Toggle visibility of all batched meshes belonging to a tile key (used to hide/show far LOD tiles in O(1)). */
+  setTileVisible(tileKey: string, visible: boolean) {
+    const list = this.tiles.get(tileKey);
+    if (!list) return;
+    for (const { batch, alloc } of list) batch.setVisible(alloc, visible);
+  }
+
   /** Free every slot this tile owned; empty material batches are disposed. */
   removeTile(tileKey: string) {
     const list = this.tiles.get(tileKey);
@@ -452,5 +511,6 @@ export class CityBatcher {
     for (const b of this.batches.values()) b.dispose();
     this.batches.clear();
     this.tiles.clear();
+    this.bundleGroup.removeFromParent();
   }
 }

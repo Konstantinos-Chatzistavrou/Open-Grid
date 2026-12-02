@@ -22,7 +22,7 @@ export class CarProbe {
   height = 1.2;
 
   constructor(private renderer: THREE.WebGPURenderer, private scene: THREE.Scene, private pmrem: THREE.PMREMGenerator,
-    size = 128, private every = 1, near = 0.3, far = 340) {
+    size = 128, private every = 1, near = 0.3, far = 200) {
     this.rt = new THREE.CubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.cube = new THREE.CubeCamera(near, far, this.rt);
     this.cube.layers.set(0);

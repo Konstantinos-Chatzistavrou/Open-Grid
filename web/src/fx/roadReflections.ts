@@ -11,6 +11,8 @@ export interface PlanarRoadOptions {
   resScale?: number;
   /** Render the planar reflection every Nth frame (default 2). */
   every?: number;
+  /** Optional PassNode render-target options (e.g. rg11b10ufloat color-only HDR target). */
+  rtOptions?: THREE.RenderTargetOptions;
 }
 
 export const PROP_DETAIL_LAYER = 2;
@@ -35,7 +37,7 @@ export class PlanarRoadReflector {
     // Render ONLY Layer 0 (skyscrapers, facades, neon signs, streetlamps, traffic signals, cars):
     // skips Layer 1 (debris) and Layer 2 (high-poly trees, small props, steam, sparks, pools) for ~40-50% cheaper reflections.
     this.camera.layers.set(0);
-    this.passNode = pass(scene, this.camera);
+    this.passNode = pass(scene, this.camera, opts.rtOptions);
     this.passNode.setResolutionScale(this.resScale);
 
     const mp = this.passNode as unknown as { updateBefore(f: unknown): unknown };

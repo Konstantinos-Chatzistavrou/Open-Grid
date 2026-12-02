@@ -324,8 +324,8 @@ async function main() {
   if (webgpu) {
     // Clustered Forward+ WGSL compute lighting: clusters BOTH 100+ dynamic streetlights (PointLight) and car headlights (SpotLight)
     renderer.lighting = potato
-      ? new ClusteredForwardLighting(128, 12, 7, 12, 16)
-      : new ClusteredForwardLighting(512, 24, 14, 16, 32);
+      ? new ClusteredForwardLighting(128, 12, 7, 12, 12)
+      : new ClusteredForwardLighting(512, 24, 14, 16, 16);
   }
 
   const scene = new THREE.Scene();
@@ -4255,7 +4255,9 @@ async function main() {
     if (capInterval === 0 || tuning || now - lastRenderAt >= capInterval - 2) {
       lastRenderAt = capInterval && now - lastRenderAt < capInterval * 1.5 ? lastRenderAt + capInterval : now;
       const hasCasters = ai.mode !== 'off' || remote !== null || cops.active || damage.debrisCount > 0;
-      if (hasCasters && ++frameNo % (params.has('se') ? num('se', 2) : PRESETS[post.preset].shadowEvery) === 0) for (const sh of headShadows) sh.needsUpdate = true;
+      const se = params.has('se') ? num('se', 2) : PRESETS[post.preset].shadowEvery;
+      // Stagger headlight shadow updates onto odd frames (1, 5, 9...) so they never collide with planar road reflection (even) or rear-view mirror (3, 7, 11...)
+      if (hasCasters && (++frameNo + (se >= 2 ? 1 : 0)) % se === 0) for (const sh of headShadows) sh.needsUpdate = true;
       const tPost = performance.now();
       if (!inGarage) {
         updateMirror(now);

@@ -79,7 +79,7 @@ export function computePlanarReflectionCamera(
   out.fovYDeg = fovYDeg;
   out.aspect = aspect;
   out.near = Math.max(0.3, Math.min(2.0, camD * 0.45));
-  out.far = Math.min(360, far);
+  out.far = Math.min(210, far);
 
   makeLookAt(
     out.position[0], out.position[1], out.position[2],
