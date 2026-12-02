@@ -26,6 +26,22 @@ const isolationHeaders = process.env.DISABLE_COOP_COEP === '1' ? undefined : {
 };
 
 const isItchBuild = process.env.VITE_ITCH_BUILD === '1';
+const buildId = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12)
+  || process.env.GITHUB_SHA?.slice(0, 12)
+  || `${Date.now().toString(36)}`;
+
+// Emit an uncached /version.json build stamp so returning browsers immediately detect new deploys
+// and reload cleanly without ever needing to clear cookies/localStorage or log out.
+const buildVersionStamp: Plugin = {
+  name: 'build-version-stamp',
+  generateBundle() {
+    this.emitFile({
+      type: 'asset',
+      fileName: 'version.json',
+      source: JSON.stringify({ buildId, builtAt: new Date().toISOString() }),
+    });
+  },
+};
 
 // When building for itch.io subpath hosting (`base: './'`), rewrite root-absolute public CSS URLs
 // (`/fonts/...`, `/assets/...`) in emitted `assets/*.css` bundles to relative `../` paths.
@@ -45,7 +61,8 @@ const itchRelativeCss: Plugin = {
 // public/data is a symlink to ../data; public/assets holds the car and city glTF files.
 export default defineConfig({
   base: isItchBuild ? './' : '/',
-  plugins: [telemetry, itchRelativeCss],
+  define: { __OPENGRID_BUILD_ID__: JSON.stringify(buildId) },
+  plugins: [telemetry, buildVersionStamp, itchRelativeCss],
   server: { fs: { allow: ['..'] }, host: '127.0.0.1', port: 5173, headers: isolationHeaders },
   preview: { headers: isolationHeaders },
   build: { target: 'es2022', assetsInlineLimit: 0 },
