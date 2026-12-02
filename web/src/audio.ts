@@ -183,15 +183,6 @@ const FX_LOOP_STEMS = [
 
 const FX_ONESHOT_STEMS = [
   'turbo_flutter_bov',
-  'exhaust_backfire_pop',
-  'exhaust_antilag_pop2',
-  'exhaust_antilag_pop3',
-] as const;
-
-const ANTILAG_POP_IDS = [
-  'exhaust_backfire_pop',
-  'exhaust_antilag_pop2',
-  'exhaust_antilag_pop3',
 ] as const;
 
 export type CameraPerspective = 'chase' | 'hood' | 'cockpit' | 'bumper' | 'garage';
@@ -391,20 +382,9 @@ export class GameAudio {
   } | null = null;
   private lastGear = 1;
   private lastRpm = 800;
-  private nextCrackleAt = 0;
   private lastShiftBarkAt = 0;
-  // Slow, authentic anti-lag / lift-off overrun burst state (replaces harsh rapid crackle spam)
-  private wasOnThrottle = false;
-  private wasMidThrottle = false;
-  private antiLagRemaining = 0;
-  private antiLagUntil = 0;
-  private antiLagPopIdx = 0;
-  private burbleRemaining = 0;
-  private burbleUntil = 0;
-  private nextBurbleAt = 0;
+  private prevCoreBov = false;
   private drivingFlame = 0;
-  private garageAntiLagRemaining = 0;
-  private garageBurbleRemaining = 0;
   private voiceId: EngineVoiceId = 'v8_crossplane';
   private extraTurbo = false;
   private boostSpool = 0;
@@ -434,7 +414,6 @@ export class GameAudio {
   private garageThr = 0;
   private garageLimCutUntil = 0;
   private garageFlame = 0;
-  private garageWasHighRpm = false;
   private _muted = false;
   /** Low-power mobile/potato audio mode: skips heavy stereo FFT ConvolverNode reverb & WASM AudioWorklet to save phone ARM CPU. */
   lowPower = false;
@@ -525,12 +504,7 @@ export class GameAudio {
     this.garageThr = 0;
     this.garageFlame = 0;
     this.drivingFlame = 0;
-    this.antiLagRemaining = 0;
-    this.burbleRemaining = 0;
-    this.garageAntiLagRemaining = 0;
-    this.garageBurbleRemaining = 0;
-    this.wasOnThrottle = false;
-    this.wasMidThrottle = false;
+    this.prevCoreBov = false;
     this.boostSpool = 0;
     this.lastSuspThumpAt = -1;
     this.smoothRpm = 850;
@@ -948,7 +922,6 @@ export class GameAudio {
     this.garageFlareUntil = now + 980;
     this.garageRpm = 320;
     this.garageThr = 0;
-    this.garageWasHighRpm = false;
     if (ctx && this.out && !this.muted) {
       if (this.wasmPhysicalAudioActive) {
         this.postWasmTrigger('crank', 0.40);
@@ -977,7 +950,6 @@ export class GameAudio {
       const wasHeld = this.garageRevHeld;
       this.garageRevHeld = false;
       if (wasHeld && this.garageRpm > 2800) {
-        this.garageWasHighRpm = true;
         this.triggerGarageLiftOffEffects();
       }
     }
@@ -1012,12 +984,7 @@ export class GameAudio {
     this.garageThr = 0;
     this.garageFlame = 0;
     this.drivingFlame = 0;
-    this.antiLagRemaining = 0;
-    this.burbleRemaining = 0;
-    this.garageAntiLagRemaining = 0;
-    this.garageBurbleRemaining = 0;
-    this.wasOnThrottle = false;
-    this.wasMidThrottle = false;
+    this.prevCoreBov = false;
     this.boostSpool = 0;
     this.hasValidSmooth = false;
     this.lastUpdateMs = 0;
@@ -1042,25 +1009,18 @@ export class GameAudio {
     }
   }
 
-  /** Turbo BOV flutter + overrun exhaust pops when releasing the Rev pedal from high RPM in Garage. */
+  /** Clean turbo BOV flutter when releasing the Rev pedal from high RPM in Garage (no repeating anti-lag clack). */
   private triggerGarageLiftOffEffects() {
     const ctx = this.ctx;
     if (!ctx || !this.out || ctx.state !== 'running' || this.muted) return;
     const t = ctx.currentTime;
     const vSpec = ENGINE_VOICES[this.voiceId] ?? ENGINE_VOICES.v8_crossplane;
-    const stage = EXHAUST_PROFILES[this.exhaustStage];
     const intensity = Math.min(1, Math.max(0.45, (this.garageRpm - 2600) / Math.max(3000, vSpec.revRpm - 2600)));
     const boostMode = vSpec.boost !== 'none' ? vSpec.boost : (this.extraTurbo ? 'turbo' : 'none');
-    if (boostMode === 'turbo' && this.boostSpool > 0.2 && t > this.lastBovAt + 0.26) {
+    if (boostMode === 'turbo' && this.boostSpool > 0.25 && t > this.lastBovAt + 1.15) {
       this.lastBovAt = t;
-      this.triggerTurboBov(t, Math.max(0.75, intensity));
+      this.triggerTurboBov(t, Math.max(0.6, intensity));
       this.boostSpool *= 0.28;
-    }
-    if (this.exhaustStage === 'race' && intensity > 0.72) {
-      this.exhaustPop(t + 0.04, intensity * 0.65);
-      this.garageFlame = Math.max(this.garageFlame, (0.55 + 0.30 * intensity) * stage.flameMul);
-    } else if (this.exhaustStage !== 'stock') {
-      this.exhaustBurble(t + 0.04, intensity * 0.75);
     }
   }
 
@@ -1166,12 +1126,8 @@ export class GameAudio {
         this.garageRpm += accelRate * safeDt;
         if (this.garageRpm >= redline) {
           this.garageRpm = redline - 240;
-          this.garageLimCutUntil = now + 78; // authentic crisp fuel/ignition rev-limiter bounce (no gunshot spam!)
-          if (!this.muted && !this.wasmPhysicalAudioActive && this.exhaustStage === 'race') {
-            this.exhaustBurble(t, 0.55);
-          }
+          this.garageLimCutUntil = now + 78; // authentic crisp fuel/ignition rev-limiter bounce (no anti-lag pop spam)
           this.garageFlame = Math.max(this.garageFlame, 0.72 * stage.flameMul);
-          this.garageWasHighRpm = true;
         }
       } else {
         const floorRpm = flaring ? idleRpm + 650 : idleRpm;
@@ -1183,33 +1139,8 @@ export class GameAudio {
         }
       }
 
-      // Overrun burbles (and rare high-RPM Race pop) when letting off Rev in Garage (skipped if WASM owns overrun)
-      if (!this.wasmPhysicalAudioActive) {
-        if (revPressed && this.garageRpm > redline * 0.65) {
-          this.garageWasHighRpm = true;
-          this.garageAntiLagRemaining = this.exhaustStage === 'race' ? 1 : 0;
-          this.garageBurbleRemaining = this.exhaustStage === 'stock' ? 0 : 1 + Math.floor(Math.random() * 2);
-        }
-        if (!revPressed && this.garageWasHighRpm) {
-          if (this.garageRpm > redline * 0.55 && this.garageAntiLagRemaining > 0 && !this.muted && t > this.nextCrackleAt) {
-            const inten = Math.min(0.8, (this.garageRpm - 2800) / Math.max(2800, redline - 2800));
-            this.exhaustPop(t, inten);
-            this.garageFlame = Math.max(this.garageFlame, (0.55 + 0.25 * inten) * stage.flameMul);
-            this.garageAntiLagRemaining--;
-            this.nextCrackleAt = t + 0.34 + Math.random() * 0.22;
-          } else if (this.garageAntiLagRemaining <= 0 && this.garageBurbleRemaining > 0 && this.garageRpm > 1900 && !this.muted && t > this.nextCrackleAt) {
-            const bInten = clamp((this.garageRpm - 1600) / 3000, 0.30, 0.75);
-            this.exhaustBurble(t, bInten);
-            this.garageBurbleRemaining--;
-            this.nextCrackleAt = t + 0.24 + Math.random() * 0.20;
-          } else if (this.garageRpm <= 1900 || (this.garageAntiLagRemaining <= 0 && this.garageBurbleRemaining <= 0)) {
-            this.garageWasHighRpm = false;
-          }
-        }
-      }
-      // Lift-off BOV + pop right as a swap pulse ends
+      // Lift-off turbo BOV right as a swap pulse ends (pure engine wind-down without repeating anti-lag pops)
       if (pulsing && now + safeDt * 1000 >= this.garagePulseUntil && this.garageRpm > 3000) {
-        this.garageWasHighRpm = true;
         this.triggerGarageLiftOffEffects();
       }
     }
@@ -1283,7 +1214,7 @@ export class GameAudio {
       b[23] = 0.22;
       b[24] = 0.45;
       b[25] = 0.45;
-      b[29] = this.exhaustStage === 'race' && this.resolveWasmTurboEnabled() ? 1 : 0;
+      b[29] = 0;
       this.workletNode.port.postMessage({ type: 'telemetry', data: b.slice(), active: !this.muted });
       this.workletGain.gain.setTargetAtTime(this.muted ? 0 : spinFade, t, 0.02);
       this.muteFallbackVehicleBuses(t);
@@ -2547,20 +2478,18 @@ export class GameAudio {
       this.postWasmTrigger('flutter', inten);
       return;
     }
-    const rate = 0.94 + Math.random() * 0.12;
-    if (this.playStemOneShot('turbo_flutter_bov', t, 0.74 * inten, rate, true, cam.popLpHz > 0 ? 3400 : 0)) {
+    const rate = 0.96 + Math.random() * 0.08;
+    if (this.playStemOneShot('turbo_flutter_bov', t, 0.34 * inten, rate, true, cam.popLpHz > 0 ? 3200 : 0)) {
       return;
     }
     for (let k = 0; k < 4; k++) {
-      this.burst(t + k * 0.048, 0.045, 'bandpass', 3200 - k * 300, 4.4, 0.18 * inten * (1 - k * 0.17), true);
+      this.burst(t + k * 0.048, 0.045, 'bandpass', 3200 - k * 300, 4.4, 0.12 * inten * (1 - k * 0.17), true);
     }
   }
 
-  /** Clean motorsport downshift rev-match blip (subtle warm exhaust burble, never a gunshot). */
-  private downshiftBlipSound(t: number, intensity: number) {
-    if (this._muted || this.wasmPhysicalAudioActive) return;
-    const inten = clamp(intensity, 0.30, 0.75);
-    this.exhaustBurble(t + 0.03, inten * 0.75);
+  /** Downshift rev-match is driven cleanly by the real engine stem RPM flare (no artificial anti-lag pop overlay). */
+  private downshiftBlipSound(_t: number, _intensity: number) {
+    // Intentionally silent: real engine RPM rev-match flare provides authentic downshift bark without clack-clack pops.
   }
 
   /**
@@ -2825,13 +2754,15 @@ export class GameAudio {
       this.cavity.g.gain.setTargetAtTime(this.muted ? 0 : Math.min(0.24, peakCav * 0.22) * (this.stemKerbSrc ? 0.25 : 1) * cam.kerbMul, t, 0.025);
     }
 
-    // Turbo Blow-Off Valve (BOV) compressor surge flutter (`stu-tu-tu-tu`) on upshifts under boost, lift-off, or C++ bovVenting
-    const liftOffBov = boostMode === 'turbo' && this.boostSpool > 0.25 && !tcActive && rawThr < 0.12 && thr < 0.45;
-    const coreBov = (out[OUT.bovVenting] || 0) > 0.5 && !tcActive;
-    const bovTriggered = (boostMode === 'turbo' && upshiftUnderBoost) || liftOffBov || coreBov;
-    if (!this.muted && !stalled && bovTriggered && t > this.lastBovAt + 0.26) {
+    // Turbo Blow-Off Valve (BOV) compressor surge flutter on turbo cars only — strictly edge-triggered with >= 1.15 s cooldown
+    const coreBov = boostMode === 'turbo' && (out[OUT.bovVenting] || 0) > 0.5 && !tcActive;
+    const coreBovRising = coreBov && !this.prevCoreBov;
+    this.prevCoreBov = coreBov;
+    const liftOffBov = boostMode === 'turbo' && this.boostSpool > 0.30 && !tcActive && rawThr < 0.12 && thr < 0.45;
+    const bovTriggered = (boostMode === 'turbo' && upshiftUnderBoost) || liftOffBov || coreBovRising;
+    if (!this.muted && !stalled && bovTriggered && t > this.lastBovAt + 1.15) {
       this.lastBovAt = t;
-      this.triggerTurboBov(t, Math.max(0.7, this.boostSpool));
+      this.triggerTurboBov(t, Math.max(0.6, this.boostSpool));
       this.boostSpool *= 0.28;
     }
 
@@ -2854,66 +2785,7 @@ export class GameAudio {
 
     this.lastRpm = rawRpm;
 
-    // Multi-tier off-throttle exhaust acoustics (ONLY in WebAudio fallback mode — when WASM physical audio is active,
-    // C++ engine_audio.cpp handles overrun cleanly so we NEVER double-trigger gunshots on throttle lift!)
-    if (!this.wasmPhysicalAudioActive) {
-      if (thr > 0.62 && rpm > redline * 0.70) {
-        this.wasOnThrottle = true;
-        this.wasMidThrottle = false;
-        this.antiLagRemaining = 0;
-        this.burbleRemaining = 0;
-      } else if (thr > 0.25 && rpm >= 2400 && rpm <= 4800) {
-        this.wasMidThrottle = true;
-        this.burbleRemaining = 0;
-      } else if (this.wasOnThrottle && !tcActive && rawThr < 0.10 && rpm > redline * 0.62) {
-        this.wasOnThrottle = false;
-        this.wasMidThrottle = false;
-        if (stage.popCountMin > 0 && Math.random() <= stage.popChance) {
-          this.antiLagRemaining = stage.popCountMin + Math.floor(Math.random() * stage.popCountSpan);
-          this.antiLagUntil = t + 1.4;
-          this.nextCrackleAt = t + 0.18 + Math.random() * 0.14;
-        } else if (this.exhaustStage !== 'stock') {
-          this.burbleRemaining = stage.burbleCountMin + Math.floor(Math.random() * stage.burbleCountSpan);
-          this.burbleUntil = t + 1.8;
-          this.nextBurbleAt = t + 0.16 + Math.random() * 0.14;
-        }
-      } else if (this.wasMidThrottle && !tcActive && rawThr < 0.10 && rpm >= 2400 && rpm <= 4800 && this.antiLagRemaining === 0 && this.exhaustStage !== 'stock') {
-        this.wasMidThrottle = false;
-        this.burbleRemaining = stage.burbleCountMin + Math.floor(Math.random() * stage.burbleCountSpan);
-        this.burbleUntil = t + 1.9;
-        this.nextBurbleAt = t + 0.18 + Math.random() * 0.14;
-      } else if (rawThr > 0.18 || rpm < 1800) {
-        this.antiLagRemaining = 0;
-        this.burbleRemaining = 0;
-        if (rpm < 2200) {
-          this.wasOnThrottle = false;
-          this.wasMidThrottle = false;
-        }
-      }
-
-      if (!this.muted && !stalled && this.antiLagRemaining > 0 && t < this.antiLagUntil && t >= this.nextCrackleAt) {
-        const inten = clamp((rpm - 2600) / Math.max(2800, redline - 2600), 0.40, 0.85);
-        this.exhaustPop(t, inten);
-        this.antiLagRemaining--;
-        if (this.antiLagRemaining === 0 && this.exhaustStage !== 'stock' && rpm > 2100) {
-          this.burbleRemaining = 1 + (this.exhaustStage === 'race' ? 1 : 0);
-          this.burbleUntil = t + 1.6;
-          this.nextBurbleAt = t + 0.28 + Math.random() * 0.16;
-        } else {
-          this.nextCrackleAt = t + 0.34 + Math.random() * 0.26;
-        }
-      } else if (!this.muted && !stalled && this.antiLagRemaining === 0 && this.burbleRemaining > 0 && t < this.burbleUntil && t >= this.nextBurbleAt && rpm > 1900) {
-        const bInten = clamp((rpm - 1800) / 2900, 0.30, 0.78);
-        this.exhaustBurble(t, bInten);
-        this.burbleRemaining--;
-        this.nextBurbleAt = t + 0.24 + Math.random() * 0.22;
-      }
-    } else {
-      this.wasOnThrottle = false;
-      this.wasMidThrottle = false;
-      this.antiLagRemaining = 0;
-      this.burbleRemaining = 0;
-    }
+    // Pure raw engine overrun deceleration — no repeating off-throttle anti-lag / burble clack-clack pop spam.
 
     // Tyres: dry rubber scrub stem (up to 0.55) + dual-formant tread squeal weighted by normal load
     let squeal = 0, slip = 0;
@@ -2982,7 +2854,7 @@ export class GameAudio {
       b[26] = this.overpassReflection;
       b[27] = Math.max(this.roadWaterMm, this.roadWetness > 0.15 ? this.roadWetness * 1.8 : 0);
       b[28] = clamp(out[OUT.streetMarbles] || 0, 0, 1);
-      b[29] = this.exhaustStage === 'race' && this.resolveWasmTurboEnabled() ? 1 : 0;
+      b[29] = 0;
       b[30] = out[OUT.treadPitchHz] > 50 ? out[OUT.treadPitchHz] : 520;
       const absFlag = (out[OUT.abs] || 0) > 0.5 ? 10 : 0;
       const cavLo = out[OUT.cavityLowHz] > 80 ? out[OUT.cavityLowHz] : 220;
@@ -3064,7 +2936,7 @@ export class GameAudio {
     }, 185);
   }
 
-  /** Crisp subtle upshift exhaust bark (zero duplicate triggers when WASM physical engine handles shiftCut!). */
+  /** Crisp subtle upshift ignition-cut exhaust thump (zero rev-blip or anti-lag clack samples). */
   private shiftBark(t: number, intensity: number) {
     if (this._muted) return;
     const inten = clamp(intensity, 0, 1);
@@ -3072,80 +2944,10 @@ export class GameAudio {
     const stage = EXHAUST_PROFILES[this.exhaustStage];
     this.drivingFlame = Math.max(this.drivingFlame, (0.65 + 0.25 * inten) * stage.flameMul);
     if (this.wasmPhysicalAudioActive) {
-      // C++ VehicleAudioEngine already fires shift bark on shift_cut_active edge -> no duplicate bang!
       return;
     }
-    const id = ANTILAG_POP_IDS[this.antiLagPopIdx++ % ANTILAG_POP_IDS.length];
-    const rate = (this.exhaustStage === 'race' ? 0.88 : 0.80) + Math.random() * 0.14;
-    const bangGain = clamp((0.36 + 0.18 * inten) * stage.shiftBarkMul * cam.popMul, 0.08, 0.65);
-    const lpHz = cam.popLpHz > 0 && stage.popLpHz > 0
-      ? Math.min(cam.popLpHz, stage.popLpHz)
-      : (cam.popLpHz || stage.popLpHz || 1500);
-    if (this.playStemOneShot(id, t, bangGain, rate, true, lpHz) || this.playStemOneShot('exhaust_backfire_pop', t, bangGain, rate, true, lpHz)) {
-      return;
-    }
-    this.burst(t, 0.065, 'bandpass', 165 + Math.random() * 45, 1.4, 0.24 * (0.5 + 0.5 * inten) * stage.shiftBarkMul * cam.popMul, true);
-  }
-
-  /** Muffled tailpipe overrun pop + synced tailpipe flame flash (band-limited <= 1.75 kHz, never a gunshot). */
-  private exhaustPop(t: number, intensity: number) {
-    if (this._muted) return;
-    const stage = EXHAUST_PROFILES[this.exhaustStage];
-    if (stage.popGainMul <= 0.01) return;
-    const inten = clamp(intensity, 0.35, 0.90);
-    const cam = CAMERA_PROFILES[this.cameraPerspective];
-    this.drivingFlame = Math.max(this.drivingFlame, (0.55 + 0.25 * inten) * stage.flameMul);
-    if (this.wasmPhysicalAudioActive) {
-      this.postWasmTrigger('pop', inten * 0.65);
-      return;
-    }
-    const id = ANTILAG_POP_IDS[this.antiLagPopIdx++ % ANTILAG_POP_IDS.length];
-    const rate = stage.popRateMin + Math.random() * stage.popRateSpan;
-    const popGain = clamp((0.34 + Math.random() * 0.14) * (0.72 + 0.28 * inten) * stage.popGainMul * cam.popMul, 0.06, 0.62);
-    const lpHz = cam.popLpHz > 0 && stage.popLpHz > 0
-      ? Math.min(cam.popLpHz, stage.popLpHz)
-      : (cam.popLpHz || stage.popLpHz || 1450);
-    if (this.playStemOneShot(id, t, popGain, rate, true, lpHz) || this.playStemOneShot('exhaust_backfire_pop', t, popGain, rate, true, lpHz)) {
-      return;
-    }
-    const g = (0.12 + Math.random() * 0.09) * inten * stage.popGainMul * cam.popMul;
-    this.burst(t, 0.055 + Math.random() * 0.025, 'bandpass', 175 + Math.random() * 90, 1.5, g, true);
-  }
-
-  /**
-   * Soft warm low-mid overrun exhaust burble / gurgle on mid-RPM lift-off or trailing after anti-lag bangs:
-   * 130-260 Hz muffled bandpass puff + softly pitched-down stem pop at low gain (0.18-0.30).
-   */
-  private exhaustBurble(t: number, intensity: number) {
-    if (this._muted) return;
-    const inten = clamp(intensity, 0.25, 1.0);
-    const cam = CAMERA_PROFILES[this.cameraPerspective];
-    const stage = EXHAUST_PROFILES[this.exhaustStage];
-    const mul = stage.burbleGainMul * cam.burbleMul;
-    if (mul <= 0.04) return;
-    if (this.wasmPhysicalAudioActive) {
-      this.postWasmTrigger('burble', clamp(inten * mul, 0.2, 1.0));
-      if (this.exhaustStage === 'race') {
-        this.drivingFlame = Math.max(this.drivingFlame, 0.22 * inten);
-      }
-      return;
-    }
-
-    // Warm muffled low-mid gurgle (130-260 Hz bandpass)
-    const freq = 130 + Math.random() * 130;
-    const dur = 0.065 + Math.random() * 0.050;
-    const puffGain = clamp((0.085 + Math.random() * 0.055) * inten * mul, 0.02, 0.28);
-    this.burst(t, dur, 'bandpass', freq, 2.0 + Math.random() * 0.6, puffGain, true);
-
-    // Softly pitched-down real exhaust stem pop at low gain (0.18-0.30 base) through warm lowpass
-    const id = ANTILAG_POP_IDS[this.antiLagPopIdx++ % ANTILAG_POP_IDS.length];
-    const rate = 0.62 + Math.random() * 0.16;
-    const stemGain = clamp((0.18 + Math.random() * 0.12) * inten * mul, 0.04, 0.40);
-    this.playStemOneShot(id, t + 0.008, stemGain, rate, true, cam.burbleLpHz);
-
-    if (this.exhaustStage === 'race') {
-      this.drivingFlame = Math.max(this.drivingFlame, 0.22 * inten);
-    }
+    const g = clamp(0.14 * (0.5 + 0.5 * inten) * stage.shiftBarkMul * cam.popMul, 0.02, 0.14);
+    this.burst(t, 0.048, 'lowpass', 190 + Math.random() * 35, 0.9, g, true);
   }
 
   /**
