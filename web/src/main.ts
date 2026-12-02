@@ -922,10 +922,10 @@ async function main() {
   /** Fresh car on the start line, repaired, traffic back at its grid slots, lap counter at zero. */
   /** the road plane under the car for the wet-road mirror: the terrain's slope there (flat city: horizontal) */
   const roadN: [number, number, number] = [0, 1, 0], roadP: [number, number, number] = [0, 0, 0];
-  const roadPlane = (): [[number, number, number] | undefined, [number, number, number] | undefined] => {
+  const roadPlane = (at: THREE.Vector3 = pos): [[number, number, number] | undefined, [number, number, number] | undefined] => {
     const tr = nyc?.terrain;
     if (!tr) return [undefined, undefined];
-    const x = pos.x, z = pos.z, e = 2;
+    const x = at.x, z = at.z, e = 2;
     const hx = (tr.atThree(x + e, z) - tr.atThree(x - e, z)) / (2 * e), hz = (tr.atThree(x, z + e) - tr.atThree(x, z - e)) / (2 * e);
     const l = Math.hypot(hx, 1, hz);
     roadN[0] = -hx / l; roadN[1] = 1 / l; roadN[2] = -hz / l;
@@ -1027,7 +1027,7 @@ async function main() {
     cam.updateMatrixWorld();
   };
   const updateMirror = (now: number) => {
-    const want = mirrorOn && driving() && state !== 'spectate' && !inGarage && screenNone();   // not under the pause / results menus
+    const want = mirrorOn && driving() && state !== 'spectate' && !inGarage && !photoMode.active && !replay.active && screenNone();   // not under pause / results / photo / replay
     if (mirrorEl.hidden === want) mirrorEl.hidden = !want;
     if (!want) { post.mirror = false; mirrorLaidOut = false; return; }
     if (!mirrorLaidOut || now - mirrorRectAt > 500) {
@@ -1688,8 +1688,27 @@ async function main() {
     // driving camera chosen in Settings: chase / far / cinematic / hood / bumper (C cycles)
     camMode: (mode) => { try { localStorage.setItem('nr.cam', mode); } catch { /* blocked */ } rig.setMode(mode as never); },
     mirror: (on) => { mirrorOn = on; try { localStorage.setItem('nr.mirror', on ? '1' : '0'); } catch { /* blocked */ } },
-    photoMode: () => { if (driving()) { menu.show('none'); if (state === 'paused') setState(pausedFrom); photoMode.enter(pos); audio.muted = true; } },
-    replayMode: () => { if (driving() || state === 'results') { menu.show('none'); if (replay.enter()) audio.muted = true; } },
+    photoMode: () => {
+      if (driving()) {
+        menu.show('none');
+        if (state === 'paused') setState(pausedFrom);
+        if (replay.active) replay.setUiHidden(true);
+        const subjPos = replay.active ? rpPos : pos;
+        const subjQuat = replay.active ? rpQuat : quat;
+        nyc?.ensureAt(subjPos);
+        photoMode.enter(subjPos, subjQuat);
+        audio.muted = true;
+      }
+    },
+    replayMode: () => {
+      if (driving() || state === 'results') {
+        replayReturnTo = state === 'results' ? 'results' : 'race';
+        if (state === 'paused') setState(pausedFrom);
+        menu.show('none');
+        if (replay.enter()) audio.muted = true;
+        else if (replayReturnTo === 'results') menu.show('results');
+      }
+    },
     exportMotec: () => {
       const res = telemetry.exportMotec();
       hud.toast('📊 MoTeC EXPORTED', `${res.samples.toLocaleString()} samples (${(res.bytes / 1024).toFixed(0)} KB .ld + .ldx)`);
@@ -1723,11 +1742,17 @@ async function main() {
       const cond = conditionOf(maint, sel.car);
       const rep = repairCostOf(cond, maint.insured);
       if (rep.pct <= 0) return;
-      if (sp.kind === 'sp' && rep.xp > 0) sp.penalty(rep.xp);
+      if (sp.kind === 'sp' && !sp.testingMode && rep.xp > 0) sp.penalty(rep.xp);
       repairCarCondition(maint, sel.car);
       core.repair();
       damage.repair();
-      hud.toast('🔧 CAR REPAIRED', `100% Mint${rep.xp ? ` · -${rep.xp} XP${maint.insured ? ' (-50% Insured)' : ''}` : ''}`);
+      if (garage && inGarage) {
+        if (dyno.active) leaveDyno();
+        garage.workshop.triggerServiceCycle(false);
+        menu.garageLiftActive = true;
+        menu.garageCraneActive = false;
+      }
+      hud.toast('🔧 LIFT REPAIR COMPLETE', `100% Mint${rep.xp && !sp.testingMode ? ` · -${rep.xp} XP${maint.insured ? ' (-50% Insured)' : ''}` : ''}`);
       menu.render();
     },
     reportPlayer: (player, category) => {
@@ -1736,6 +1761,12 @@ async function main() {
     },
     garageDyno: () => {
       if (dyno.active) { leaveDyno(); return; }
+      if (garage) {
+        garage.workshop.setLift(false);
+        garage.workshop.setCrane(false);
+        menu.garageLiftActive = false;
+        menu.garageCraneActive = false;
+      }
       syncAudioEngine();
       audio.muted = false;
       input.suspended = false;
@@ -1743,6 +1774,39 @@ async function main() {
       dyno.enter(core, garage.scene, visual.cg);
       menu.garageHideUi = true;
       menu.render();
+    },
+    garageLift: (on) => {
+      if (!garage) return;
+      if (on && dyno.active) leaveDyno();
+      garage.workshop.setLift(on);
+      menu.garageLiftActive = garage.workshop.liftOn;
+      menu.garageCraneActive = garage.workshop.craneOn;
+      hud.toast(on ? '⬆ 2-POST LIFT RAISED' : '⬇ 2-POST LIFT LOWERED', on ? 'Undercarriage ready for inspection, repairs & service' : 'Car lowered back onto turntable');
+    },
+    garageCrane: (on) => {
+      if (!garage) return;
+      if (on && dyno.active) leaveDyno();
+      garage.workshop.setCrane(on);
+      menu.garageCraneActive = garage.workshop.craneOn;
+      menu.garageLiftActive = garage.workshop.liftOn;
+      hud.toast(on ? '🏗 ENGINE CRANE IN BAY' : '🏗 ENGINE CRANE PARKED', on ? '2-ton shop hoist aligned over front engine bay' : 'Crane rolled back to workshop bay');
+    },
+    garageServiceAnim: (kind) => {
+      if (!garage) return;
+      if (dyno.active) leaveDyno();
+      if (kind === 'swap') {
+        garage.workshop.triggerEngineSwap();
+        hud.toast('🏗 ENGINE SWAP HOISTED', 'New 0 km engine block lowered into bay by shop crane');
+      } else {
+        garage.workshop.triggerServiceCycle(false);
+        const msg = kind === 'oil' ? 'Fresh synthetic oil drained & filled on 2-post lift (next in 5,000 km)'
+          : kind === 'service' ? 'Plugs, filters & fluids serviced on 2-post lift (next in 10,000 km)'
+          : kind === 'rebuild' ? 'Full major service & overhaul complete on 2-post lift (100% health)'
+          : 'Chassis raised on 2-post hydraulic lift for repair';
+        hud.toast(kind === 'oil' ? '🛢 OIL CHANGE COMPLETE' : kind === 'service' ? '🔧 MINOR SERVICE DONE' : '⚙ MAJOR OVERHAUL DONE', msg);
+      }
+      menu.garageLiftActive = garage.workshop.liftOn;
+      menu.garageCraneActive = garage.workshop.craneOn;
     },
     garageIgnition: () => {
       syncAudioEngine();
@@ -2102,7 +2166,7 @@ async function main() {
   };
   const worldClockEl = document.getElementById('world-clock')!;
   const nosBarEl = document.getElementById('nos-bar')!;
-  let lastClockText = '', lastNosText = '', lastDensityAt = 0;
+  let lastClockText = '', lastNosText = '', lastDensityAt = 0, lastNrSaveAt = 0;
   const garageWalk = { active: false, pos: new THREE.Vector3(2.4, 1.55, 3.6), yaw: -2.45 };
   let crashCineT = 0;
   let crashCineWhy = '';
@@ -2176,14 +2240,59 @@ async function main() {
   // ---- Sim Racing Telemetry (SimHub UDP + MoTeC .ld/.ldx), Content Creator Suite, Race Nodes & 5-Floor Car Meet ----
   const telemetry = new TelemetrySystem();
   telemetry.reset(sel.name, catalog.find((c) => c.id === sel.car)?.name ?? sel.car, cityInfo.name);
+  const groundYAt = (x: number, z: number): number => (nyc ? nyc.heightAt(x, z) : Math.max(0, pos.y - visual.cg.y));
+  const isCreatorLineClear = (from: THREE.Vector3, to: THREE.Vector3): boolean => {
+    const dist = from.distanceTo(to);
+    if (dist < 0.25) return true;
+    const hit = pw.raycast(from, to, car.body);
+    return !hit || hit.toi >= dist - 0.35;
+  };
+  const clampCreatorCamera = (focus: THREE.Vector3, desired: THREE.Vector3): THREE.Vector3 => {
+    const dist = focus.distanceTo(desired);
+    if (dist > 0.3) {
+      const hit = pw.raycast(focus, desired, car.body);
+      if (hit && hit.toi < dist - 0.35) {
+        desired.sub(focus).setLength(Math.max(2.2, hit.toi - 0.45)).add(focus);
+      }
+    }
+    const minY = groundYAt(desired.x, desired.z) + 0.30;
+    if (desired.y < minY) desired.y = minY;
+    return desired;
+  };
+  let replayReturnTo: 'race' | 'results' = 'race';
+  let savedAiReplayPoses: { x: number; y: number; z: number; yaw: number }[] = [];
+
   const photoMode = new PhotoMode(renderer, camera, {
-    onRenderFrame: () => { if (inGarage) showPost!.render(); else post.render(); },
-    onExit: () => { if (state === 'race' && !replay.active) audio.muted = false; },
+    onRenderFrame: () => {
+      if (inGarage) { showPost!.render(); return; }
+      nyc?.update(photoMode.focus, 0);
+      city.update(camera, true);
+      scene.updateMatrixWorld();
+      post.render();
+    },
+    onExit: () => {
+      if (replay.active) {
+        replay.setUiHidden(false);
+        replay.applyCurrentFrame();
+        nyc?.ensureAt(rpPos);
+      } else if (state === 'race') {
+        nyc?.ensureAt(pos);
+        rig.snap();
+        audio.muted = false;
+      }
+    },
     onToast: (title, detail) => hud.toast(title, detail),
+    groundHeightAt: groundYAt,
+    clampCamera: clampCreatorCamera,
+    isLineClear: isCreatorLineClear,
+    onEnsureMapAt: (p) => { nyc?.ensureAt(p); },
   });
   const rpPos = new THREE.Vector3(), rpQuat = new THREE.Quaternion();
   const replay = new CinematicReplay(renderer.domElement, camera, {
     onApplyFrame: (fr) => {
+      if (savedAiReplayPoses.length === 0 && ai.cars.length > 0) {
+        savedAiReplayPoses = ai.cars.map((c) => ({ x: c.root.position.x, y: c.root.position.y, z: c.root.position.z, yaw: c.root.rotation.y }));
+      }
       rpPos.set(fr.px, fr.py, fr.pz);
       rpQuat.set(fr.qx, fr.qy, fr.qz, fr.qw);
       visual.update(rpPos, rpQuat, car.out, rpPos, rpQuat);
@@ -2192,16 +2301,34 @@ async function main() {
         ai.cars[i].root.rotation.set(0, fr.ai[i].yaw, 0);
       }
     },
-    onOpenPhoto: () => { photoMode.enter(rpPos); },
+    onOpenPhoto: () => {
+      replay.setUiHidden(true);
+      nyc?.ensureAt(rpPos);
+      photoMode.enter(rpPos, rpQuat);
+    },
     onExportMotec: () => {
       const res = telemetry.exportMotec();
       hud.toast('📊 MoTeC EXPORTED', `${res.samples.toLocaleString()} samples (.ld + .ldx)`);
     },
     onExit: () => {
+      if (photoMode.active) photoMode.exit();
+      for (let i = 0; i < savedAiReplayPoses.length && i < ai.cars.length; i++) {
+        const s = savedAiReplayPoses[i];
+        ai.cars[i].root.position.set(s.x, s.y, s.z);
+        ai.cars[i].root.rotation.set(0, s.yaw, 0);
+      }
+      savedAiReplayPoses = [];
       syncPose();
-      if (state === 'race') audio.muted = false;
+      nyc?.ensureAt(pos);
+      rig.snap();
+      if (replayReturnTo === 'results' && state === 'results') menu.show('results');
+      else if (state === 'race') audio.muted = false;
     },
     onToast: (title, detail) => hud.toast(title, detail),
+    groundHeightAt: groundYAt,
+    isLineClear: isCreatorLineClear,
+    clampCamera: clampCreatorCamera,
+    onJumpPosition: (p) => { nyc?.ensureAt(p); },
   });
   let raceNodes = new RaceNodes(scene, cityInfo.id, route.samples, cityInfo.mandatoryCops, {
     onLaunchRace: (node) => {
@@ -2229,16 +2356,25 @@ async function main() {
   }
   input.onPhoto = () => {
     if (photoMode.active) { photoMode.exit(); return; }
-    if (driving() && (state === 'race' || replay.active)) {
+    if (driving() && (state === 'race' || state === 'results' || replay.active)) {
       if (carMeet.panelOpen) carMeet.togglePanel(false);
-      photoMode.enter(replay.active ? rpPos : pos);
+      if (replay.active) replay.setUiHidden(true);
+      const subjPos = replay.active ? rpPos : pos;
+      const subjQuat = replay.active ? rpQuat : quat;
+      nyc?.ensureAt(subjPos);
+      photoMode.enter(subjPos, subjQuat);
       audio.muted = true;
     }
   };
   input.onReplay = () => {
     if (photoMode.active) return;
     if (replay.active) { replay.exit(); return; }
-    if (state === 'race') { if (replay.enter()) audio.muted = true; }
+    if (state === 'race' || state === 'results') {
+      replayReturnTo = state === 'results' ? 'results' : 'race';
+      menu.show('none');
+      if (replay.enter()) audio.muted = true;
+      else if (replayReturnTo === 'results') menu.show('results');
+    }
   };
   input.onCarMeet = () => {
     if (state === 'race' && raceLaps() === 0 && !photoMode.active && !replay.active) carMeet.togglePanel();
@@ -3205,6 +3341,7 @@ async function main() {
     loader.hide();
     if (freeRoamM > 50 && sel.mode === 'free') sp.earn(freeRoamM / 1000 * FREE_ROAM_XP_PER_KM, `free roam · ${(freeRoamM / 1000).toFixed(1)} km`);
     freeRoamM = 0;
+    saveNightRunners(nr);
     ranked?.close(); ranked = null;
     if (remote) party?.sendGone();
     remote?.clear(); remote = null;
@@ -3265,6 +3402,7 @@ async function main() {
         towFeeXp = towFeeOf(true, insured).xp;
       }
     }
+    saveNightRunners(nr);
     setState('results');
     audio.muted = true;
     if (raceLaps() > 0 && !myDnf) audio.triggerFinishSwell();
@@ -3437,8 +3575,10 @@ async function main() {
       : state === 'garage' ? (drawerOpen ? (phoneLandscape ? -1.35 : compactDesktop ? -0.95 : -0.58) : 0)
       : 0;
     orbit.shift += (targetShift - orbit.shift) * (1 - Math.exp(-dt * 4.5));
-    // In portrait Garage with bottom drawer open, aim slightly lower so the car sits high in the clear upper window
-    const garageY = portrait && drawerOpen ? 0.08 : portrait ? 0.40 : 0.58;
+    // In portrait Garage with bottom drawer open, aim slightly lower so the car sits high in the clear upper window;
+    // when raised on the 2-post hydraulic lift, gently track the car's height so it stays framed cleanly.
+    const liftAim = inGarage && garage ? garage.workshop.liftHeight * 0.65 : 0;
+    const garageY = (portrait && drawerOpen ? 0.08 : portrait ? 0.40 : 0.58) + liftAim;
     if (inGarage) tmpT.set(0, garageY, 0); else tmpT.copy(carPos).add(tmpD.set(0, 0.25, 0));
     const baseDist = inGarage ? Math.min(7.6, Math.max(3.2, orbit.dist)) : orbit.dist;
     const dist = portrait ? Math.min(inGarage ? 8.4 : 11.5, baseDist * 1.24)
@@ -3908,6 +4048,9 @@ async function main() {
           visual.update(pos, quat, dOut, dyno.physPos, dyno.physQuat);
           dyno.frame(core, dOut, frame, now);
         }
+      } else if (replay.active) {
+        // Keep hero & AI rivals locked at the exact replay frame even when Photo Mode is open on top of Replay!
+        replay.applyCurrentFrame();
       } else visual.update(pos, quat, car.out, prevPos, prevQuat);   // car.out was computed from the pose BEFORE the last step
       // Forza Horizon 6 Real-Time VFX: 4-wheel brake thermals, 4-wheel drift/lockup smoke, wet rooster-tail spray,
       // titanium sparks, high-speed rain streaks, and suspension curb/landing thump detection (zero allocations).
@@ -4080,6 +4223,7 @@ async function main() {
         const nosKey = input.isKeyDown('KeyX');
         const rpmNow = car.out[OUT.rpm] || 800;
         const nrTick = tickEngineAndNos(eng, frame, rpmNow, core.info.redline, Math.abs(car.out[OUT.speed]), nosKey);
+        if (now - lastNrSaveAt > 5000) { lastNrSaveAt = now; saveNightRunners(nr); }
         car.nosThrustN = nrTick.nosThrustN;
         const shiftPop = (car.out[OUT.shiftCut] || 0) > 0.5 || (car.out[OUT.bovVenting] || 0) > 0.5;
         const audioFlame = audio.drivingFlameLevel;
@@ -4165,6 +4309,12 @@ async function main() {
     const menuStaticBg = !tuning && !driving() && state !== 'busy' && !wants3dGarage;
     setGarage(wants3dGarage && !tuning);
     if (inGarage) {
+      garage!.updateWorkshop(frame, -visual.groundY, dyno.active);
+      if (menu.garageLiftActive !== garage!.workshop.liftOn || menu.garageCraneActive !== garage!.workshop.craneOn) {
+        menu.garageLiftActive = garage!.workshop.liftOn;
+        menu.garageCraneActive = garage!.workshop.craneOn;
+        if (menu.screen === 'garage') menu.render();
+      }
       visual.custom.sync(garage!.holder.position, IDENT_Q);   // livery mask: the model sits on the turntable, not at the body
       if (garage!.dirtyEnv) { garage!.captureEnv(); probe?.fromCube(garage!.cube.texture); }
       garageVisitors.update(frame, now);
@@ -4219,17 +4369,21 @@ async function main() {
       }
     }
     const tCity = performance.now();
+    const activeCarPos = replay.active ? rpPos : state === 'spectate' ? specPos : pos;
+    const streamTarget = photoMode.active ? photoMode.focus : activeCarPos;
+    post.carPos.copy(activeCarPos);
     if (!inGarage) {
+      camera.updateMatrixWorld();
       cityLights.update(frame, camera);   // WebGL 2 pool only (5 Hz); a no-op with clustered lighting
-      if (obstacles) obstacles.sync(frame, pos);
+      if (obstacles) obstacles.sync(frame, streamTarget);
       if (streetProps) {
         carBox.pos.copy(physPos); carBox.quat.copy(physQuat);
         const bh = carBox.half, bc = carBox.centre;   // in place: no arrays per frame
         bh[0] = shape.boxSize[0] / 2; bh[1] = shape.boxSize[1] / 2; bh[2] = shape.boxSize[2] / 2;
         bc[0] = shape.boxCentre[0] - visual.cg.x; bc[1] = shape.boxCentre[1] - visual.cg.y; bc[2] = shape.boxCentre[2] - visual.cg.z;
-        streetProps.carBox = driving() ? carBox : null;
+        streetProps.carBox = driving() && !photoMode.active && !replay.active ? carBox : null;
       }
-      nyc?.update(state === 'spectate' ? specPos : pos, frame, driving() && state !== 'spectate' ? visual.velocity : undefined, (impulse, kind) => {   // spectating: detail around the watched car
+      nyc?.update(streamTarget, frame, driving() && state !== 'spectate' && !photoMode.active && !replay.active ? visual.velocity : undefined, (impulse, kind) => {   // spectating/replay/photo: stream city around the active focal car
         pendingScrapeImpulse += impulse;
         const lv = car.body.linvel();
         const s = Math.hypot(lv.x, lv.z);
@@ -4261,7 +4415,7 @@ async function main() {
       const tPost = performance.now();
       if (!inGarage) {
         updateMirror(now);
-        post.syncRoadReflection(camera, pos.y - visual.cg.y, ...roadPlane());
+        post.syncRoadReflection(camera, activeCarPos.y - visual.cg.y, ...roadPlane(activeCarPos));
       }
       // One scene-graph walk per drawn frame: three walks the WHOLE scene in every render() call (main pass, planar road
       // reflection, mirror, headlight shadow maps, probe face, split-screen views). Everything has moved for this frame by
@@ -4299,7 +4453,7 @@ async function main() {
       else post.render();
       prof.post += performance.now() - tPost;
       // never while the garage is up: the probe's cube render rebuilds ShadowNodes and destroys the sun's shadow map
-      if (screenNone() && post.preset !== 'low' && post.preset !== 'medium') probe?.update(pos, visual.root);
+      if (screenNone() && post.preset !== 'low' && post.preset !== 'medium') probe?.update(activeCarPos, visual.root);
       } finally { scene.matrixWorldAutoUpdate = true; }   // every other render (loading, warm-up, tools) walks as before
       hud.rendered(now);
       if (now - statsAt > 1000) {   // draw calls are per frame; the texture scan is cached for 10 s

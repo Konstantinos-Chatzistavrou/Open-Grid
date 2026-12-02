@@ -11,6 +11,7 @@ import * as THREE from 'three/webgpu';
 import { equirectUV, normalize, positionWorld, texture, uniform, vec3 } from 'three/tsl';
 import { buildRoom, lightShaft, ROOM, type GarageRoom } from './room';
 import { LAMPS, loadProps } from './props';
+import { GarageWorkshop } from './workshop';
 
 export { ROOM };
 
@@ -18,11 +19,14 @@ export class Garage {
   readonly scene = new THREE.Scene();
   /** the hero car's model goes here (origin = centre of the turntable, floor level) */
   readonly holder = new THREE.Group();
+  /** 2-post hydraulic lift & mobile engine hoist crane for engine swaps, damage repair & servicing */
+  readonly workshop = new GarageWorkshop();
   /** unfiltered cube of the room, for consumers that prefilter into their own target (the car's reflection probe) */
   readonly cube: THREE.CubeRenderTarget;
   private cubeCam: THREE.CubeCamera;
   private envRT: THREE.CubeRenderTarget;
   private room!: GarageRoom;
+  private shadowMat: THREE.MeshBasicMaterial;
   private parked: THREE.Object3D[] = [];
   /** set when the props have arrived and the environment should be captured again */
   dirtyEnv = true;
@@ -58,14 +62,31 @@ export class Garage {
     cx.fillStyle = grad;
     cx.fillRect(0, 0, S, S);
     const tex = new THREE.CanvasTexture(cv);
+    this.shadowMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.95 });
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(5.4, 2.7),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.95 }),
+      this.shadowMat,
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.012;
     shadow.renderOrder = 2;
     this.scene.add(shadow);
+    this.scene.add(this.workshop.group);
+  }
+
+  /** Step 2-post lift & mobile engine crane animations and apply lift height to the hero car. */
+  updateWorkshop(dt: number, baseY: number, dynoActive: boolean) {
+    if (dynoActive && (this.workshop.liftOn || this.workshop.craneOn)) {
+      this.workshop.setLift(false);
+      this.workshop.setCrane(false);
+    }
+    this.workshop.update(dt);
+    if (!dynoActive) {
+      this.holder.position.y = baseY + this.workshop.liftHeight;
+    }
+    // Fade the floor contact shadow smoothly as the car rises on the 2-post hydraulic lift
+    const fade = Math.max(0.12, 1 - this.workshop.liftHeight * 0.68);
+    this.shadowMat.opacity = 0.95 * fade;
   }
 
   get env(): THREE.Texture { return this.envRT.texture; }

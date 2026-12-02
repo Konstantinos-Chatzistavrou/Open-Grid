@@ -965,7 +965,7 @@ body.photomode #hud, body.photomode #mirror, body.replaymode #hud, body.replaymo
 
 #menu .g-pillars { display: flex; align-items: stretch; gap: 4px; height: 100%; }
 #menu .gpillar {
-  display: flex; align-items: center; gap: 8px; padding: 0 16px;
+  display: flex; align-items: center; gap: 8px; padding: 0 14px; white-space: nowrap;
   background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
   color: var(--dim); transition: color .14s, border-color .14s, background .14s;
 }
@@ -1055,9 +1055,49 @@ body.photomode #hud, body.photomode #mirror, body.replaymode #hud, body.replaymo
 #menu .g-live-compact .lbar { height: 2px; background: #ffffff1a; }
 #menu .g-live-compact .lbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--cy), #7be4ff); }
 
+/* ---- Garage Engine Odometer, Oil Change & Service Schedule Strip + Workshop Cards ---- */
+#menu .g-maint-strip {
+  position: fixed; top: 86px; left: 50%; transform: translateX(-50%);
+  z-index: 4; pointer-events: auto;
+  display: flex; align-items: center; gap: 14px; padding: 6px 14px;
+  background: rgba(7, 10, 18, 0.84); border: 1px solid var(--line);
+  border-top: 2px solid var(--cy); backdrop-filter: blur(8px);
+  color: var(--fg); text-align: left; cursor: pointer;
+  transition: border-color .14s, background .14s;
+}
+#menu .g-maint-strip:hover { border-color: var(--cy); background: rgba(12, 18, 32, 0.94); }
+#menu .g-maint-strip.st-soon { border-top-color: #f59e0b; }
+#menu .g-maint-strip.st-due { border-top-color: #fb7185; }
+#menu .g-maint-strip > span { display: flex; flex-direction: column; gap: 2px; padding-right: 12px; border-right: 1px solid #ffffff16; }
+#menu .g-maint-strip > span:last-child { padding-right: 0; border-right: 0; }
+#menu .g-maint-strip em { font: 700 9px/1 var(--display); font-style: normal; letter-spacing: .16em; color: var(--dim); text-transform: uppercase; }
+#menu .g-maint-strip b { font: 800 13px/1.1 var(--display); letter-spacing: .04em; color: #f8fafc; white-space: nowrap; }
+#menu .g-maint-strip > span.st-ok b { color: #4ade80; }
+#menu .g-maint-strip > span.st-soon b { color: #fbbf24; }
+#menu .g-maint-strip > span.st-due b { color: #fb7185; }
+
+#menu .g-workshop-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  background: rgba(12, 18, 30, 0.78); border: 1px solid var(--line);
+}
+#menu .g-ws-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+#menu .g-ws-row b { font: 800 14px/1.1 var(--display); letter-spacing: .04em; color: #fff; }
+#menu .g-srv-item { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid #ffffff12; }
+#menu .g-srv-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+#menu .g-srv-head em { font: 800 10px/1 var(--display); font-style: normal; letter-spacing: .14em; padding: 2px 6px; border-radius: 2px; }
+#menu .g-srv-item.st-ok .g-srv-head em { background: rgba(74, 222, 128, 0.16); color: #4ade80; }
+#menu .g-srv-item.st-soon .g-srv-head em { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+#menu .g-srv-item.st-due .g-srv-head em { background: rgba(251, 113, 133, 0.22); color: #fb7185; }
+#menu .g-srv-bar { height: 4px; background: #ffffff18; overflow: hidden; }
+#menu .g-srv-bar i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); }
+#menu .g-srv-item.st-soon .g-srv-bar i { background: linear-gradient(90deg, #d97706, #fbbf24); }
+#menu .g-srv-item.st-due .g-srv-bar i { background: linear-gradient(90deg, #e11d48, #fb7185); }
+#menu .g-srv-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: #cbd5e1; }
+
 /* ---- Garage Hide-UI / View-Car full-screen inspection mode (desktop + mobile) ---- */
 #menu .g-show-ui-fab { display: none; }
 #menu .nfs-garage.ui-hidden .g-topbar,
+#menu .nfs-garage.ui-hidden .g-maint-strip,
 #menu .nfs-garage.ui-hidden .g-rail,
 #menu .nfs-garage.ui-hidden .g-stage,
 #menu .nfs-garage.ui-hidden .g-rides-dock,
