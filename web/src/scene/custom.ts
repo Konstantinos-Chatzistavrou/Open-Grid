@@ -558,6 +558,153 @@ export class CarCustomizer {
 
   /** Active Aero wing pitch angle (rad): smoothed toward -0.15 (DRS) or +0.36 (Airbrake). */
   private aeroPitch = 0;
+  private hoodOpenFrac = 0;
+  private hoodPivot: THREE.Vector3 | null = null;
+  private hoodBox: THREE.Box3 | null = null;
+  private hoodRest = new WeakMap<THREE.Object3D, { pos: THREE.Vector3; quat: THREE.Quaternion }>();
+  private hoodBay: THREE.Group | null = null;
+  private hoodRotQ = new THREE.Quaternion();
+  private hoodTmpV = new THREE.Vector3();
+  private hoodAxisX = new THREE.Vector3(1, 0, 0);
+
+  private ensureHoodMetrics() {
+    if (this.hoodPivot && this.hoodBox) return;
+    const stock = this.bodyStock.hood;
+    if (stock) {
+      this.model.updateMatrixWorld(true);
+      const invModel = new THREE.Matrix4().copy(this.model.matrixWorld).invert();
+      const box = new THREE.Box3();
+      const v = new THREE.Vector3();
+      const m = new THREE.Matrix4();
+      stock.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        const p = mesh.isMesh ? mesh.geometry?.attributes.position : null;
+        if (!p) return;
+        m.multiplyMatrices(invModel, mesh.matrixWorld);
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m);
+          box.expandByPoint(v);
+        }
+      });
+      if (!box.isEmpty()) {
+        this.hoodBox = box;
+        // Rear windshield-side hinge edge (nose points toward +z)
+        this.hoodPivot = new THREE.Vector3(0, box.max.y - 0.015, box.min.z + 0.05);
+        return;
+      }
+    }
+    const b = this.box;
+    this.hoodBox = new THREE.Box3(
+      new THREE.Vector3(-0.68, b.min.y + 0.55, b.max.z - 1.35),
+      new THREE.Vector3(0.68, b.min.y + 0.88, b.max.z - 0.15),
+    );
+    this.hoodPivot = new THREE.Vector3(0, this.hoodBox.max.y - 0.015, this.hoodBox.min.z + 0.05);
+  }
+
+  private ensureHoodBay(): THREE.Group {
+    if (this.hoodBay) return this.hoodBay;
+    this.ensureHoodMetrics();
+    const hb = this.hoodBox!;
+    const g = new THREE.Group();
+    g.name = 'garage_engine_bay_cavity';
+    const w = Math.max(0.85, Math.min(1.42, (hb.max.x - hb.min.x) * 0.86));
+    const len = Math.max(0.75, Math.min(1.32, (hb.max.z - hb.min.z) * 0.82));
+    const cz = (hb.min.z + hb.max.z) * 0.5;
+    const topY = hb.min.y - 0.03;
+    const bayMat = new THREE.MeshStandardMaterial({ color: 0x0b0d11, metalness: 0.45, roughness: 0.82 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x222730, metalness: 0.72, roughness: 0.42 });
+    const strutMat = new THREE.MeshStandardMaterial({ color: 0xb51d24, metalness: 0.58, roughness: 0.30 });
+    const radMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, metalness: 0.88, roughness: 0.28 });
+
+    // Recessed dark floor & side inner aprons
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, len), bayMat);
+    floor.position.set(0, topY - 0.34, cz);
+    g.add(floor);
+    for (const s of [-1, 1] as const) {
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, len), bayMat);
+      apron.position.set(s * (w * 0.48), topY - 0.18, cz);
+      g.add(apron);
+      // Strut shock tower dome
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.24, 14), railMat);
+      tower.position.set(s * (w * 0.39), topY - 0.12, cz - len * 0.08);
+      g.add(tower);
+    }
+    // Firewall bulkhead & front radiator core support
+    const fw = new THREE.Mesh(new THREE.BoxGeometry(w, 0.32, 0.05), bayMat);
+    fw.position.set(0, topY - 0.18, cz - len * 0.48);
+    g.add(fw);
+    const rad = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.24, 0.06), radMat);
+    rad.position.set(0, topY - 0.19, cz + len * 0.44);
+    g.add(rad);
+    const coreBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, 0.045, 0.07), railMat);
+    coreBar.position.set(0, topY - 0.04, cz + len * 0.46);
+    g.add(coreBar);
+    // Performance red strut-tower brace across the firewall edge
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.025, 0.035), strutMat);
+    brace.position.set(0, topY - 0.01, cz - len * 0.22);
+    g.add(brace);
+
+    g.visible = false;
+    this.model.add(g);
+    this.hoodBay = g;
+    return g;
+  }
+
+  /** Return the model-space center of the front engine bay (used by GarageWorkshop to align the engine crane). */
+  getEngineBayPose(): { y: number; z: number; topY: number; frontZ: number } {
+    this.ensureHoodMetrics();
+    const hb = this.hoodBox!;
+    return {
+      y: hb.min.y - 0.20,
+      z: (hb.min.z + hb.max.z) * 0.5,
+      topY: hb.max.y,
+      frontZ: hb.max.z,
+    };
+  }
+
+  /**
+   * Smoothly hinge the car's hood (stock + inner + any fitted aftermarket hood) open (0 = shut .. 1 = ~45° open).
+   * Zero reparenting so damage/customizer visibility stays 100% intact.
+   */
+  setHoodOpen(frac: number) {
+    const f = Math.max(0, Math.min(1, frac));
+    if (Math.abs(f - this.hoodOpenFrac) < 1e-4 && f === 0 && !this.hoodBay?.visible) return;
+    this.hoodOpenFrac = f;
+    this.ensureHoodMetrics();
+    const pivot = this.hoodPivot!;
+    const angle = -f * 0.82; // negative X rotation lifts nose (+z) upward toward windshield
+    this.hoodRotQ.setFromAxisAngle(this.hoodAxisX, angle);
+
+    const targets: THREE.Object3D[] = [];
+    if (this.bodyStock.hood) targets.push(this.bodyStock.hood);
+    const inner = this.model.getObjectByName('hood_inner');
+    if (inner) targets.push(inner);
+    for (const [k, g] of Object.entries(this.bodyParts)) {
+      if (k.startsWith('hood') && g) targets.push(g);
+    }
+
+    for (const node of targets) {
+      let rest = this.hoodRest.get(node);
+      if (!rest) {
+        rest = { pos: node.position.clone(), quat: node.quaternion.clone() };
+        this.hoodRest.set(node, rest);
+      }
+      if (f <= 1e-4) {
+        node.position.copy(rest.pos);
+        node.quaternion.copy(rest.quat);
+      } else {
+        this.hoodTmpV.copy(rest.pos).sub(pivot).applyQuaternion(this.hoodRotQ).add(pivot);
+        node.position.copy(this.hoodTmpV);
+        node.quaternion.multiplyQuaternions(this.hoodRotQ, rest.quat);
+      }
+      node.updateMatrix();
+    }
+
+    if (f > 0.02 || this.hoodBay) {
+      const bay = this.ensureHoodBay();
+      bay.visible = f > 0.02;
+    }
+  }
 
   /** Animate active rear wing pitch cleanly around the wing's own rear deck pivot (never around car origin!). */
   setActiveAero(drs: boolean, airbrake: boolean, dt: number) {

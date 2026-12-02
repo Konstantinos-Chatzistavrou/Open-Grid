@@ -1069,6 +1069,12 @@ async function main() {
       garageVisitors.ensure(m.id, m.name, m.skin);
     }
   };
+  const syncWorkshopToCar = () => {
+    if (!garage) return;
+    const bay = visual.custom.getEngineBayPose();
+    garage.workshop.setEngineBay(bay.y - visual.groundY, bay.z);
+    garage.workshop.setDisplayEngine(engineOf(nr, sel.car).swap);
+  };
   const setGarage = (on: boolean, recapture = true) => {
     if (!garage || on === inGarage) return;
     inGarage = on;
@@ -1076,6 +1082,16 @@ async function main() {
       visual.model.position.set(0, 0, 0);
       garage.holder.add(visual.model);
       garage.holder.position.set(0, -visual.groundY, 0);
+      syncWorkshopToCar();
+      garage.workshop.onSwapSeated = (sw) => {
+        syncAudioEngine();
+        audio.pulseGarageRev();
+        menu.garageEngineOn = audio.garageEngineOn;
+        if (!menu.visitingGarage) party?.sendGarageEvent({ kind: 'rev', fromName: sel.name });
+        const nm = ENGINE_SWAPS[sw]?.label ?? sw;
+        hud.toast('🔥 NEW ENGINE FIRED UP', `${nm} bolted in & running (0 km)`);
+        if (menu.screen === 'garage') menu.render();
+      };
       garageVisitors.attachTo(garage.scene);
       syncGarageVisitorsList();
       // Entering the garage washes the car back to showroom gloss (unless pinned by ?wear=).
@@ -1086,6 +1102,7 @@ async function main() {
       if (garage.dirtyEnv) garage.captureEnv();
       probe?.fromCube(garage.cube.texture);
     } else {
+      visual.custom.setHoodOpen(0);
       visual.root.add(visual.model);
       visual.model.position.copy(visual.cg).negate();
       if (recapture) { visual.root.updateMatrixWorld(true); probe?.captureAll(pos, visual.root); }
@@ -1791,12 +1808,26 @@ async function main() {
       menu.garageLiftActive = garage.workshop.liftOn;
       hud.toast(on ? '🏗 ENGINE CRANE IN BAY' : '🏗 ENGINE CRANE PARKED', on ? '2-ton shop hoist aligned over front engine bay' : 'Crane rolled back to workshop bay');
     },
-    garageServiceAnim: (kind) => {
-      if (!garage) return;
+    garageServiceAnim: (kind, fromSwap, toSwap) => {
+      if (!garage) {
+        if (kind === 'swap') {
+          syncAudioEngine();
+          audio.pulseGarageRev();
+          menu.garageEngineOn = audio.garageEngineOn;
+        }
+        return;
+      }
       if (dyno.active) leaveDyno();
       if (kind === 'swap') {
-        garage.workshop.triggerEngineSwap();
-        hud.toast('🏗 ENGINE SWAP HOISTED', 'New 0 km engine block lowered into bay by shop crane');
+        syncWorkshopToCar();
+        const oldId = fromSwap ?? engineOf(nr, sel.car).swap;
+        const newId = toSwap ?? engineOf(nr, sel.car).swap;
+        garage.workshop.triggerEngineSwap(oldId, newId);
+        // Frame the open front engine bay & rolling shop crane cleanly
+        orbit.az = 0.58; orbit.el = 0.23; orbit.dist = 6.0; orbit.holdUntil = performance.now() + 9000;
+        const fromLbl = ENGINE_SWAPS[oldId]?.short ?? 'OLD';
+        const toLbl = ENGINE_SWAPS[newId]?.label ?? newId;
+        hud.toast('🏗 ENGINE SWAP IN PROGRESS', `Pulling ${fromLbl} → Hoisting ${toLbl}`);
       } else {
         garage.workshop.triggerServiceCycle(false);
         const msg = kind === 'oil' ? 'Fresh synthetic oil drained & filled on 2-post lift (next in 5,000 km)'
@@ -2846,6 +2877,7 @@ async function main() {
     }
     visual.setPaint(paintOf(sel, catalog), sel.finish);
     applyLook();
+    if (inGarage) syncWorkshopToCar();
     if (needModel || carKey() !== builtKey) {
       rebuildPlayer();
       spawn();
@@ -4310,6 +4342,7 @@ async function main() {
     setGarage(wants3dGarage && !tuning);
     if (inGarage) {
       garage!.updateWorkshop(frame, -visual.groundY, dyno.active);
+      visual.custom.setHoodOpen(garage!.workshop.hoodOpen);
       if (menu.garageLiftActive !== garage!.workshop.liftOn || menu.garageCraneActive !== garage!.workshop.craneOn) {
         menu.garageLiftActive = garage!.workshop.liftOn;
         menu.garageCraneActive = garage!.workshop.craneOn;

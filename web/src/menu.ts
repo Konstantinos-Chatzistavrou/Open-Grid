@@ -65,7 +65,7 @@ const GTABS: { id: string; pillar: GaragePillar; label: string; cam: string }[] 
   { id: 'lights',  pillar: 'style',  label: 'Lighting & Glow',cam: '0.35,0.10,5.6' },
   { id: 'exhaust', pillar: 'style',  label: 'Exhaust & Tint', cam: '2.95,0.08,4.6' },
   // Pillar 3: Performance
-  { id: 'swaps',   pillar: 'perf',   label: 'Engine Swaps',   cam: '2.85,0.12,5.0' },
+  { id: 'swaps',   pillar: 'perf',   label: 'Engine Swaps',   cam: '0.58,0.23,6.0' },
   { id: 'boost',   pillar: 'perf',   label: 'Turbo & Exhaust',cam: '0.25,0.22,4.6' },
   { id: 'perf',    pillar: 'perf',   label: 'Stage Upgrades', cam: '0.85,0.17,6.3' },
   { id: 'stance',  pillar: 'perf',   label: 'Stance & Susp.', cam: '1.45,0.04,4.8' },
@@ -155,7 +155,7 @@ export interface MenuHooks {
   garageDyno?(): void;
   garageLift?(on: boolean): void;
   garageCrane?(on: boolean): void;
-  garageServiceAnim?(kind: 'repair' | 'oil' | 'service' | 'rebuild' | 'swap'): void;
+  garageServiceAnim?(kind: 'repair' | 'oil' | 'service' | 'rebuild' | 'swap', fromSwap?: SwapId, toSwap?: SwapId): void;
   garageRev?(): void;
   garageRevHold?(held: boolean): void;
   garageWalk?(on: boolean): void;
@@ -2060,12 +2060,14 @@ export class Menu {
       case 'nr-man': engineOf(this.nr, sel.car).manifold = v as ManifoldId; this.hooks.nrChanged?.(); this.render(); break;
       case 'nr-swap': {
         const eng = engineOf(this.nr, sel.car);
-        performEngineSwap(eng, v as SwapId);
+        const prevSwap = eng.swap;
+        const nextSwap = v as SwapId;
+        performEngineSwap(eng, nextSwap);
         this.garageCraneActive = true;
         this.garageLiftActive = false;
-        this.hooks.garageServiceAnim?.('swap');
         this.hooks.nrChanged?.();
-        this.hooks.garageRev?.();
+        if (this.hooks.garageServiceAnim) this.hooks.garageServiceAnim('swap', prevSwap, nextSwap);
+        else this.hooks.garageRev?.();
         this.render();
         break;
       }
