@@ -31,6 +31,10 @@ export interface ReplayHooks {
   onExportMotec(): void;
   onExit(): void;
   onToast(title: string, detail: string): void;
+  groundHeightAt?(x: number, z: number): number;
+  isLineClear?(from: THREE.Vector3, to: THREE.Vector3): boolean;
+  clampCamera?(focus: THREE.Vector3, desired: THREE.Vector3): THREE.Vector3;
+  onJumpPosition?(pos: THREE.Vector3): void;
 }
 
 const SAMPLE_HZ = 20;
@@ -54,12 +58,16 @@ export class CinematicReplay {
   private orbitAz = 0.85;
   private tvAnchor = new THREE.Vector3();
   private tvAnchorFrame = -999;
+  private savedFov = 62;
+  private lastStreamPos = new THREE.Vector3(NaN, NaN, NaN);
   private recorder: MediaRecorder | null = null;
   private recChunks: Blob[] = [];
   private lastUiAt = 0;
   private qa = new THREE.Quaternion();
   private qb = new THREE.Quaternion();
   private camCarPos = new THREE.Vector3();
+  private camCarEye = new THREE.Vector3();
+  private camCand = new THREE.Vector3();
   private camFwd = new THREE.Vector3();
   private camRight = new THREE.Vector3();
   private camLook = new THREE.Vector3();
@@ -155,12 +163,17 @@ export class CinematicReplay {
     this.active = true;
     this.playing = true;
     this.speed = 1.0;
+    this.savedFov = this.camera.fov;
+    this.orbitAz = 0.85;
     // Start 15 seconds before the end (or from start if shorter)
     this.cursor = Math.max(0, this.len - SAMPLE_HZ * 15);
     this.tvAnchorFrame = -999;
+    this.lastStreamPos.set(NaN, NaN, NaN);
     this.renderUi();
     this.el.hidden = false;
     document.body.classList.add('replaymode');
+    // Immediately apply the starting frame, trigger map streaming at the replay location, and place camera
+    this.applyFrameAtCursor(0, true);
     return true;
   }
 
@@ -170,18 +183,24 @@ export class CinematicReplay {
     this.active = false;
     this.el.hidden = true;
     document.body.classList.remove('replaymode');
+    this.camera.fov = this.savedFov;
+    this.camera.updateProjectionMatrix();
     this.hooks.onExit();
   }
 
-  /** Step replay playback & position the cinematic camera. */
-  update(dt: number): ReplayFrame | null {
+  /** Temporarily hide/show the replay bar (e.g. while Photo Mode is open on top of a paused replay). */
+  setUiHidden(hidden: boolean) {
+    if (!this.active) return;
+    this.el.hidden = hidden;
+  }
+
+  /** Re-apply the current interpolated car & AI poses without stepping playback or moving the camera. */
+  applyCurrentFrame(): ReplayFrame | null {
     if (!this.active || this.len < 2) return null;
-    if (this.playing) {
-      this.cursor += dt * SAMPLE_HZ * this.speed;
-      if (this.cursor >= this.len - 1) {
-        this.cursor = 0; // loop smoothly
-      }
-    }
+    return this.applyFrameAtCursor(0, false, false);
+  }
+
+  private sampleAtCursor(): { interp: ReplayFrame; q: THREE.Quaternion } {
     const i0 = Math.max(0, Math.min(this.len - 2, Math.floor(this.cursor)));
     const i1 = i0 + 1;
     const f = this.cursor - i0;
@@ -189,7 +208,7 @@ export class CinematicReplay {
 
     const qa = this.qa.set(a.qx, a.qy, a.qz, a.qw);
     const qb = this.qb.set(b.qx, b.qy, b.qz, b.qw);
-    qa.slerp(qb, f);
+    qa.slerp(qb, f).normalize();
     const interp = this.interpFrame;
     interp.t = a.t + (b.t - a.t) * f;
     interp.px = a.px + (b.px - a.px) * f;
@@ -212,9 +231,34 @@ export class CinematicReplay {
       dst.z = c.z + (d.z - c.z) * f;
       dst.yaw = d.yaw;
     }
+    return { interp, q: qa };
+  }
 
+  private applyFrameAtCursor(dt: number, forceJump = false, moveCamera = true): ReplayFrame {
+    const { interp, q } = this.sampleAtCursor();
+    const carPos = this.camCarPos.set(interp.px, interp.py, interp.pz);
+    if (forceJump || !Number.isFinite(this.lastStreamPos.x) || this.lastStreamPos.distanceTo(carPos) > 40) {
+      this.lastStreamPos.copy(carPos);
+      this.hooks.onJumpPosition?.(carPos);
+    }
     this.hooks.onApplyFrame(interp);
-    this.updateCamera(dt, interp, qa);
+    if (moveCamera) this.updateCamera(dt, interp, q);
+    return interp;
+  }
+
+  /** Step replay playback & position the cinematic camera. */
+  update(dt: number): ReplayFrame | null {
+    if (!this.active || this.len < 2) return null;
+    let looped = false;
+    if (this.playing) {
+      this.cursor += dt * SAMPLE_HZ * this.speed;
+      if (this.cursor >= this.len - 1) {
+        this.cursor = 0; // loop smoothly
+        this.tvAnchorFrame = -999;
+        looped = true;
+      }
+    }
+    const interp = this.applyFrameAtCursor(dt, looped, true);
 
     const now = performance.now();
     if (now - this.lastUiAt > 120) {
@@ -229,8 +273,18 @@ export class CinematicReplay {
 
   private updateCamera(dt: number, fr: ReplayFrame, q: THREE.Quaternion) {
     const carPos = this.camCarPos.set(fr.px, fr.py, fr.pz);
-    const fwd = this.camFwd.set(0, 0, 1).applyQuaternion(q).setY(0).normalize();
-    const right = this.camRight.set(1, 0, 0).applyQuaternion(q).setY(0).normalize();
+    const carEye = this.camCarEye.set(fr.px, fr.py + 0.75, fr.pz);
+    const fwd = this.camFwd.set(0, 0, 1).applyQuaternion(q);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1);
+    else fwd.normalize();
+    const right = this.camRight.set(fwd.z, 0, -fwd.x);
+
+    const clampGround = (p: THREE.Vector3, pad = 0.45) => {
+      const gY = this.hooks.groundHeightAt?.(p.x, p.z) ?? (carPos.y - 0.5);
+      if (p.y < gY + pad) p.y = gY + pad;
+      return p;
+    };
 
     if (this.camMode === 'track' && this.keyframes.length >= 2) {
       const sorted = [...this.keyframes].sort((x, y) => x.frameIdx - y.frameIdx);
@@ -240,8 +294,9 @@ export class CinematicReplay {
       const u = Math.max(0, Math.min(1, (this.cursor - minF) / (maxF - minF)));
       const posCurve = new THREE.CatmullRomCurve3(pts);
       const lookCurve = new THREE.CatmullRomCurve3(looks);
-      this.camera.position.copy(posCurve.getPoint(u));
+      this.camera.position.copy(clampGround(posCurve.getPoint(u)));
       this.camera.lookAt(lookCurve.getPoint(u));
+      this.camera.updateMatrixWorld();
       return;
     }
 
@@ -252,46 +307,87 @@ export class CinematicReplay {
       this.camLook.y += 0.4;
       this.camera.lookAt(this.camLook);
       if (this.camera.fov !== 68) { this.camera.fov = 68; this.camera.updateProjectionMatrix(); }
+      this.camera.updateMatrixWorld();
       return;
     }
 
     if (this.camMode === 'chase') {
-      this.camera.position.copy(carPos).addScaledVector(fwd, -5.6);
-      this.camera.position.y += 1.85;
+      this.camCand.copy(carPos).addScaledVector(fwd, -5.6);
+      this.camCand.y += 1.85;
+      clampGround(this.camCand, 0.55);
+      if (this.hooks.clampCamera) this.hooks.clampCamera(carEye, this.camCand);
+      this.camera.position.copy(this.camCand);
       this.camLook.copy(carPos).addScaledVector(fwd, 8);
       this.camLook.y += 0.65;
       this.camera.lookAt(this.camLook);
       if (this.camera.fov !== 60) { this.camera.fov = 60; this.camera.updateProjectionMatrix(); }
+      this.camera.updateMatrixWorld();
       return;
     }
 
     if (this.camMode === 'orbit') {
       this.orbitAz += dt * 0.42;
-      this.camera.position.set(
+      this.camCand.set(
         carPos.x + Math.sin(this.orbitAz) * 6.5,
         carPos.y + 1.9,
         carPos.z + Math.cos(this.orbitAz) * 6.5,
       );
+      clampGround(this.camCand, 0.55);
+      if (this.hooks.clampCamera) this.hooks.clampCamera(carEye, this.camCand);
+      this.camera.position.copy(this.camCand);
       this.camera.lookAt(carPos.x, carPos.y + 0.55, carPos.z);
       if (this.camera.fov !== 50) { this.camera.fov = 50; this.camera.updateProjectionMatrix(); }
+      this.camera.updateMatrixWorld();
       return;
     }
 
-    // TV Trackside Panning camera: elevated sidewalk broadcast sweep (avoids direct headlight bloom glare)
-    if (Math.abs(this.cursor - this.tvAnchorFrame) > SAMPLE_HZ * 5 || this.tvAnchor.distanceTo(carPos) > 55) {
+    // TV Trackside Panning camera: raycast-verified roadside broadcast angle (NEVER inside a building or off-map!)
+    const anchorDist = this.tvAnchor.distanceTo(carPos);
+    const anchorBlocked = this.tvAnchorFrame !== -999 && this.hooks.isLineClear ? !this.hooks.isLineClear(carEye, this.tvAnchor) : false;
+    if (this.tvAnchorFrame === -999 || Math.abs(this.cursor - this.tvAnchorFrame) > SAMPLE_HZ * 5 || anchorDist > 48 || anchorDist < 2.2 || anchorBlocked) {
       this.tvAnchorFrame = this.cursor;
-      const side = (Math.floor(this.cursor / 60) % 2 === 0 ? 1 : -1) * 9.5;
-      this.tvAnchor.copy(carPos).addScaledVector(fwd, 18).addScaledVector(right, side);
-      this.tvAnchor.y += 3.6;
+      const sideSign = Math.floor(this.cursor / 60) % 2 === 0 ? 1 : -1;
+      // Candidate offsets [forward m, lateral m, height m] ordered from elevated curb broadcast (avoids direct headlight glare) -> safe avenue chase
+      const cands: [number, number, number][] = [
+        [14.0,  sideSign * 6.4, 3.7],
+        [14.0, -sideSign * 6.4, 3.7],
+        [12.5,  sideSign * 4.8, 3.3],
+        [12.5, -sideSign * 4.8, 3.3],
+        [11.0,  sideSign * 3.4, 2.8],
+        [11.0, -sideSign * 3.4, 2.8],
+        [-10.5, sideSign * 4.5, 3.0],
+        [-10.5,-sideSign * 4.5, 3.0],
+        [12.0,  0.0,            5.0],
+        [-7.5,  0.0,            2.6],
+      ];
+      let found = false;
+      for (const [fOff, rOff, yOff] of cands) {
+        this.camCand.copy(carPos).addScaledVector(fwd, fOff).addScaledVector(right, rOff);
+        this.camCand.y = carPos.y + yOff;
+        clampGround(this.camCand, 1.1);
+        if (!this.hooks.isLineClear || this.hooks.isLineClear(carEye, this.camCand)) {
+          this.tvAnchor.copy(this.camCand);
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        this.camCand.copy(carPos).addScaledVector(fwd, -5.8);
+        this.camCand.y = carPos.y + 2.0;
+        clampGround(this.camCand, 0.7);
+        if (this.hooks.clampCamera) this.hooks.clampCamera(carEye, this.camCand);
+        this.tvAnchor.copy(this.camCand);
+      }
     }
     this.camera.position.copy(this.tvAnchor);
     this.camera.lookAt(carPos.x, carPos.y + 0.6, carPos.z);
     const dist = this.tvAnchor.distanceTo(carPos);
-    const nextFov = Math.max(26, Math.min(54, 58 - dist * 0.45));
+    const nextFov = Math.max(28, Math.min(54, 58 - dist * 0.45));
     if (Math.abs(this.camera.fov - nextFov) > 0.05) {
       this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();
     }
+    this.camera.updateMatrixWorld();
   }
 
   addKeyframe() {
@@ -350,6 +446,8 @@ export class CinematicReplay {
       if (inp?.id === 'rp-scrub') {
         this.cursor = Number(inp.value);
         this.playing = false;
+        this.tvAnchorFrame = -999;
+        if (this.active && this.len >= 2) this.applyFrameAtCursor(0, true, true);
       }
     });
     this.el.addEventListener('click', (e) => {
@@ -359,7 +457,12 @@ export class CinematicReplay {
       const v = b.dataset.v ?? '';
       if (act === 'play') { this.playing = !this.playing; this.renderUi(); }
       else if (act === 'spd') { this.speed = Number(v); this.renderUi(); }
-      else if (act === 'cam') { this.camMode = v as ReplayCamMode; this.renderUi(); }
+      else if (act === 'cam') {
+        this.camMode = v as ReplayCamMode;
+        this.tvAnchorFrame = -999;
+        if (this.active && this.len >= 2) this.applyFrameAtCursor(0, false, true);
+        this.renderUi();
+      }
       else if (act === 'kf-add') { this.addKeyframe(); }
       else if (act === 'kf-clear') { this.keyframes.length = 0; this.renderUi(); }
       else if (act === 'photo') { this.playing = false; this.hooks.onOpenPhoto(); }

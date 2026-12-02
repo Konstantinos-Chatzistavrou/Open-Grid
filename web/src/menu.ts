@@ -23,7 +23,11 @@ import { LANGS, getLang, setLang, t, type LangCode } from './i18n';
 import type { AccessibilitySettings, ColorblindMode, UiScale } from './accessibility';
 import type { AvatarGear } from './carMeet';
 import { INSURANCE_PREMIUM_CR, INSURANCE_PREMIUM_XP, conditionOf, recordRaceDamage, repairCarCondition, repairCostOf, saveMaintenance, type MaintenanceStore, type ReportCategory } from './maintenance';
-import { ENGINE_SWAPS, MANIFOLDS, NOS_MAX_LITERS, NOS_PRICE_PER_LITER_XP, TURBOS, engineOf, saveNightRunners, stanceOf, type ManifoldId, type NightRunnersStore, type SwapId, type TurboId } from './nightRunners';
+import {
+  ENGINE_SWAPS, MAJOR_SERVICE_KM, MANIFOLDS, MINOR_SERVICE_KM, NOS_MAX_LITERS, NOS_PRICE_PER_LITER_XP, OIL_INTERVAL_KM,
+  TURBOS, engineOf, performEngineSwap, performMajorService, performMinorService, performOilChange, saveNightRunners,
+  serviceScheduleOf, stanceOf, type ManifoldId, type NightRunnersStore, type SwapId, type TurboId,
+} from './nightRunners';
 import { AUCTION_MARKET_FEE, DEALER_SPREAD, MOD_OVERPAY_RATE, appraiseCarForSale, generateLiveAuctionLots, gradeFromFloat, loadAuctionMarket, marketEntryOf, recordMarketTrade, renderPriceSparklineSvg, saveAuctionMarket, trendPctOf, type AuctionMarketStore, type LiveAuctionLot } from './auctionMarket';
 import { brandBadgeSvg, brandOfCar, stockEngineOfCar } from './brands';
 import { PARTY_BONUS_MUL, type RetentionStore } from './retention';
@@ -65,7 +69,7 @@ const GTABS: { id: string; pillar: GaragePillar; label: string; cam: string }[] 
   { id: 'boost',   pillar: 'perf',   label: 'Turbo & Exhaust',cam: '0.25,0.22,4.6' },
   { id: 'perf',    pillar: 'perf',   label: 'Stage Upgrades', cam: '0.85,0.17,6.3' },
   { id: 'stance',  pillar: 'perf',   label: 'Stance & Susp.', cam: '1.45,0.04,4.8' },
-  { id: 'care',    pillar: 'perf',   label: 'Nitrous & Care', cam: '0.45,0.20,5.0' },
+  { id: 'care',    pillar: 'perf',   label: 'Service & Lift', cam: '0.58,0.20,5.6' },
   // Pillar 4: Driver
   { id: 'driver',  pillar: 'driver', label: 'Driver Gear',    cam: '1.45,0.16,4.2' },
 ];
@@ -149,6 +153,9 @@ export interface MenuHooks {
   reportPlayer?(player: string, category: ReportCategory): void;
   garageIgnition?(): void;
   garageDyno?(): void;
+  garageLift?(on: boolean): void;
+  garageCrane?(on: boolean): void;
+  garageServiceAnim?(kind: 'repair' | 'oil' | 'service' | 'rebuild' | 'swap'): void;
   garageRev?(): void;
   garageRevHold?(held: boolean): void;
   garageWalk?(on: boolean): void;
@@ -302,6 +309,8 @@ export class Menu {
   voiceMutedPeers = new Set<string>();
   garageWalkActive = false;
   garageEngineOn = false;
+  garageLiftActive = false;
+  garageCraneActive = false;
   private revHoldActive = false;
   musicOn = true;
   audioEngineMode: 'real_samples' | 'engine_sim' = 'real_samples';
@@ -1032,11 +1041,23 @@ export class Menu {
 
     const cond = conditionOf(this.maint, sel.car);
     const rep = repairCostOf(cond, this.maint.insured);
-    const dmgPill = rep.pct > 0 ? `<button class="chip on" data-act="repair-car">🔧 Repair (${this.sp.testingMode ? 'FREE' : `${rep.xp} XP`})</button>` : '';
+    const sched = serviceScheduleOf(engCur);
+    const dmgPill = rep.pct > 0 ? `<button class="chip on" data-act="repair-car" title="Raise car on the 2-post hydraulic lift &amp; fix structural damage">🔧 Fix ${rep.pct}% (${this.sp.testingMode ? 'FREE' : `${rep.xp} XP`})</button>` : '';
     const friendsWatching = this.party ? Math.max(0, this.party.members.length - 1) : 0;
     const coopBtn = this.party
       ? `<button class="chip on" data-act="g-invite" title="Copy Live Garage invite link (${esc(this.party.code)}) so friends can watch you mod this car">👥 ${esc(this.party.code)}${friendsWatching ? ` · ${friendsWatching}` : ''}</button><button class="chip ${this.voiceOn ? 'on' : ''}" data-act="voice-toggle" title="Garage Voice Chat ([Z] PTT / Open Mic)">🎙</button>`
       : `<button class="chip" data-act="g-invite" title="Invite friends into your 3D garage to watch you customize &amp; rev your car live">👥<span class="lbl"> Invite</span></button>`;
+
+    const oilRemLbl = sched.oilRemainingKm <= 0 ? 'DUE NOW' : `${sched.oilRemainingKm.toLocaleString()} km`;
+    const srvRemLbl = sched.minorRemainingKm <= 0 ? 'DUE NOW' : `${sched.minorRemainingKm.toLocaleString()} km`;
+    const majRemLbl = sched.majorRemainingKm <= 0 ? 'DUE NOW' : `${sched.majorRemainingKm.toLocaleString()} km`;
+    const maintStrip = `<button class="g-maint-strip st-${sched.overallStatus}" data-act="g-open-service" title="Open Service &amp; Hydraulic Lift schedule">
+      <span><em>ENGINE ODO</em><b>${Math.round(sched.engineKm).toLocaleString()} km</b></span>
+      <span class="st-${sched.oilStatus}"><em>OIL (${Math.round(sched.oilPct)}%)</em><b>${sched.oilRemainingKm <= 0 ? 'CHANGE NOW' : `in ${oilRemLbl}`}</b></span>
+      <span class="st-${sched.minorStatus}"><em>MINOR SERVICE</em><b>${sched.minorRemainingKm <= 0 ? 'DUE NOW' : `in ${srvRemLbl}`}</b></span>
+      <span class="st-${sched.majorStatus}"><em>MAJOR SERVICE</em><b>${sched.majorRemainingKm <= 0 ? 'DUE NOW' : `in ${majRemLbl}`}</b></span>
+      ${rep.pct > 0 ? `<span class="st-due"><em>BODY DAMAGE</em><b>${rep.pct}% · LIFT</b></span>` : `<span class="st-ok"><em>CHASSIS</em><b>100% MINT</b></span>`}
+    </button>`;
 
     return `<div class="nfs-garage ${this.garageHideUi ? 'ui-hidden' : ''}" data-pillar="${pillar}">
       <header class="g-topbar">
@@ -1045,7 +1066,7 @@ export class Menu {
           <div class="g-id">
             ${brandBadgeSvg(sel.car, 30)}
             <div>
-              <div class="g-id-sub">${esc(br.fullName)} · ${esc(engLbl)}</div>
+              <div class="g-id-sub">${esc(br.fullName)} · ${esc(engLbl)} · ${Math.round(sched.engineKm).toLocaleString()} km</div>
               <div class="g-id-name">${esc(this.car().name)} <i>CLASS ${cls}</i></div>
             </div>
           </div>
@@ -1053,6 +1074,8 @@ export class Menu {
         <nav class="g-pillars">${pillarBar}</nav>
         <div class="g-top-actions">
           ${dmgPill}
+          <button class="chip ${this.garageLiftActive ? 'on' : ''}" data-act="g-lift" title="Raise / lower the 2-post hydraulic lift for damage repair &amp; servicing">${this.garageLiftActive ? '⬇' : '⬆'}<span class="lbl"> Lift</span></button>
+          <button class="chip ${this.garageCraneActive ? 'on' : ''}" data-act="g-crane" title="Roll the 2-ton hydraulic engine hoist crane to the engine bay for engine swaps">🏗<span class="lbl"> Crane</span></button>
           ${coopBtn}
           <button class="chip g-eye-btn" data-act="g-hide-ui" title="Hide UI &amp; inspect car full-screen">👁<span class="lbl"> View</span></button>
           <button id="g-ign-btn" class="chip ${this.garageEngineOn ? 'on' : ''}" data-act="g-ignition" title="Toggle engine ignition ON / OFF">🔑<span class="lbl"> ${this.garageEngineOn ? 'Stop' : 'Start'}</span></button>
@@ -1064,6 +1087,7 @@ export class Menu {
           <button class="primary g-drive-btn" data-act="play">DRIVE ▶</button>
         </div>
       </header>
+      ${maintStrip}
       ${rail}
       ${stagePanel}
       ${ridesDock}
@@ -1252,7 +1276,21 @@ export class Menu {
         <div class="swap-meta"><em>${pwrTxt}</em><em>${massTxt}</em><em>${active ? '✓ INSTALLED' : '🔊 SWAP &amp; REV'}</em></div>
       </button>`;
     }).join('');
-    return `<div class="dim small-note" style="margin-bottom:8px">Click any engine block to swap physics, redline, weight &amp; immediately rev its exhaust note!</div>
+    const sched = serviceScheduleOf(eng);
+    return `<div class="g-workshop-card" style="margin-bottom:10px">
+        <div class="g-ws-row">
+          <span>Current Engine Odometer</span>
+          <b>${Math.round(sched.engineKm).toLocaleString()} km</b>
+        </div>
+        <div class="g-ws-row dim">
+          <span>Chassis Odometer · Health</span>
+          <span>${Math.round(sched.chassisKm).toLocaleString()} km · ${Math.round(eng.health)}%</span>
+        </div>
+        <div class="chips" style="margin-top:6px">
+          <button class="chip ${this.garageCraneActive ? 'on' : ''}" data-act="g-crane">🏗 ${this.garageCraneActive ? 'Park Engine Crane' : 'Roll Engine Crane to Bay'}</button>
+        </div>
+      </div>
+      <div class="dim small-note" style="margin-bottom:8px">Click any engine block to hoist it with the shop crane (installs a fresh 0 km motor, swaps physics, redline, weight &amp; revs its exhaust note!).</div>
       <div class="swap-grid">${swapCards}</div>`;
   }
 
@@ -1268,17 +1306,51 @@ export class Menu {
 
   private gCare() {
     const eng = engineOf(this.nr, this.sel.car);
+    const sched = serviceScheduleOf(eng);
+    const cond = conditionOf(this.maint, this.sel.car);
+    const rep = repairCostOf(cond, this.maint.insured);
     const freeTest = this.sp.testingMode && this.sel.career === 'sp';
     const tagsHtml = eng.tags.length ? `<div style="margin:6px 0">${eng.tags.map((tg) => `<span class="tag-chip">${esc(tg)}</span>`).join('')}</div>` : '';
-    return `<h3>Nitrous Oxide <small class="dim">${eng.nosLiters.toFixed(1)} / ${NOS_MAX_LITERS} L · press [X]</small></h3>
-      <div class="chips"><button class="chip on" data-act="nr-nos" data-v="5">+5 L (${freeTest ? 'FREE' : `${5 * NOS_PRICE_PER_LITER_XP} XP`})</button><button class="chip" data-act="nr-nos" data-v="15">Fill Bottle${freeTest ? ' (FREE)' : ''}</button></div>
-      <h3>Engine Maintenance</h3>
-      <div class="dim small-note">Health: <b>${Math.round(eng.health)}%</b> · Oil: <b>${Math.round(eng.oilLife)}%</b> · Odometer: <b>${Math.round(eng.mileageKm).toLocaleString()} km</b></div>
-      ${tagsHtml}
-      <div class="chips" style="margin-top:8px">
-        <button class="chip" data-act="nr-oil">🛢 Change Oil (${freeTest ? 'FREE' : '50 XP'})</button>
-        <button class="chip" data-act="nr-rebuild">🔧 Overhaul (${freeTest ? 'FREE' : '350 XP'})</button>
+    const dueLabel = (remKm: number, dueAtKm: number) => remKm <= 0
+      ? `OVERDUE by ${Math.abs(remKm).toLocaleString()} km (was due at ${dueAtKm.toLocaleString()} km)`
+      : `Due at ${dueAtKm.toLocaleString()} km (${remKm.toLocaleString()} km left)`;
+    const srvRow = (title: string, sub: string, pct: number, status: 'ok' | 'soon' | 'due', info: string) => `
+      <div class="g-srv-item st-${status}">
+        <div class="g-srv-head"><b>${title}</b><em>${status === 'due' ? 'DUE NOW' : status === 'soon' ? 'DUE SOON' : 'OK'}</em></div>
+        <div class="g-srv-bar"><i style="width:${Math.max(4, Math.min(100, Math.round(pct)))}%"></i></div>
+        <div class="g-srv-meta"><span>${info}</span><small class="dim">${sub}</small></div>
       </div>`;
+    return `<h3>Workshop Bay · Lift &amp; Engine Crane</h3>
+      <div class="chips" style="margin-bottom:10px">
+        <button class="chip ${this.garageLiftActive ? 'on' : ''}" data-act="g-lift">⬆ ${this.garageLiftActive ? 'Lower 2-Post Lift' : 'Raise Car on 2-Post Lift'}</button>
+        <button class="chip ${this.garageCraneActive ? 'on' : ''}" data-act="g-crane">🏗 ${this.garageCraneActive ? 'Park Engine Crane' : 'Roll Engine Crane to Bay'}</button>
+      </div>
+      <h3>Engine Mileage &amp; Service Schedule</h3>
+      <div class="g-workshop-card">
+        <div class="g-ws-row"><span>Engine Block Odometer</span><b>${Math.round(sched.engineKm).toLocaleString()} km</b></div>
+        <div class="g-ws-row"><span>Chassis Odometer</span><b>${Math.round(sched.chassisKm).toLocaleString()} km</b></div>
+        <div class="g-ws-row"><span>Engine Health · Oil Life</span><b>${Math.round(eng.health)}% · ${Math.round(sched.oilPct)}%</b></div>
+        ${tagsHtml}
+        ${srvRow('Oil Change', `Every ${OIL_INTERVAL_KM.toLocaleString()} km`, sched.oilPct, sched.oilStatus, dueLabel(sched.oilRemainingKm, sched.oilDueAtKm))}
+        ${srvRow('Minor Service (Plugs, Filters, Fluids)', `Every ${MINOR_SERVICE_KM.toLocaleString()} km`, sched.minorPct, sched.minorStatus, dueLabel(sched.minorRemainingKm, sched.minorDueAtKm))}
+        ${srvRow('Major Service / Overhaul (Timing, Rebuild)', `Every ${MAJOR_SERVICE_KM.toLocaleString()} km`, sched.majorPct, sched.majorStatus, dueLabel(sched.majorRemainingKm, sched.majorDueAtKm))}
+      </div>
+      <div class="chips" style="margin-top:8px">
+        <button class="chip ${sched.oilStatus === 'due' ? 'on' : ''}" data-act="nr-oil">🛢 Change Oil (${freeTest ? 'FREE' : '50 XP'})</button>
+        <button class="chip ${sched.minorStatus === 'due' ? 'on' : ''}" data-act="nr-service">🔧 Minor Service (${freeTest ? 'FREE' : '150 XP'})</button>
+        <button class="chip ${sched.majorStatus === 'due' ? 'on' : ''}" data-act="nr-rebuild">⚙ Major Overhaul (${freeTest ? 'FREE' : '350 XP'})</button>
+      </div>
+      <h3>Body &amp; Structural Repair (2-Post Lift)</h3>
+      <div class="g-workshop-card">
+        <div class="g-ws-row"><span>Structural Condition</span><b>${rep.pct > 0 ? `${rep.pct}% Damaged` : '100% Mint'}</b></div>
+        <div class="chips" style="margin-top:6px">
+          ${rep.pct > 0
+            ? `<button class="chip on" data-act="repair-car">🛠 Lift &amp; Repair Damage (${freeTest ? 'FREE' : `${rep.xp} XP`})</button>`
+            : `<span class="dim small-note">No structural damage — toggle ⬆ Lift above anytime to inspect undercarriage.</span>`}
+        </div>
+      </div>
+      <h3>Nitrous Oxide <small class="dim">${eng.nosLiters.toFixed(1)} / ${NOS_MAX_LITERS} L · press [X]</small></h3>
+      <div class="chips"><button class="chip on" data-act="nr-nos" data-v="5">+5 L (${freeTest ? 'FREE' : `${5 * NOS_PRICE_PER_LITER_XP} XP`})</button><button class="chip" data-act="nr-nos" data-v="15">Fill Bottle${freeTest ? ' (FREE)' : ''}</button></div>`;
   }
 
   private gPerf() {
@@ -1746,7 +1818,11 @@ export class Menu {
             const eng = engineOf(this.nr, lot.carId);
             eng.health = lot.startHealth;
             eng.mileageKm = lot.mileageKm;
+            eng.engineKm = lot.mileageKm;
             eng.oilLife = lot.kind === 'salvage' ? 28 : 100;
+            eng.lastOilChangeKm = Math.max(0, lot.mileageKm - (lot.kind === 'salvage' ? 4_600 : 1_200));
+            eng.lastServiceKm = Math.max(0, lot.mileageKm - (lot.kind === 'salvage' ? 9_500 : 2_000));
+            eng.lastMajorServiceKm = Math.max(0, Math.floor(lot.mileageKm / MAJOR_SERVICE_KM) * MAJOR_SERVICE_KM);
             eng.tags = [...lot.tags];
             if (lot.swap) eng.swap = lot.swap;
             if (lot.turbo) eng.turbo = lot.turbo;
@@ -1773,7 +1849,8 @@ export class Menu {
           if (note.startsWith('✓')) {
             recordMarketTrade(this.market, v, 'buy', price);
             const eng = engineOf(this.nr, v);
-            eng.health = 100; eng.oilLife = 100; eng.mileageKm = 420; eng.tags = [];
+            eng.health = 100; eng.oilLife = 100; eng.mileageKm = 420; eng.engineKm = 420;
+            eng.lastOilChangeKm = 0; eng.lastServiceKm = 0; eng.lastMajorServiceKm = 0; eng.tags = [];
             saveNightRunners(this.nr);
             repairCarCondition(this.maint, v);
             saveMaintenance(this.maint);
@@ -1799,7 +1876,8 @@ export class Menu {
             // Reset sold car's mods/engine/damage cleanly so re-buying starts fresh
             delete sel.mods[v];
             eng.swap = 'stock'; eng.turbo = 'stock'; eng.manifold = 'stock';
-            eng.health = 100; eng.oilLife = 100; eng.mileageKm = 1_200; eng.tags = [];
+            eng.health = 100; eng.oilLife = 100; eng.mileageKm = 1_200; eng.engineKm = 1_200;
+            eng.lastOilChangeKm = 0; eng.lastServiceKm = 0; eng.lastMajorServiceKm = 0; eng.tags = [];
             saveNightRunners(this.nr);
             repairCarCondition(this.maint, v);
             saveMaintenance(this.maint);
@@ -1915,6 +1993,26 @@ export class Menu {
       case 'g-hide-ui': this.garageHideUi = !this.garageHideUi; this.render(); break;
       case 'g-ignition': this.hooks.garageIgnition?.(); break;
       case 'g-dyno': this.hooks.garageDyno?.(); break;
+      case 'g-lift':
+        this.garageLiftActive = !this.garageLiftActive;
+        if (this.garageLiftActive) this.garageCraneActive = false;
+        this.hooks.garageLift?.(this.garageLiftActive);
+        this.render();
+        break;
+      case 'g-crane':
+        this.garageCraneActive = !this.garageCraneActive;
+        if (this.garageCraneActive) this.garageLiftActive = false;
+        this.hooks.garageCrane?.(this.garageCraneActive);
+        this.render();
+        break;
+      case 'g-open-service': {
+        this.garagePillar = 'perf';
+        this.garageTab = 'care';
+        const t = GTABS.find((x) => x.id === 'care');
+        if (t) { const [az, el, dist] = t.cam.split(',').map(Number); this.hooks.cam?.(az, el, dist); }
+        this.render();
+        break;
+      }
       case 'g-rev': this.hooks.garageRev?.(); break;
       case 'g-walk': this.garageWalkActive = !this.garageWalkActive; this.hooks.garageWalk?.(this.garageWalkActive); this.render(); break;
       case 'g-invite': this.hooks.garageInvite?.(); break;
@@ -1962,9 +2060,10 @@ export class Menu {
       case 'nr-man': engineOf(this.nr, sel.car).manifold = v as ManifoldId; this.hooks.nrChanged?.(); this.render(); break;
       case 'nr-swap': {
         const eng = engineOf(this.nr, sel.car);
-        eng.swap = v as SwapId;
-        eng.health = 100;
-        eng.oilLife = 100;
+        performEngineSwap(eng, v as SwapId);
+        this.garageCraneActive = true;
+        this.garageLiftActive = false;
+        this.hooks.garageServiceAnim?.('swap');
         this.hooks.nrChanged?.();
         this.hooks.garageRev?.();
         this.render();
@@ -1972,17 +2071,33 @@ export class Menu {
       }
       case 'nr-oil': {
         const eng = engineOf(this.nr, sel.car);
-        eng.oilLife = 100;
-        if (this.sp.kind === 'sp') this.sp.penalty(50);
+        performOilChange(eng);
+        if (this.sp.kind === 'sp' && !this.sp.testingMode) this.sp.penalty(50);
+        this.garageLiftActive = true;
+        this.garageCraneActive = false;
+        this.hooks.garageServiceAnim?.('oil');
+        this.hooks.nrChanged?.();
+        this.render();
+        break;
+      }
+      case 'nr-service': {
+        const eng = engineOf(this.nr, sel.car);
+        performMinorService(eng);
+        if (this.sp.kind === 'sp' && !this.sp.testingMode) this.sp.penalty(150);
+        this.garageLiftActive = true;
+        this.garageCraneActive = false;
+        this.hooks.garageServiceAnim?.('service');
         this.hooks.nrChanged?.();
         this.render();
         break;
       }
       case 'nr-rebuild': {
         const eng = engineOf(this.nr, sel.car);
-        eng.health = 100;
-        eng.oilLife = 100;
-        if (this.sp.kind === 'sp') this.sp.penalty(350);
+        performMajorService(eng);
+        if (this.sp.kind === 'sp' && !this.sp.testingMode) this.sp.penalty(350);
+        this.garageLiftActive = true;
+        this.garageCraneActive = false;
+        this.hooks.garageServiceAnim?.('rebuild');
         this.hooks.nrChanged?.();
         this.render();
         break;

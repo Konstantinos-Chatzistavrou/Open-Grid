@@ -862,12 +862,20 @@ export class NycStreamer {
     const t0 = performance.now();
     // heading / speed of the car from its motion (horizontal)
     if (this.haveLast && dt > 0) {
-      const vx = (carPos.x - this.lastPos.x) / dt, vz = (carPos.z - this.lastPos.z) / dt, s = Math.hypot(vx, vz);
-      this.speed += (s - this.speed) * Math.min(1, dt * 3);
-      if (s > 3) { this.fwd.x += (vx / s - this.fwd.x) * Math.min(1, dt * 3); this.fwd.z += (vz / s - this.fwd.z) * Math.min(1, dt * 3); const l = Math.hypot(this.fwd.x, this.fwd.z) || 1; this.fwd.x /= l; this.fwd.z /= l; }
+      const jumpDist = Math.hypot(carPos.x - this.lastPos.x, carPos.z - this.lastPos.z);
+      if (jumpDist > 60) {
+        // Teleport / replay scrub / photo jump: reset velocity bias and immediately stream around the new target
+        this.speed = 0;
+        this.pause = 0;
+        this.sinceSelect = 99;
+      } else {
+        const vx = (carPos.x - this.lastPos.x) / dt, vz = (carPos.z - this.lastPos.z) / dt, s = Math.hypot(vx, vz);
+        this.speed += (s - this.speed) * Math.min(1, dt * 3);
+        if (s > 3) { this.fwd.x += (vx / s - this.fwd.x) * Math.min(1, dt * 3); this.fwd.z += (vz / s - this.fwd.z) * Math.min(1, dt * 3); const l = Math.hypot(this.fwd.x, this.fwd.z) || 1; this.fwd.x /= l; this.fwd.z /= l; }
+      }
     }
     this.lastPos.copy(carPos); this.haveLast = true;
-    // selection at ~10 Hz (or after 20 m of motion)
+    // selection at ~10 Hz (or immediately on jump)
     this.sinceSelect += dt;
     if (this.sinceSelect > 0.1) { this.sinceSelect = 0; this.select(carPos); }
     // Commits pause after a HITCH: a frame much longer than this device's usual one. It used to be any frame over
@@ -877,11 +885,11 @@ export class NycStreamer {
     this.dtAvg += (Math.min(dt, 0.25) - this.dtAvg) * 0.1;
     // Colliders first, every frame, never paused: they are cheap (boxes) and missing ones are the worst failure.
     let used = this.drainCol(4);
-    // Never let nearby visual buildings lag behind their colliders (prevents invisible walls when driving fast!)
+    // Never let nearby visual buildings lag behind their colliders (prevents invisible walls when driving fast or scrubbing replay!)
     let urgentNear = false;
-    for (const j of this.queue) if (j.kind === 'near' && j.tile.d < 160) { urgentNear = true; break; }
+    for (const j of this.queue) if ((j.kind === 'near' || j.kind === 'far') && j.tile.d < 220) { urgentNear = true; break; }
     if (urgentNear) {
-      used += this.drain(10);
+      used += this.drain(14);
     } else if (this.pause > 0) {
       this.pause--;
     } else {
@@ -910,6 +918,20 @@ export class NycStreamer {
     if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = this.o.fogDensity;
     if (this.props instanceof NycProps) this.props.treeDensity = isPotato ? 0.4 : 1.0;
     this.sinceSelect = 99;
+  }
+
+  /** Immediately select, queue, and drain nearby tiles around `targetPos` (used when entering/scrubbing Replay or Photo Mode). */
+  ensureAt(targetPos: THREE.Vector3) {
+    if (!this.index || !this.spawn || this.disposed) return;
+    this.speed = 0;
+    this.pause = 0;
+    this.sinceSelect = 0;
+    this.lastPos.copy(targetPos);
+    this.haveLast = true;
+    this.select(targetPos, false);
+    this.drainCol(6);
+    this.drain(18);
+    this.updateVisibility(true);
   }
 
   /** Run the WebGPU compute meshlet culling pass for the given camera before rendering city batches. */

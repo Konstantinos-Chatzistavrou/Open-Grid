@@ -38,8 +38,16 @@ export interface EngineState {
   tempC: number;
   /** Oil life 0..100% */
   oilLife: number;
-  /** Odometer km (high mileage permanently caps peak power slightly until swapped) */
+  /** Chassis odometer km */
   mileageKm: number;
+  /** Current engine block odometer km (resets to 0 km on Engine Swap) */
+  engineKm?: number;
+  /** Engine km at last oil change */
+  lastOilChangeKm?: number;
+  /** Engine km at last minor service (plugs, filters, fluids) */
+  lastServiceKm?: number;
+  /** Engine km at last major service / overhaul (timing, drivetrain, rebuild) */
+  lastMajorServiceKm?: number;
   /** Nitrous bottle remaining in liters (bought per liter, max 15 L) */
   nosLiters: number;
   turbo: TurboId;
@@ -47,6 +55,31 @@ export interface EngineState {
   swap: SwapId;
   /** Opaque Auction House condition tags inherited by this car */
   tags: string[];
+}
+
+export const OIL_INTERVAL_KM = 5_000;
+export const MINOR_SERVICE_KM = 10_000;
+export const MAJOR_SERVICE_KM = 25_000;
+
+export type ServiceStatus = 'ok' | 'soon' | 'due';
+
+export interface ServiceSchedule {
+  engineKm: number;
+  chassisKm: number;
+  oilDueAtKm: number;
+  oilRemainingKm: number;
+  oilPct: number;
+  oilStatus: ServiceStatus;
+  minorDueAtKm: number;
+  minorRemainingKm: number;
+  minorPct: number;
+  minorStatus: ServiceStatus;
+  majorDueAtKm: number;
+  majorRemainingKm: number;
+  majorPct: number;
+  majorStatus: ServiceStatus;
+  nextSummary: string;
+  overallStatus: ServiceStatus;
 }
 
 export interface AuctionLot {
@@ -208,11 +241,106 @@ export function saveNightRunners(s: NightRunnersStore) {
 
 export function engineOf(s: NightRunnersStore, carId: string): EngineState {
   const eng = (s.engines[carId] ??= {
-    health: 100, tempC: 88, oilLife: 100, mileageKm: 12_400, nosLiters: 5,
-    turbo: 'stock', manifold: 'stock', swap: 'stock', tags: [],
+    health: 100, tempC: 88, oilLife: 100, mileageKm: 12_400, engineKm: 12_400,
+    lastOilChangeKm: 10_000, lastServiceKm: 10_000, lastMajorServiceKm: 0,
+    nosLiters: 5, turbo: 'stock', manifold: 'stock', swap: 'stock', tags: [],
   });
   if (!ENGINE_SWAPS[eng.swap]) eng.swap = 'stock';
+  if (typeof eng.engineKm !== 'number' || !Number.isFinite(eng.engineKm)) eng.engineKm = eng.mileageKm;
+  if (typeof eng.lastOilChangeKm !== 'number' || !Number.isFinite(eng.lastOilChangeKm)) {
+    eng.lastOilChangeKm = Math.max(0, Math.floor(eng.engineKm / OIL_INTERVAL_KM) * OIL_INTERVAL_KM);
+  }
+  if (typeof eng.lastServiceKm !== 'number' || !Number.isFinite(eng.lastServiceKm)) {
+    eng.lastServiceKm = Math.max(0, Math.floor(eng.engineKm / MINOR_SERVICE_KM) * MINOR_SERVICE_KM);
+  }
+  if (typeof eng.lastMajorServiceKm !== 'number' || !Number.isFinite(eng.lastMajorServiceKm)) {
+    eng.lastMajorServiceKm = Math.max(0, Math.floor(eng.engineKm / MAJOR_SERVICE_KM) * MAJOR_SERVICE_KM);
+  }
   return eng;
+}
+
+/** Compute engine km, oil change due km, and minor/major service schedule status. */
+export function serviceScheduleOf(eng: EngineState): ServiceSchedule {
+  const engineKm = Math.max(0, eng.engineKm ?? eng.mileageKm);
+  const chassisKm = Math.max(0, eng.mileageKm);
+  const lastOil = Math.min(engineKm, Math.max(0, eng.lastOilChangeKm ?? Math.floor(engineKm / OIL_INTERVAL_KM) * OIL_INTERVAL_KM));
+  const lastMinor = Math.min(engineKm, Math.max(0, eng.lastServiceKm ?? Math.floor(engineKm / MINOR_SERVICE_KM) * MINOR_SERVICE_KM));
+  const lastMajor = Math.min(engineKm, Math.max(0, eng.lastMajorServiceKm ?? Math.floor(engineKm / MAJOR_SERVICE_KM) * MAJOR_SERVICE_KM));
+
+  const oilDueAtKm = lastOil + OIL_INTERVAL_KM;
+  const oilKmRem = oilDueAtKm - engineKm;
+  const oilKmPct = Math.max(0, Math.min(100, (oilKmRem / OIL_INTERVAL_KM) * 100));
+  const oilPct = Math.max(0, Math.min(100, Math.min(eng.oilLife, oilKmPct)));
+  const oilRemainingKm = Math.round(Math.min(oilKmRem, (eng.oilLife / 100) * OIL_INTERVAL_KM));
+  const oilStatus: ServiceStatus = oilRemainingKm <= 0 || eng.oilLife <= 12 ? 'due' : (oilRemainingKm <= 750 || eng.oilLife <= 28 ? 'soon' : 'ok');
+
+  const minorDueAtKm = lastMinor + MINOR_SERVICE_KM;
+  const minorRemainingKm = Math.round(minorDueAtKm - engineKm);
+  const minorPct = Math.max(0, Math.min(100, (minorRemainingKm / MINOR_SERVICE_KM) * 100));
+  const minorStatus: ServiceStatus = minorRemainingKm <= 0 ? 'due' : (minorRemainingKm <= 1_200 ? 'soon' : 'ok');
+
+  const majorDueAtKm = lastMajor + MAJOR_SERVICE_KM;
+  const majorRemainingKm = Math.round(majorDueAtKm - engineKm);
+  const majorPct = Math.max(0, Math.min(100, (majorRemainingKm / MAJOR_SERVICE_KM) * 100));
+  const majorStatus: ServiceStatus = majorRemainingKm <= 0 || eng.health <= 35 ? 'due' : (majorRemainingKm <= 2_500 || eng.health <= 60 ? 'soon' : 'ok');
+
+  const overallStatus: ServiceStatus = (oilStatus === 'due' || minorStatus === 'due' || majorStatus === 'due')
+    ? 'due'
+    : (oilStatus === 'soon' || minorStatus === 'soon' || majorStatus === 'soon') ? 'soon' : 'ok';
+
+  let nextSummary: string;
+  if (oilStatus === 'due') nextSummary = 'OIL CHANGE DUE NOW';
+  else if (majorStatus === 'due') nextSummary = 'MAJOR SERVICE DUE';
+  else if (minorStatus === 'due') nextSummary = 'MINOR SERVICE DUE';
+  else if (oilRemainingKm <= minorRemainingKm) nextSummary = `Oil in ${oilRemainingKm.toLocaleString()} km`;
+  else nextSummary = `Service in ${minorRemainingKm.toLocaleString()} km`;
+
+  return {
+    engineKm, chassisKm,
+    oilDueAtKm, oilRemainingKm, oilPct, oilStatus,
+    minorDueAtKm, minorRemainingKm, minorPct, minorStatus,
+    majorDueAtKm, majorRemainingKm, majorPct, majorStatus,
+    nextSummary, overallStatus,
+  };
+}
+
+export function performOilChange(eng: EngineState) {
+  const eKm = Math.max(0, eng.engineKm ?? eng.mileageKm);
+  eng.engineKm = eKm;
+  eng.oilLife = 100;
+  eng.lastOilChangeKm = eKm;
+}
+
+export function performMinorService(eng: EngineState) {
+  const eKm = Math.max(0, eng.engineKm ?? eng.mileageKm);
+  eng.engineKm = eKm;
+  eng.oilLife = 100;
+  eng.health = Math.min(100, eng.health + 28);
+  eng.lastOilChangeKm = eKm;
+  eng.lastServiceKm = eKm;
+  eng.tags = eng.tags.filter((tg) => tg !== 'Oil Leak' && tg !== 'No Service History');
+}
+
+export function performMajorService(eng: EngineState) {
+  const eKm = Math.max(0, eng.engineKm ?? eng.mileageKm);
+  eng.engineKm = eKm;
+  eng.oilLife = 100;
+  eng.health = 100;
+  eng.lastOilChangeKm = eKm;
+  eng.lastServiceKm = eKm;
+  eng.lastMajorServiceKm = eKm;
+  eng.tags = eng.tags.filter((tg) => !['Oil Leak', 'Knocking Rod', 'No Service History', 'Unknown Tune', 'Ready for Engine Swap!'].includes(tg));
+}
+
+export function performEngineSwap(eng: EngineState, swap: SwapId) {
+  eng.swap = swap;
+  eng.engineKm = 0;
+  eng.lastOilChangeKm = 0;
+  eng.lastServiceKm = 0;
+  eng.lastMajorServiceKm = 0;
+  eng.health = 100;
+  eng.oilLife = 100;
+  eng.tags = eng.tags.filter((tg) => !['Oil Leak', 'Knocking Rod', 'No Service History', 'Ready for Engine Swap!'].includes(tg));
 }
 
 export function stanceOf(s: NightRunnersStore, carId: string): StanceSetup {
@@ -226,7 +354,8 @@ export function applyNightRunnersToPhysics(phys: any, eng: EngineState, st: Stan
   const man = MANIFOLDS[eng.manifold] ?? MANIFOLDS.stock;
   const sw = ENGINE_SWAPS[eng.swap] ?? ENGINE_SWAPS.stock;
 
-  const mileFactor = Math.max(0.86, 1 - Math.max(0, eng.mileageKm - 50_000) / 1_200_000);
+  const engKmNow = eng.engineKm ?? eng.mileageKm;
+  const mileFactor = Math.max(0.86, 1 - Math.max(0, engKmNow - 50_000) / 1_200_000);
   const healthFactor = 0.78 + 0.22 * (Math.max(0, Math.min(100, eng.health)) / 100);
   const powerMul = turbo.powerMul * man.powerMul * sw.powerMul * mileFactor * healthFactor;
 
@@ -302,6 +431,7 @@ export function tickEngineAndNos(
   if (speedMs > 1) {
     const dKm = (speedMs * dt) / 1000;
     eng.mileageKm += dKm;
+    eng.engineKm = (eng.engineKm ?? eng.mileageKm) + dKm;
     eng.oilLife = Math.max(0, eng.oilLife - dKm * (eng.tags.includes('Oil Leak') ? 0.85 : 0.25));
   }
 
