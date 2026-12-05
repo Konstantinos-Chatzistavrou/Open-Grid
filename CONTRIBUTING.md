@@ -7,7 +7,7 @@ requests get merged fastest. If you are planning something big, open an issue fi
 
 | you are | start here |
 |---|---|
-| a sim racer with a wheel | drive the [live demo](https://racing-game-brown-six.vercel.app/), follow the [testing program](docs/testing_program.md), file **Handling feedback** |
+| a sim racer with a wheel | drive the [live demo](https://open-grid.racing/), follow the [testing program](docs/testing_program.md), file **Handling feedback** |
 | a programmer | issues labelled [`good first issue`](https://github.com/Konstantinos-Chatzistavrou/Open-Grid/labels/good%20first%20issue); the [bot API](docs/bots.md) |
 | into vehicle dynamics | the to-do tests in the [testing program](docs/testing_program.md), layer 1 and 2 |
 | a 3D artist | the [art bible](docs/art_bible.md), then issues labelled `art` |
