@@ -3,24 +3,66 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Open Grid: Free Open-Source Racing Simulator in Your Browser</title>
+  <meta name="description" content="Free, open-source racing simulator in your browser: 400 Hz physics, Pacejka tyres, 1:1 real-world cities, crash damage and online racing. No download, no ads." />
+  <link rel="canonical" href="https://open-grid.racing/" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="theme-color" content="#0a0a0a" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="application-name" content="Open Grid" />
+  <meta name="apple-mobile-web-app-title" content="Open Grid" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>Open Grid</title>
+  <meta name="format-detection" content="telephone=no" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Open Grid" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Open Grid: Free Open-Source Racing Simulator in Your Browser" />
+  <meta property="og:description" content="Free, open-source racing simulator in your browser: 400 Hz physics, Pacejka tyres, 1:1 real-world cities, crash damage and online racing. No download, no ads." />
+  <meta property="og:url" content="https://open-grid.racing/" />
+  <meta property="og:image" content="https://open-grid.racing/og-image.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Open Grid: a car on a rain-wet street in 1:1 New York Midtown at night, with the race HUD, tachometer and navigation map." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Open Grid: Free Open-Source Racing Simulator in Your Browser" />
+  <meta name="twitter:description" content="Free, open-source racing simulator in your browser: 400 Hz physics, Pacejka tyres, 1:1 real-world cities, crash damage and online racing. No download, no ads." />
+  <meta name="twitter:image" content="https://open-grid.racing/og-image.jpg" />
+  <meta name="twitter:image:alt" content="Open Grid: a car on a rain-wet street in 1:1 New York Midtown at night, with the race HUD, tachometer and navigation map." />
   <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/favicon.svg" />
+  <link rel="icon" href="%BASE_URL%favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/favicon.svg" sizes="any" />
   <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%icons/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://opengrid.opengrid-racing.workers.dev" crossorigin />
   <link rel="preload" href="%BASE_URL%fonts/BarlowCondensed-800i.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="%BASE_URL%fonts/JetBrainsMono-700.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/src/style.css" />
   <link rel="stylesheet" href="/src/ui.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://open-grid.racing/#org","name":"Open Grid","url":"https://open-grid.racing/","logo":{"@type":"ImageObject","url":"https://open-grid.racing/icons/icon-512.png","width":512,"height":512},"sameAs":["https://github.com/Konstantinos-Chatzistavrou/Open-Grid","https://discord.gg/RhKdTvAdf","https://youtube.com/@open_grid_motorsport","https://konstantinos-ch.itch.io/open-grid"]},{"@type":"WebSite","@id":"https://open-grid.racing/#website","url":"https://open-grid.racing/","name":"Open Grid","description":"Free, open-source racing simulator in your browser: 400 Hz physics, Pacejka tyres, 1:1 real-world cities, crash damage and online racing. No download, no ads.","inLanguage":"en","publisher":{"@id":"https://open-grid.racing/#org"}},{"@type":["VideoGame","SoftwareApplication"],"@id":"https://open-grid.racing/#game","name":"Open Grid","url":"https://open-grid.racing/","description":"Open Grid is a free, non-profit, open-source racing simulator. It runs in the browser on WebGPU (WebGL 2 fallback) and WebAssembly, on a C++20 vehicle physics core stepped at 400 Hz with Pacejka Magic Formula tyres, per-panel crash damage, five real-scale 1:1 cities, split-screen and online racing.","image":"https://open-grid.racing/og-image.jpg","screenshot":"https://open-grid.racing/screenshots/gameplay-wide.jpg","genre":["Racing","Simulation"],"applicationCategory":"GameApplication","gamePlatform":"Web browser","operatingSystem":"Any operating system with a modern web browser","playMode":["SinglePlayer","MultiPlayer","CoOp"],"inLanguage":"en","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR","availability":"https://schema.org/InStock"},"publisher":{"@id":"https://open-grid.racing/#org"},"isPartOf":{"@id":"https://open-grid.racing/#website"},"sameAs":["https://github.com/Konstantinos-Chatzistavrou/Open-Grid"]}]}</script>
 </head>
 <body>
+  <noscript>
+    <div style="position:fixed;inset:0;z-index:99999;background:#0a0a0a;color:#e8ecf4;font:16px/1.6 system-ui,sans-serif;padding:48px 20px;overflow:auto">
+      <div style="max-width:640px;margin:0 auto">
+        <h1 style="font-size:32px;margin:0 0 12px">OPEN <span style="color:#ff1111">GRID</span></h1>
+        <p>Open Grid is a free, open-source racing simulator that runs in your browser: 400 Hz vehicle physics with Pacejka Magic Formula tyres, five real-scale 1:1 cities, per-panel crash damage, split-screen and online racing. No download, no ads.</p>
+        <p>It needs JavaScript and WebAssembly. Desktop Chrome or Edge is recommended (WebGPU, with a WebGL 2 fallback).</p>
+        <ul>
+          <li><a style="color:#ff4d4d" href="https://github.com/Konstantinos-Chatzistavrou/Open-Grid">Source code on GitHub</a></li>
+          <li><a style="color:#ff4d4d" href="/registry/">Tyre registry</a> and <a style="color:#ff4d4d" href="/lab/">Tyre lab</a></li>
+          <li><a style="color:#ff4d4d" href="https://discord.gg/RhKdTvAdf">Discord</a> · <a style="color:#ff4d4d" href="/privacy.html">Privacy</a> · <a style="color:#ff4d4d" href="/terms.html">Terms</a></li>
+        </ul>
+      </div>
+    </div>
+  </noscript>
   <canvas id="view"></canvas>
   <div id="enter">
     <div class="ld-bg" aria-hidden="true"><div class="ld-grid"></div><i class="ld-streak s1"></i><i class="ld-streak s2"></i></div>
     <div class="enter-box">
-      <div class="enter-brand">OPEN <span>GRID</span></div>
+      <div class="enter-brand" role="heading" aria-level="1">OPEN <span>GRID</span></div>
       <div class="load-sub">The ultimate driving and racing experience</div>
       <div class="enter-msg">CLICK ANYWHERE FOR FULL SCREEN</div>
       <div class="enter-hint">streaming 1:1 city &amp; WebGPU shaders in the background…</div>

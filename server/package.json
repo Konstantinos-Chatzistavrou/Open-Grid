@@ -8,7 +8,7 @@
     "start": "node server.js",
     "rooms": "node rooms.js",
     "loadtest": "node loadtest.mjs",
-    "test": "node test.mjs && node test_rooms.mjs"
+    "test": "node test.mjs && node test_rooms.mjs && node test_protocol_doc.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -99,6 +99,7 @@ import { BASE_CAR_VALUATION } from './auctionMarket';
 import { Player2Input, SplitHud, connectedGamepads, type Player2Poll, type SplitLayout } from './splitScreen';
 import { ScreenAwake } from './wakeLock';
 import { GarageDyno } from './dyno';
+import { inferChassisMaterial } from './coreDamageSim';
 
 const params = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (params.has(k) ? Number(params.get(k)) : d);
@@ -485,7 +486,7 @@ async function main() {
     const cu = customOf(sel);
     const phys = physics[sel.car] as { torsional_stiffness_nm_per_deg?: number } | undefined;
     const kCh = phys?.torsional_stiffness_nm_per_deg ?? 0;
-    const mat = kCh >= 42000 ? 3 : kCh >= 32000 ? 2 : kCh >= 26000 ? 1 : 0;
+    const mat = inferChassisMaterial(kCh);   // same table as rs_create (web/wasm/bridge.cpp); pinned by tools/damage_parity.mjs
     const carbonPanels = m.weight >= 2 || cu.aero === 'carbon' || (typeof cu.hood === 'string' && cu.hood.includes('carbon'));
     const rollCage = m.weight >= 3 || kCh >= 42000;
     const raceSusp = m.tyres >= 2 || m.weight >= 3 || kCh >= 42000;

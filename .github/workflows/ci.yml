@@ -19,6 +19,14 @@ jobs:
           cmake --build core/build -j
       - name: Run All Physics & Telemetry CTests
         run: ctest --test-dir core/build --output-on-failure --parallel "$(nproc)"
+      # The Unreal plugin compiles the core and the engine sound from two single-unit files, not from these CMake targets. Check
+      # the lists still match CMake, then build both units the way a modular (editor) Unreal build does (one shared library,
+      # hidden symbols, rs::EngineAudioSynth exported) and drive the engine sound from outside it as the game module does.
+      - name: "Unreal plugin single units: lists match CMake, modular build + game-side smoke (GCC, Clang)"
+        run: |
+          node ue5_plugin/ci/check_unity_lists.mjs
+          bash ue5_plugin/ci/modular_smoke.sh g++
+          bash ue5_plugin/ci/modular_smoke.sh clang++
 
   cpp-core-asan:
     name: C++20 Physics Core (ASan + UBSan) + CTest
@@ -56,6 +64,22 @@ jobs:
           cl /nologo /std:c++20 /EHsc /W3 /utf-8 /permissive- /c /Icore/include /Icore/third_party /Icore `
             core/build/rs_unity.cpp /Fo:core/build/rs_unity.obj
           if ($LASTEXITCODE -ne 0) { throw "single-unit compile failed" }
+      - name: "Engine sound single unit (RsAudioUnity.cpp) + both units as a DLL used from outside, as the Unreal editor loads them"
+        shell: pwsh
+        run: |
+          $p = "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Private"
+          $es = "core/third_party/engine_sim"
+          $inc = @("/Iue5_plugin/ci", "/Icore", "/Icore/include", "/Icore/third_party", "/I$es/include", "/I$es/scs/include", "/I$es/csv_io/include")
+          $flags = @("/nologo", "/std:c++20", "/EHsc", "/W3", "/utf-8", "/permissive-", "/DNOMINMAX", "/D_CRT_SECURE_NO_WARNINGS")
+          New-Item -ItemType Directory -Force core/build/ue_dll | Out-Null
+          cl @flags '/DRS_AUDIO_API=__declspec(dllexport)' /c @inc "$p/RsCoreUnity.cpp" "$p/RsAudioUnity.cpp" /Fo:core/build/ue_dll/
+          if ($LASTEXITCODE -ne 0) { throw "single-unit compile failed" }
+          link /nologo /DLL /OUT:core/build/ue_dll/OpenGridPhysics.dll core/build/ue_dll/RsCoreUnity.obj core/build/ue_dll/RsAudioUnity.obj ws2_32.lib
+          if ($LASTEXITCODE -ne 0) { throw "DLL link failed" }
+          cl @flags '/DRS_AUDIO_API=__declspec(dllimport)' @inc ue5_plugin/ci/unity_smoke.cpp /Fo:core/build/ue_dll/ /Fe:core/build/ue_dll/unity_smoke.exe /link core/build/ue_dll/OpenGridPhysics.lib
+          if ($LASTEXITCODE -ne 0) { throw "game-side link against the DLL failed (a symbol the game module needs is not exported?)" }
+          & core/build/ue_dll/unity_smoke.exe
+          if ($LASTEXITCODE -ne 0) { throw "engine sound smoke run failed" }
 
   web-and-cloud:
     name: Mod Validator, WebGPU Build & Cloud Worker
@@ -82,6 +106,8 @@ jobs:
           node tools/physics/brake_reference.mjs
           node tools/physics/brake_reference.mjs --tracks data/validation/tracks-extra
           node tools/validation/track_sanity.mjs
+      - name: "Replay verifier verdicts: only checks a replay can pass when honest may strike (three strikes ban)"
+        run: node tools/test_verify_replays.mjs
       - name: Physics reference data (licence, units, physical plausibility)
         run: node tools/validate_physics_reference.mjs
       - name: "Vehicle physics package (open-grid-physics): handling checks and a bot race"
@@ -96,6 +122,9 @@ jobs:
           npm run test:lab
           npm run test:freeroam
           npm run test:traffic
+      - name: "Crash damage parity: the AI / cops TypeScript twin against the C++ core (WASM)"
+        working-directory: web
+        run: npm run test:damage
       - name: Typecheck & Test Cloudflare Worker Backend
         working-directory: cloud
         run: |
