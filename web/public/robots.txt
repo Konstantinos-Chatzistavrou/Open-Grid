@@ -1,0 +1,20 @@
+# Open Grid: everything that describes the game is crawlable.
+# The game's own 3D, audio and data payloads are not (about 1.4 GB of glTF, audio and JSON that a
+# crawler gains nothing from). The hashed JS/CSS bundles in /assets/*.js and /assets/*.css stay open.
+User-agent: *
+Allow: /
+Disallow: /assets/cities/
+Disallow: /assets/city/
+Disallow: /assets/nyc/
+Disallow: /assets/cars/
+Disallow: /assets/garage/
+Disallow: /assets/kit/
+Disallow: /assets/trees/
+Disallow: /assets/textures/
+Disallow: /assets/audio/
+Disallow: /assets/audio_real/
+Disallow: /assets/ai/
+Disallow: /audio/
+Disallow: /data/
+
+Sitemap: https://open-grid.racing/sitemap.xml

@@ -53,7 +53,7 @@ All three typefaces are **100% open-source (SIL OFL 1.1)**, self-hosted locally 
 - **Machined Geometry:** Zero soft rounded "mobile app" bubbles on motorsport UI — sharp `0px` corners with precision `14px` top-right chamfered panel cuts (`--cut`) and subtle angled primary CTA buttons (`--lean`).
 - **Wordmark Lockup:** **`OPEN`** in Crisp White (`#FFFFFF`) + **`GRID`** in Racing Red (`#FF1111`), `Barlow Condensed 900 Italic`, uppercase, tight `-0.015em` tracking.
 - **Zero-Blur Over Live 3D:** Never place `backdrop-filter` over the live WebGPU driving canvas; rely on high-contrast `#0A0A0A`–`#111317` translucent fills (`85–94%` alpha) + crisp `1px` cool-gray borders to keep frame pacing locked at 60 FPS on integrated laptop GPUs.
-- **Static City Menu Backdrop:** All non-Garage menus render over our photorealistic midnight city plate (`/assets/menu_backdrop.webp`) with a deep `#0A0A0A` carbon scrim so menu FPS stays locked with 0% 3D GPU overhead.
+- **Static City Menu Backdrop:** All non-Garage menus render over our photorealistic midnight city plate (`/img/menu_backdrop.webp`) with a deep `#0A0A0A` carbon scrim so menu FPS stays locked with 0% 3D GPU overhead.
 
 ---
 
