@@ -289,6 +289,12 @@ void UOpenGridVehicleComponent::BeginPlay()
     BodyRaw_ = Body;
     if (!Body->IsSimulatingPhysics()) Body->SetSimulatePhysics(true);
     if (bApplyMassFromSpec) ApplyMass(Body, Config_.mass);
+    // The core's force already holds aero drag, rolling resistance and every other loss, so the body must not lose speed on its
+    // own: Unreal's default linear damping (0.01 /s) alone would add ~0.5 m/s^2 of drag at 180 km/h, about three quarters of a
+    // GT car's aero drag there. OpenGridCarPawn zeroes it on its box; do it here so any owner (a Blueprint, a skeletal mesh
+    // root) gets the same. The web build's Rapier body has no damping either (web/src/physics/world.ts).
+    Body->SetLinearDamping(0.0f);
+    Body->SetAngularDamping(0.0f);
     Body->SetNotifyRigidBodyCollision(true);
     Body->OnComponentHit.AddDynamic(this, &UOpenGridVehicleComponent::HandleBodyHit);
 
