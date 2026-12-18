@@ -36,6 +36,23 @@ import { MOD_CATALOG, loadModHub, toggleModSub, type ModHubStore } from './modHu
 import { ACADEMY_LESSONS, WEEKLY_CALENDAR, loadCompletedLessons, todayCalendarEvent, type AcademyLesson, type CalendarEvent } from './careerEvents';
 import { AI_DIFFICULTY_PRESETS, difficultyProfile } from './aiPlanner';
 import { renderQrSvg } from './qrSvg';
+import {
+  ACCENT_SWATCHES,
+  AVATAR_PRESETS,
+  EYE_COLORS,
+  HAIR_COLORS,
+  SKIN_TONES,
+  SUIT_SWATCHES,
+  VISOR_TINTS,
+  loadDriverAvatarProfile,
+  saveDriverAvatarProfile,
+  type BodyBuild,
+  type DriverAvatarProfile,
+  type HairStyle,
+  type HelmetFinish,
+  type HelmetMode,
+} from './scene/garage/avatarCustomizer';
+import type { CarPartToggle, GarageCarPartsState } from './scene/garage/carDoors';
 import { clearGate, markGate } from './gate';
 
 /** Look of the small cards inside the account forms (Profile screen and the welcome gate). */
@@ -160,10 +177,15 @@ export interface MenuHooks {
   garageRevHold?(held: boolean): void;
   garageWalk?(on: boolean): void;
   garageWalkHold?(action: string, down: boolean): void;
+  garageWalkJoy?(x: number, y: number): void;
   garageWalkView?(mode: 'third' | 'first'): void;
   garageWalkCrouch?(on: boolean): void;
   garageWalkFocus?(): void;
   garageWalkGesture?(name: 'wave' | 'agree' | 'inspect'): void;
+  garageCarPart?(part: CarPartToggle): void;
+  garageCarEnter?(enter: boolean): void;
+  garageAvatarProfile?(profile: DriverAvatarProfile): void;
+  garageAvatarCustomize?(open: boolean): void;
   garageInvite?(): void;
   garageVisitJoin?(): void;
   garageVisitLeave?(): void;
@@ -316,7 +338,15 @@ export class Menu {
   garageWalkActive = false;
   garageWalkViewMode: 'third' | 'first' = 'third';
   garageWalkCrouchOn = false;
+  garageWalkSeated = false;
+  garageAvatarDrawerOpen = false;
+  garageCarParts: GarageCarPartsState = { doorL: false, doorR: false, hood: false, trunk: false, lights: false };
+  avatarProfile: DriverAvatarProfile = loadDriverAvatarProfile();
   private activeWalkHold: string | null = null;
+  private joyPid = -1;
+  private joyCenterX = 0;
+  private joyCenterY = 0;
+  private joyRadius = 46;
   garageEngineOn = false;
   garageLiftActive = false;
   garageCraneActive = false;
@@ -375,7 +405,44 @@ export class Menu {
       this.hooks.garageWalkHold?.(act, false);
       this.root.querySelectorAll('.g-walk-btn.pressed').forEach((el) => el.classList.remove('pressed'));
     };
+    const updateJoy = (clientX: number, clientY: number) => {
+      const dx = clientX - this.joyCenterX;
+      const dy = clientY - this.joyCenterY;
+      const dist = Math.hypot(dx, dy);
+      const maxR = Math.max(24, this.joyRadius);
+      const clamped = Math.min(dist, maxR);
+      const nx = dist > 1e-3 ? (dx / dist) * (clamped / maxR) : 0;
+      const ny = dist > 1e-3 ? (dy / dist) * (clamped / maxR) : 0;
+      const knob = document.getElementById('g-walk-knob');
+      const pad = document.getElementById('g-walk-joy');
+      if (knob) knob.style.transform = `translate(${(nx * maxR).toFixed(1)}px, ${(ny * maxR).toFixed(1)}px)`;
+      if (pad) pad.classList.toggle('sprint', clamped / maxR > 0.78);
+      this.hooks.garageWalkJoy?.(nx, ny);
+    };
+    const releaseJoy = () => {
+      if (this.joyPid === -1) return;
+      this.joyPid = -1;
+      const knob = document.getElementById('g-walk-knob');
+      const pad = document.getElementById('g-walk-joy');
+      if (knob) knob.style.transform = 'translate(0px, 0px)';
+      if (pad) pad.classList.remove('active', 'sprint');
+      this.hooks.garageWalkJoy?.(0, 0);
+    };
     this.root.addEventListener('pointerdown', (e) => {
+      const joyEl = (e.target as HTMLElement | null)?.closest?.('[data-walk-joy]') as HTMLElement | null;
+      if (joyEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = joyEl.getBoundingClientRect();
+        this.joyPid = e.pointerId;
+        this.joyCenterX = rect.left + rect.width * 0.5;
+        this.joyCenterY = rect.top + rect.height * 0.5;
+        this.joyRadius = Math.max(28, rect.width * 0.38);
+        joyEl.classList.add('active');
+        try { joyEl.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+        updateJoy(e.clientX, e.clientY);
+        return;
+      }
       const walkBtn = (e.target as HTMLElement | null)?.closest?.('[data-walk-hold]') as HTMLElement | null;
       if (walkBtn) {
         e.preventDefault();
@@ -415,9 +482,22 @@ export class Menu {
       if (to && btn.contains(to)) return;
       releaseRev();
     });
-    window.addEventListener('pointerup', () => { releaseRev(); releaseWalkHold(); });
-    window.addEventListener('pointercancel', () => { releaseRev(); releaseWalkHold(); });
-    window.addEventListener('blur', () => { releaseRev(); releaseWalkHold(); });
+    window.addEventListener('pointermove', (e) => {
+      if (this.joyPid !== -1 && e.pointerId === this.joyPid) {
+        updateJoy(e.clientX, e.clientY);
+      }
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (this.joyPid !== -1 && e.pointerId === this.joyPid) releaseJoy();
+      releaseRev();
+      releaseWalkHold();
+    });
+    window.addEventListener('pointercancel', (e) => {
+      if (this.joyPid !== -1 && e.pointerId === this.joyPid) releaseJoy();
+      releaseRev();
+      releaseWalkHold();
+    });
+    window.addEventListener('blur', () => { releaseJoy(); releaseRev(); releaseWalkHold(); });
     // live previews: hovering a part shows what it would do without applying it
     this.root.addEventListener('pointerover', (e) => this.hoverPart(e, true));
     this.root.addEventListener('pointerout', (e) => this.hoverPart(e, false));
@@ -933,42 +1013,143 @@ export class Menu {
     </div></div>`;
   }
 
+  private avatarCustomizerHtml(): string {
+    if (!this.garageAvatarDrawerOpen) return '';
+    const p = this.avatarProfile;
+    const swatchRow = (field: keyof DriverAvatarProfile, colors: Array<string | { name: string; hex: string }>) =>
+      `<div class="g-av-swatches">${colors.map((c) => {
+        const hex = typeof c === 'string' ? c : c.hex;
+        const label = typeof c === 'string' ? hex : c.name;
+        const on = String(p[field]).toLowerCase() === hex.toLowerCase();
+        return `<button class="g-av-sw ${on ? 'on' : ''}" data-act="g-av-set" data-k="${field}" data-v="${hex}" title="${label}" style="background:${hex}"></button>`;
+      }).join('')}</div>`;
+
+    const hairList: Array<{ id: HairStyle; label: string }> = [
+      { id: 'fade', label: 'Fade' },
+      { id: 'slick', label: 'Slick' },
+      { id: 'crew', label: 'Crew' },
+      { id: 'wavy', label: 'Wavy' },
+      { id: 'ponytail', label: 'Ponytail' },
+      { id: 'bald', label: 'Bald' },
+    ];
+    const helmetModes: Array<{ id: HelmetMode; label: string }> = [
+      { id: 'closed', label: 'Closed' },
+      { id: 'visor_up', label: 'Visor Up' },
+      { id: 'off', label: 'Helmet Off' },
+    ];
+    const finishes: Array<{ id: HelmetFinish; label: string }> = [
+      { id: 'gloss', label: 'Gloss' },
+      { id: 'carbon', label: '3K Carbon' },
+      { id: 'matte', label: 'Matte' },
+    ];
+    const builds: Array<{ id: BodyBuild; label: string }> = [
+      { id: 'lean', label: 'Lean' },
+      { id: 'athletic', label: 'Athletic' },
+      { id: 'broad', label: 'Broad' },
+    ];
+
+    return `<aside class="g-av-drawer" role="region" aria-label="Driver Avatar Customizer">
+      <div class="g-av-head">
+        <div>
+          <div class="g-av-title">DRIVER AVATAR</div>
+          <div class="g-av-sub">Slide left side to spin 360°</div>
+        </div>
+        <button class="chip" data-act="g-av-open">Done ✓</button>
+      </div>
+      <div class="g-av-body">
+        <div class="g-av-sec">
+          <div class="g-av-lbl">PRESETS</div>
+          <div class="g-av-chips">${AVATAR_PRESETS.map((pr) =>
+            `<button class="chip ${p.presetId === pr.id ? 'on' : ''}" data-act="g-av-preset" data-v="${pr.id}">${pr.name}</button>`
+          ).join('')}</div>
+        </div>
+        <div class="g-av-sec">
+          <div class="g-av-lbl">HELMET MODE</div>
+          <div class="g-av-chips">${helmetModes.map((m) =>
+            `<button class="chip ${p.helmetMode === m.id ? 'on' : ''}" data-act="g-av-set" data-k="helmetMode" data-v="${m.id}">${m.label}</button>`
+          ).join('')}</div>
+        </div>
+        ${p.helmetMode !== 'off' ? `<div class="g-av-sec">
+          <div class="g-av-lbl">HELMET FINISH &amp; SHELL</div>
+          <div class="g-av-chips">${finishes.map((f) =>
+            `<button class="chip ${p.helmetFinish === f.id ? 'on' : ''}" data-act="g-av-set" data-k="helmetFinish" data-v="${f.id}">${f.label}</button>`
+          ).join('')}</div>
+          ${p.helmetFinish !== 'carbon' ? swatchRow('helmetColor', SUIT_SWATCHES) : ''}
+          <div class="g-av-lbl">VISOR TINT</div>
+          ${swatchRow('visorTint', VISOR_TINTS)}
+        </div>` : ''}
+        ${p.helmetMode !== 'closed' ? `<div class="g-av-sec">
+          <div class="g-av-lbl">SKIN TONE &amp; EYES</div>
+          ${swatchRow('skinTone', SKIN_TONES)}
+          ${swatchRow('eyeColor', EYE_COLORS)}
+          ${p.helmetMode === 'off' ? `<div class="g-av-lbl">HAIRSTYLE &amp; COLOR</div>
+          <div class="g-av-chips">${hairList.map((h) =>
+            `<button class="chip ${p.hairStyle === h.id ? 'on' : ''}" data-act="g-av-set" data-k="hairStyle" data-v="${h.id}">${h.label}</button>`
+          ).join('')}</div>
+          ${swatchRow('hairColor', HAIR_COLORS)}` : ''}
+        </div>` : ''}
+        <div class="g-av-sec">
+          <div class="g-av-lbl">FIA NOMEX SUIT</div>
+          ${swatchRow('suitColor', SUIT_SWATCHES)}
+          <div class="g-av-lbl">RACING STRIPES &amp; ACCENT</div>
+          ${swatchRow('accentColor', ACCENT_SWATCHES)}
+          <div class="g-av-lbl">GLOVES &amp; BOOTS</div>
+          ${swatchRow('glovesColor', SUIT_SWATCHES)}
+          ${swatchRow('bootsColor', SUIT_SWATCHES)}
+        </div>
+        <div class="g-av-sec">
+          <div class="g-av-lbl">BUILD, NUMBER &amp; HANS</div>
+          <div class="g-av-chips">${builds.map((b) =>
+            `<button class="chip ${p.build === b.id ? 'on' : ''}" data-act="g-av-set" data-k="build" data-v="${b.id}">${b.label}</button>`
+          ).join('')}
+          <button class="chip ${p.hansDevice ? 'on' : ''}" data-act="g-av-set" data-k="hansDevice" data-v="${p.hansDevice ? '0' : '1'}">HANS ${p.hansDevice ? 'ON' : 'OFF'}</button>
+          </div>
+          <div class="g-av-numrow">
+            <label for="g-av-num" class="g-av-lbl">BACK NUMBER</label>
+            <input id="g-av-num" type="text" maxlength="2" value="${p.driverNumber.replace(/[^0-9A-Z]/gi, '').slice(0, 2)}" />
+          </div>
+        </div>
+      </div>
+    </aside>`;
+  }
+
   private walkPadHtml(): string {
     if (!this.garageWalkActive) return '';
-    return `<div class="g-walk-hud" role="group" aria-label="Garage Avatar Walk and Head Camera Controls">
-      <div class="g-walk-pad">
-        <div class="g-walk-lbl">MOVE AVATAR · WASD</div>
-        <div class="g-walk-grid">
-          <span></span>
-          <button class="g-walk-btn" data-walk-hold="fwd" title="Walk Forward (W)" oncontextmenu="return false">▲</button>
-          <span></span>
-          <button class="g-walk-btn" data-walk-hold="left" title="Strafe Left (A)" oncontextmenu="return false">◀</button>
-          <button class="g-walk-btn" data-walk-hold="back" title="Walk Back (S)" oncontextmenu="return false">▼</button>
-          <button class="g-walk-btn" data-walk-hold="right" title="Strafe Right (D)" oncontextmenu="return false">▶</button>
+    const cp = this.garageCarParts;
+    return `<div class="g-walk-hud ${this.garageWalkSeated ? 'seated' : ''}" role="group" aria-label="Garage Walk Touch Controls and Car Interaction">
+      ${(!this.garageWalkSeated && !this.garageAvatarDrawerOpen) ? `<div class="g-walk-joy-wrap">
+        <div id="g-walk-joy" class="g-walk-joy" data-walk-joy="1" aria-label="Touch joystick to walk or sprint" oncontextmenu="return false">
+          <span class="g-joy-tick t">▲</span>
+          <span class="g-joy-tick b">▼</span>
+          <span class="g-joy-tick l">◀</span>
+          <span class="g-joy-tick r">▶</span>
+          <div id="g-walk-knob" class="g-walk-knob"></div>
         </div>
-      </div>
-      <div class="g-walk-center">
-        <div class="g-walk-hint">Drag screen or hold buttons to walk &amp; move head</div>
+        <div class="g-walk-joy-lbl">WALK · PUSH EDGE TO SPRINT</div>
+      </div>` : ''}
+      <div class="g-walk-dock">
+        <div class="g-walk-hint">${this.garageWalkSeated
+          ? 'Inside Cockpit · Slide anywhere to look around · Rev or pop doors!'
+          : 'Slide anywhere on screen to turn camera · Tap car doors, hood or trunk'}</div>
         <div class="g-walk-tools">
-          <button class="chip ${this.garageWalkViewMode === 'third' ? 'on' : ''}" data-act="g-walk-view" title="Toggle 3rd-Person Avatar / 1st-Person Close Inspect">${this.garageWalkViewMode === 'third' ? '👤 3rd Person' : '👁 1st Person'}</button>
-          <button class="chip ${this.garageWalkCrouchOn ? 'on' : ''}" data-act="g-walk-crouch" title="Crouch to inspect wheels, brakes &amp; undercarriage">${this.garageWalkCrouchOn ? '⬆ Stand' : '⬇ Crouch'}</button>
-          <button class="chip" data-act="g-walk-gesture" data-v="wave" title="Additive Wave emote (layered over idle/walk)">👋 Wave</button>
-          <button class="chip" data-act="g-walk-gesture" data-v="inspect" title="Toggle Inspect Car pose">🔍 Inspect</button>
-          <button class="chip" data-act="g-walk-focus" title="Turn head toward the vehicle">🎯 Look at Car</button>
-          <button class="chip" data-act="g-walk" title="Return to Orbit Camera">✕ Exit Walk</button>
+          <button class="chip ${this.garageWalkSeated ? 'on' : ''}" data-act="g-car-enter" title="${this.garageWalkSeated ? 'Open door and step back out' : 'Open driver door and sit inside cockpit'}">${this.garageWalkSeated ? '🚶 Step Out' : '🚪 Get Inside'}</button>
+          <button class="chip ${cp.doorL ? 'on' : ''}" data-act="g-car-part" data-v="doorL" title="Open / Close Left Driver Door">🚗 L Door</button>
+          <button class="chip ${cp.doorR ? 'on' : ''}" data-act="g-car-part" data-v="doorR" title="Open / Close Right Door">🚗 R Door</button>
+          <button class="chip ${cp.hood ? 'on' : ''}" data-act="g-car-part" data-v="hood" title="Pop / Close Front Hood">🔧 Hood</button>
+          <button class="chip ${cp.trunk ? 'on' : ''}" data-act="g-car-part" data-v="trunk" title="Open / Close Trunk / Engine Cover">📦 Trunk</button>
+          <button class="chip ${cp.lights ? 'on' : ''}" data-act="g-car-part" data-v="lights" title="Toggle Headlights &amp; Tail Lamps">💡 Lights</button>
+          <button class="chip g-rev-btn" data-hold="g-rev" title="Hold to Rev Engine" oncontextmenu="return false">🔥 Rev</button>
+        </div>
+        <div class="g-walk-tools">
+          <button class="chip ${this.garageAvatarDrawerOpen ? 'on' : ''}" data-act="g-av-open" title="Customize your photorealistic racing driver avatar">👤 Avatar</button>
+          ${!this.garageWalkSeated ? `<button class="chip ${this.garageWalkViewMode === 'third' ? 'on' : ''}" data-act="g-walk-view" title="Toggle 3rd-Person / 1st-Person">${this.garageWalkViewMode === 'third' ? '🎥 3rd' : '👁 1st'}</button>
+          <button class="chip ${this.garageWalkCrouchOn ? 'on' : ''}" data-act="g-walk-crouch" title="Crouch to inspect wheels &amp; brakes">${this.garageWalkCrouchOn ? '⬆ Stand' : '⬇ Crouch'}</button>
+          <button class="chip" data-act="g-walk-gesture" data-v="wave" title="Additive Wave emote">👋 Wave</button>
+          <button class="chip" data-act="g-walk-gesture" data-v="inspect" title="Toggle Inspect pose">🔍 Inspect</button>` : ''}
+          <button class="chip" data-act="g-walk" title="Return to Garage Orbit Camera">✕ Exit</button>
         </div>
       </div>
-      <div class="g-walk-pad">
-        <div class="g-walk-lbl">MOVE HEAD · ARROWS / DRAG</div>
-        <div class="g-walk-grid">
-          <span></span>
-          <button class="g-walk-btn" data-walk-hold="lookUp" title="Look Up (Arrow Up)" oncontextmenu="return false">▲</button>
-          <span></span>
-          <button class="g-walk-btn" data-walk-hold="lookLeft" title="Turn Head Left (Arrow Left / Q)" oncontextmenu="return false">◀</button>
-          <button class="g-walk-btn" data-walk-hold="lookDown" title="Look Down (Arrow Down)" oncontextmenu="return false">▼</button>
-          <button class="g-walk-btn" data-walk-hold="lookRight" title="Turn Head Right (Arrow Right / E)" oncontextmenu="return false">▶</button>
-        </div>
-      </div>
+      ${this.avatarCustomizerHtml()}
     </div>`;
   }
 
@@ -2091,7 +2272,15 @@ export class Menu {
         break;
       }
       case 'g-rev': this.hooks.garageRev?.(); break;
-      case 'g-walk': this.garageWalkActive = !this.garageWalkActive; this.hooks.garageWalk?.(this.garageWalkActive); this.render(); break;
+      case 'g-walk':
+        this.garageWalkActive = !this.garageWalkActive;
+        if (!this.garageWalkActive) {
+          this.garageWalkSeated = false;
+          this.garageAvatarDrawerOpen = false;
+        }
+        this.hooks.garageWalk?.(this.garageWalkActive);
+        this.render();
+        break;
       case 'g-walk-view':
         this.garageWalkViewMode = this.garageWalkViewMode === 'third' ? 'first' : 'third';
         this.hooks.garageWalkView?.(this.garageWalkViewMode);
@@ -2108,6 +2297,48 @@ export class Menu {
       case 'g-walk-gesture':
         if (v === 'wave' || v === 'agree' || v === 'inspect') this.hooks.garageWalkGesture?.(v);
         break;
+      case 'g-car-part':
+        if (v === 'doorL' || v === 'doorR' || v === 'hood' || v === 'trunk' || v === 'lights') {
+          this.hooks.garageCarPart?.(v);
+        }
+        break;
+      case 'g-car-enter':
+        this.garageWalkSeated = !this.garageWalkSeated;
+        if (this.garageWalkSeated) this.garageAvatarDrawerOpen = false;
+        this.hooks.garageCarEnter?.(this.garageWalkSeated);
+        this.render();
+        break;
+      case 'g-av-open':
+        this.garageAvatarDrawerOpen = !this.garageAvatarDrawerOpen;
+        if (this.garageAvatarDrawerOpen && this.garageWalkSeated) {
+          this.garageWalkSeated = false;
+          this.hooks.garageCarEnter?.(false);
+        }
+        this.hooks.garageAvatarCustomize?.(this.garageAvatarDrawerOpen);
+        this.render();
+        break;
+      case 'g-av-preset': {
+        const pr = AVATAR_PRESETS.find((x) => x.id === v);
+        if (pr) {
+          this.avatarProfile = { ...pr.profile };
+          saveDriverAvatarProfile(this.avatarProfile);
+          this.hooks.garageAvatarProfile?.(this.avatarProfile);
+          this.render();
+        }
+        break;
+      }
+      case 'g-av-set': {
+        const key = (b.dataset.k ?? '') as keyof DriverAvatarProfile;
+        if (key === 'hansDevice') {
+          this.avatarProfile = { ...this.avatarProfile, hansDevice: v === '1' };
+        } else if (key) {
+          this.avatarProfile = { ...this.avatarProfile, presetId: 'custom', [key]: v } as DriverAvatarProfile;
+        }
+        saveDriverAvatarProfile(this.avatarProfile);
+        this.hooks.garageAvatarProfile?.(this.avatarProfile);
+        this.render();
+        break;
+      }
       case 'g-invite': this.hooks.garageInvite?.(); break;
       case 'g-invite-open':
         this.garageHideUi = false;
@@ -3224,6 +3455,13 @@ export class Menu {
     if (t.id === 'lg-name') this.leagueNameDraft = t.value;
     if (t.id === 'lg-desc') this.leagueDescDraft = t.value;
     if (t.id === 'lg-pass') this.leaguePassDraft = t.value;
+    if (t.id === 'g-av-num') {
+      const clean = t.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 2);
+      if (clean !== t.value) t.value = clean;
+      this.avatarProfile = { ...this.avatarProfile, driverNumber: clean || '07' };
+      saveDriverAvatarProfile(this.avatarProfile);
+      this.hooks.garageAvatarProfile?.(this.avatarProfile);
+    }
     if (t.id === 'lg-jcode') this.leagueJoinCode = cleanCode(t.value);
     if (t.id === 'lg-jpass') this.leagueJoinPass = t.value;
     if (t.id === 'ai-diff-slider') {
