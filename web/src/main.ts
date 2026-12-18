@@ -24,6 +24,8 @@ import {
   focusAvatarOnCar,
   type WalkHoldAction,
 } from './scene/garage/walkAvatar';
+import { GarageCarInteractController } from './scene/garage/carDoors';
+import { toAvatarGear } from './scene/garage/avatarCustomizer';
 import { createNavScreen } from './scene/navScreen';
 import { SHOW_PRESETS, ShowroomPost } from './showroomPost';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -1097,6 +1099,8 @@ async function main() {
     if (on) {
       visual.model.position.set(0, 0, 0);
       garage.holder.add(visual.model);
+      garage.holder.add(garageDoors.group);
+      garageDoors.bindCar(visual, sel.car, paintInt());
       garage.holder.position.set(0, -visual.groundY, 0);
       syncWorkshopToCar();
       garage.workshop.onSwapSeated = (sw) => {
@@ -1120,6 +1124,9 @@ async function main() {
       probe?.fromCube(garage.cube.texture);
     } else {
       visual.custom.setHoodOpen(0);
+      garageDoors.resetAll();
+      menu.garageCarParts = { ...garageDoors.state };
+      garageDoors.group.removeFromParent();
       visual.root.add(visual.model);
       visual.model.position.copy(visual.cg).negate();
       if (recapture) { visual.root.updateMatrixWorld(true); probe?.captureAll(pos, visual.root); }
@@ -1891,15 +1898,22 @@ async function main() {
     },
     garageWalk: (on) => {
       garageWalk.active = on;
+      garageWalk.seated = false;
+      garageWalk.customizingAvatar = false;
       clearWalkHolds(garageWalk);
       if (on) {
         garageWalk.pos.set(2.8, 0, 3.8);
         garageWalk.crouch = false;
         menu.garageWalkCrouchOn = false;
+        menu.garageWalkSeated = false;
+        menu.garageAvatarDrawerOpen = false;
         focusAvatarOnCar(garageWalk, 0.85 + (garage?.workshop.liftHeight ?? 0) * 0.65);
         if (garage && !walkAvatar) {
-          walkAvatar = new GarageWalkAvatar(sel.skin);
+          walkAvatar = new GarageWalkAvatar(sel.skin, toAvatarGear(menu.avatarProfile));
+          walkAvatar.applyProfile(menu.avatarProfile);
           garage.scene.add(walkAvatar.root);
+        } else if (walkAvatar) {
+          walkAvatar.applyProfile(menu.avatarProfile);
         }
       } else if (walkAvatar) {
         walkAvatar.root.visible = false;
@@ -1909,6 +1923,10 @@ async function main() {
       if (action in garageWalk.holds) {
         garageWalk.holds[action as WalkHoldAction] = down;
       }
+    },
+    garageWalkJoy: (x, y) => {
+      garageWalk.joyX = x;
+      garageWalk.joyY = y;
     },
     garageWalkView: (mode) => {
       garageWalk.viewMode = mode;
@@ -1924,6 +1942,50 @@ async function main() {
         garageWalk.inspecting = !garageWalk.inspecting;
       } else {
         walkAvatar?.triggerGesture(name, 1.6);
+      }
+    },
+    garageCarPart: (part) => {
+      const opened = garageDoors.toggle(part);
+      menu.garageCarParts = { ...garageDoors.state };
+      const labels: Record<string, string> = {
+        doorL: 'Driver Door',
+        doorR: 'Passenger Door',
+        hood: 'Front Hood',
+        trunk: 'Rear Trunk',
+        lights: 'Showroom Lights',
+      };
+      hud.toast(`🚗 ${labels[part] ?? part}`, opened ? 'Opened / ON' : 'Closed / OFF');
+      menu.render();
+    },
+    garageCarEnter: (enter) => {
+      garageWalk.seated = enter;
+      clearWalkHolds(garageWalk);
+      if (enter) {
+        garageWalk.customizingAvatar = false;
+        garageDoors.set('doorL', true);
+        menu.garageCarParts = { ...garageDoors.state };
+        // Face forward through the windshield from the driver's seat
+        garageWalk.yaw = 0;
+        garageWalk.pitch = -0.05;
+        hud.toast('🚪 INSIDE COCKPIT', 'Slide anywhere on screen to look around · Hold Rev or toggle doors!');
+      } else {
+        garageDoors.set('doorL', true);
+        menu.garageCarParts = { ...garageDoors.state };
+        garageWalk.pos.set(-2.15, 0, 0.15);
+        focusAvatarOnCar(garageWalk, 0.85 + (garage?.workshop.liftHeight ?? 0) * 0.65);
+        hud.toast('🚶 STEPPED OUT', 'Walking next to driver door');
+      }
+    },
+    garageAvatarProfile: (profile) => {
+      walkAvatar?.applyProfile(profile);
+      carMeet.setAvatarGear(toAvatarGear(profile));
+    },
+    garageAvatarCustomize: (open) => {
+      garageWalk.customizingAvatar = open;
+      clearWalkHolds(garageWalk);
+      if (open) {
+        garageWalk.yaw = garageWalk.bodyYaw + 0.18;
+        garageWalk.pitch = -0.04;
       }
     },
     garageInvite: () => {
@@ -2325,6 +2387,8 @@ async function main() {
   }
   let lastClockText = '', lastNosText = '', lastDensityAt = 0, lastNrSaveAt = 0;
   const garageWalk = createGarageWalkState();
+  const garageDoors = new GarageCarInteractController();
+  let lastDoorsCarKey = '';
   let walkAvatar: GarageWalkAvatar | null = null;
   let crashCineT = 0;
   let crashCineWhy = '';
@@ -3644,7 +3708,7 @@ async function main() {
   });
 
   // Showroom camera: slow turntable around the parked car, drag to turn, wheel to zoom.
-  const orbit = { az: 2.3, el: 0.17, dist: 7, drag: false, x: 0, y: 0, shift: 0, holdUntil: 0 };
+  const orbit = { az: 2.3, el: 0.17, dist: 7, drag: false, pid: -1, x: 0, y: 0, shift: 0, holdUntil: 0 };
   (g.__game as { orbit?: typeof orbit; nyc?: typeof nyc }).orbit = orbit;
   (g.__game as { orbit?: typeof orbit; nyc?: typeof nyc }).nyc = nyc;
   const dom = renderer.domElement;
@@ -3665,7 +3729,7 @@ async function main() {
       try { dom.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
       return;
     }
-    orbit.drag = true; orbit.x = e.clientX; orbit.y = e.clientY;
+    orbit.drag = true; orbit.pid = e.pointerId; orbit.x = e.clientX; orbit.y = e.clientY;
     try { dom.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
   });
   dom.addEventListener('pointermove', (e) => {
@@ -3674,10 +3738,10 @@ async function main() {
       driveLook.x = e.clientX; driveLook.y = e.clientY;
       return;
     }
-    if (!orbit.drag) return;
+    if (!orbit.drag || (orbit.pid !== -1 && e.pointerId !== orbit.pid)) return;
     if (inGarage && garageWalk.active) {
-      garageWalk.yaw -= (e.clientX - orbit.x) * 0.0065;
-      garageWalk.pitch = THREE.MathUtils.clamp(garageWalk.pitch - (e.clientY - orbit.y) * 0.0045, -0.72, 0.62);
+      garageWalk.yaw -= (e.clientX - orbit.x) * 0.0068;
+      garageWalk.pitch = THREE.MathUtils.clamp(garageWalk.pitch - (e.clientY - orbit.y) * 0.0048, -0.72, 0.62);
       orbit.x = e.clientX; orbit.y = e.clientY;
       return;
     }
@@ -3696,7 +3760,10 @@ async function main() {
         else driveLook.lastTapAt = now;
       }
     }
-    orbit.drag = false;
+    if (!e || e.pointerId === orbit.pid) {
+      orbit.drag = false;
+      orbit.pid = -1;
+    }
   };
   // Garage: a click (not a drag) on a part of the 3D car opens the matching customization tab
   let partDownX = 0, partDownY = 0;
@@ -3710,10 +3777,26 @@ async function main() {
               : /hood|bumper/i.test(name) ? 'body'
                 : /driver|helmet/i.test(name) ? 'driver' : 'paint';
   dom.addEventListener('pointerup', (e) => {
-    if (state !== 'garage' || !inGarage || menu.screen !== 'garage' || garageWalk.active || menu.visitingGarage || Math.hypot(e.clientX - partDownX, e.clientY - partDownY) >= 6) return;
+    if (state !== 'garage' || !inGarage || menu.screen !== 'garage' || Math.hypot(e.clientX - partDownX, e.clientY - partDownY) >= 8) return;
     const r = dom.getBoundingClientRect();
     partNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     partRay.setFromCamera(partNdc, camera);
+    // Walk mode: tap directly on the car's doors, hood, or trunk to open/close them!
+    if (garageWalk.active && !garageWalk.customizingAvatar) {
+      const doorHit = partRay.intersectObjects([garageDoors.group, visual.model], true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+      if (!doorHit) return;
+      const tagged = doorHit.object.userData?.carPart as ('doorL' | 'doorR' | 'hood' | 'trunk') | undefined;
+      const localPt = garage!.holder.worldToLocal(doorHit.point.clone());
+      const part = tagged ?? garageDoors.pickPartFromHit(localPt);
+      if (part) {
+        const opened = garageDoors.toggle(part);
+        menu.garageCarParts = { ...garageDoors.state };
+        hud.toast(`🚗 ${part === 'doorL' ? 'Driver Door' : part === 'doorR' ? 'Passenger Door' : part === 'hood' ? 'Front Hood' : 'Rear Trunk'}`, opened ? 'Opened' : 'Closed');
+        menu.render();
+      }
+      return;
+    }
+    if (garageWalk.active || menu.visitingGarage) return;
     const hit = partRay.intersectObject(visual.model, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
     if (!hit) return;
     const m = (hit.object as THREE.Mesh).material;
@@ -4518,7 +4601,14 @@ async function main() {
     setGarage(wants3dGarage && !tuning);
     if (inGarage) {
       garage!.updateWorkshop(frame, -visual.groundY, dyno.active);
-      visual.custom.setHoodOpen(garage!.workshop.hoodOpen);
+      const curDoorsKey = `${sel.car}|${visual.model.uuid}`;
+      if (curDoorsKey !== lastDoorsCarKey) {
+        lastDoorsCarKey = curDoorsKey;
+        if (garageDoors.group.parent !== garage!.holder) garage!.holder.add(garageDoors.group);
+        garageDoors.bindCar(visual, sel.car, paintInt());
+      }
+      garageDoors.syncPaint(paintInt());
+      garageDoors.update(frame, visual, garage!.workshop.hoodOpen);
       if (menu.garageLiftActive !== garage!.workshop.liftOn || menu.garageCraneActive !== garage!.workshop.craneOn) {
         menu.garageLiftActive = garage!.workshop.liftOn;
         menu.garageCraneActive = garage!.workshop.craneOn;
@@ -4537,11 +4627,15 @@ async function main() {
       if (inGarage && garageWalk.active) {
         // Walkable Garage with articulated player avatar, free head camera (drag/buttons/keys) & live party sync
         if (garage && !walkAvatar) {
-          walkAvatar = new GarageWalkAvatar(sel.skin);
+          walkAvatar = new GarageWalkAvatar(sel.skin, toAvatarGear(menu.avatarProfile));
+          walkAvatar.applyProfile(menu.avatarProfile);
           garage.scene.add(walkAvatar.root);
         }
         if (walkAvatar) {
-          walkAvatar.applySkin(sel.skin);
+          const dp = visual.driver.root.position;
+          const seatWorldPos = garage
+            ? garageDoors.getDriverSeatWorld(garage.holder.position, [-dp.x, dp.y, dp.z])
+            : undefined;
           walkAvatar.step(
             frame,
             garageWalk,
@@ -4554,6 +4648,7 @@ async function main() {
               sprint: input.isKeyDown('ShiftLeft') || input.isKeyDown('ShiftRight'),
             },
             (t, p) => garage?.clampCamera(t, p),
+            seatWorldPos,
           );
         }
         if (party && now - garageWalkSendAt > 85) {

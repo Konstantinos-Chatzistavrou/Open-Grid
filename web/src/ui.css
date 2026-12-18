@@ -1117,87 +1117,176 @@ body.photomode #hud, body.photomode #mirror, body.replaymode #hud, body.replaymo
 #menu .nfs-garage.walking .g-maint-strip { display: none !important; }
 #menu .g-walk-hud {
   position: fixed;
-  left: 50%;
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-  width: min(760px, calc(100vw - 24px));
+  inset: 0;
   pointer-events: none;
   z-index: 22;
 }
-#menu .g-walk-pad {
-  pointer-events: auto;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  clip-path: var(--cut-sm);
-  padding: 8px 10px 10px;
+#menu .g-walk-joy-wrap {
+  position: fixed;
+  left: calc(18px + env(safe-area-inset-left));
+  bottom: calc(18px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  user-select: none;
-  touch-action: none;
+  pointer-events: none;
 }
-#menu .g-walk-lbl {
-  font: 700 10px/1 var(--display);
-  letter-spacing: .12em;
-  color: var(--dim);
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-#menu .g-walk-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 42px);
-  grid-template-rows: repeat(2, 38px);
-  gap: 5px;
-}
-#menu .g-walk-btn {
-  appearance: none;
-  background: #171b24;
-  border: 1px solid #ffffff26;
-  color: #f8fafc;
-  font: 700 16px/1 var(--text);
-  cursor: pointer;
-  display: inline-flex;
+#menu .g-walk-joy {
+  pointer-events: auto;
+  position: relative;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 26, 38, 0.56) 0%, rgba(10, 14, 22, 0.82) 72%, rgba(255, 255, 255, 0.08) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), inset 0 0 18px rgba(0, 229, 255, 0.12);
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
   touch-action: none;
   user-select: none;
-  transition: background .08s, border-color .08s, transform .08s;
+  backdrop-filter: blur(8px);
+  transition: border-color .14s, box-shadow .14s;
 }
-#menu .g-walk-btn:hover { background: #222836; border-color: #ffffff55; }
-#menu .g-walk-btn.pressed,
-#menu .g-walk-btn:active { background: var(--hot); border-color: var(--hot); color: #fff; transform: scale(0.94); }
-#menu .g-walk-center {
+#menu .g-walk-joy.active {
+  border-color: rgba(0, 229, 255, 0.8);
+  box-shadow: 0 8px 32px rgba(0, 229, 255, 0.22), inset 0 0 22px rgba(0, 229, 255, 0.22);
+}
+#menu .g-walk-joy.sprint {
+  border-color: var(--hot);
+  box-shadow: 0 8px 32px rgba(255, 31, 75, 0.35), inset 0 0 24px rgba(255, 31, 75, 0.28);
+}
+#menu .g-joy-tick {
+  position: absolute;
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.34);
+  pointer-events: none;
+}
+#menu .g-joy-tick.t { top: 8px; }
+#menu .g-joy-tick.b { bottom: 8px; }
+#menu .g-joy-tick.l { left: 9px; }
+#menu .g-joy-tick.r { right: 9px; }
+#menu .g-walk-knob {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #ffffff 0%, #c8d6ea 48%, #6d7f9c 100%);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  will-change: transform;
+}
+#menu .g-walk-joy.sprint .g-walk-knob {
+  background: radial-gradient(circle at 35% 32%, #ffd2dc 0%, var(--hot) 65%, #990a28 100%);
+}
+#menu .g-walk-joy-lbl {
+  font: 700 9px/1 var(--display);
+  letter-spacing: .12em;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+}
+#menu .g-walk-dock {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: min(640px, calc(100vw - 168px));
   pointer-events: auto;
-  background: var(--panel);
+  background: rgba(8, 12, 20, 0.84);
   border: 1px solid var(--line);
-  padding: 8px 12px;
+  clip-path: var(--cut-sm);
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 6px;
-  flex: 1 1 auto;
+  backdrop-filter: blur(8px);
+}
+#menu .g-walk-hud.seated .g-walk-dock {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: min(720px, calc(100vw - 24px));
+  align-items: center;
 }
 #menu .g-walk-hint {
   font: 600 11px/1.2 var(--text);
   color: var(--dim);
-  text-align: center;
+  text-align: right;
 }
+#menu .g-walk-hud.seated .g-walk-hint { text-align: center; }
 #menu .g-walk-tools {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 5px;
+}
+#menu .g-walk-hud.seated .g-walk-tools { justify-content: center; }
+#menu .g-av-drawer {
+  position: fixed;
+  top: 76px;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(130px + env(safe-area-inset-bottom));
+  width: min(332px, calc(100vw - 32px));
+  pointer-events: auto;
+  background: rgba(8, 12, 20, 0.92);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--hot);
+  clip-path: var(--cut-sm);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  backdrop-filter: blur(12px);
+  z-index: 26;
+}
+#menu .g-av-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+#menu .g-av-title { font: italic 900 16px/1 var(--display); letter-spacing: .06em; color: #fff; }
+#menu .g-av-sub { font: 600 10px/1.2 var(--text); color: var(--cy); margin-top: 2px; }
+#menu .g-av-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  touch-action: pan-y;
+}
+#menu .g-av-sec { display: flex; flex-direction: column; gap: 6px; }
+#menu .g-av-lbl { font: 700 10px/1 var(--display); letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
+#menu .g-av-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+#menu .g-av-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+#menu .g-av-sw {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  padding: 0;
+  cursor: pointer;
+  transition: transform .1s, border-color .1s;
+}
+#menu .g-av-sw.on { border-color: #fff; transform: scale(1.16); box-shadow: 0 0 0 2px var(--hot); }
+#menu .g-av-numrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+#menu #g-av-num {
+  width: 64px;
+  text-align: center;
+  font: italic 900 16px/1 var(--display);
+  padding: 5px 8px;
+  background: #141926;
+  border: 1px solid var(--line2);
+  color: #fff;
 }
 @media (max-width: 720px) {
-  #menu .g-walk-hud { flex-wrap: wrap; justify-content: center; gap: 8px; }
-  #menu .g-walk-center { order: -1; width: 100%; }
-  #menu .g-walk-grid { grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(2, 34px); }
+  #menu .g-walk-joy { width: 112px; height: 112px; }
+  #menu .g-walk-knob { width: 44px; height: 44px; }
+  #menu .g-walk-dock { max-width: calc(100vw - 146px); padding: 6px 8px; }
+  #menu .g-walk-dock .chip { padding: 6px 8px; font-size: 11px; }
+  #menu .g-walk-hint { display: none; }
 }
 
 /* ---- In-Car Copyright-Free Radio Widget (#hud-radio) ---- */

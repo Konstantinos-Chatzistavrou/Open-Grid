@@ -2,6 +2,7 @@
 // (works identically in your own garage and when visiting a friend's live garage).
 import * as THREE from 'three/webgpu';
 import type { AvatarGear } from '../../carMeet';
+import type { DriverAvatarProfile } from './avatarCustomizer';
 import {
   AdditiveHumanoidController,
   buildArticulatedHumanoid,
@@ -30,6 +31,13 @@ export interface GarageWalkControllerState {
   bodyYaw: number;
   crouch: boolean;
   inspecting: boolean;
+  /** True when the player opened the door and stepped inside the car cockpit! */
+  seated: boolean;
+  /** True while the Avatar Customizer drawer is open (swings camera cleanly in front of avatar). */
+  customizingAvatar: boolean;
+  /** Analog mobile touch joystick input (-1..1). Pulling past 0.78 auto-sprints! */
+  joyX: number;
+  joyY: number;
   viewMode: 'third' | 'first';
   holds: Record<WalkHoldAction, boolean>;
 }
@@ -43,6 +51,10 @@ export function createGarageWalkState(): GarageWalkControllerState {
     bodyYaw: -2.45,
     crouch: false,
     inspecting: false,
+    seated: false,
+    customizingAvatar: false,
+    joyX: 0,
+    joyY: 0,
     viewMode: 'third',
     holds: {
       fwd: false,
@@ -61,6 +73,8 @@ export function clearWalkHolds(state: GarageWalkControllerState): void {
   (Object.keys(state.holds) as WalkHoldAction[]).forEach((k) => {
     state.holds[k] = false;
   });
+  state.joyX = 0;
+  state.joyY = 0;
 }
 
 /** Point the player's head smoothly at the center of the vehicle on the turntable. */
@@ -116,12 +130,16 @@ export class GarageWalkAvatar {
     this.rig.applySkin(skinId, gear);
   }
 
+  applyProfile(profile: DriverAvatarProfile): void {
+    this.rig.applyProfile(profile);
+  }
+
   /** Trigger a smooth additive gesture (wave / agree / headShake) layered over idle/walk/run. */
   triggerGesture(name: HumanoidAdditiveAction, durationSec = 1.55): void {
     this.anim.pulseAdditive(name, durationSec, 1.0);
   }
 
-  /** Step avatar movement, Three.js additive animation mixer, head look & camera placement. */
+  /** Step avatar movement, Three.js additive animation mixer, head look & camera placement (outside OR seated inside car). */
   step(
     dt: number,
     state: GarageWalkControllerState,
@@ -134,19 +152,10 @@ export class GarageWalkAvatar {
       sprint?: boolean;
     },
     clampCamera?: (target: THREE.Vector3, pos: THREE.Vector3) => void,
+    seatWorldPos?: THREE.Vector3,
   ): void {
     const clampedDt = Math.max(0, Math.min(0.06, dt));
 
-    const moveFwd = THREE.MathUtils.clamp(
-      keyInput.fwd + (state.holds.fwd ? 1 : 0) - (state.holds.back ? 1 : 0),
-      -1,
-      1,
-    );
-    const moveStrafe = THREE.MathUtils.clamp(
-      keyInput.strafe + (state.holds.right ? 1 : 0) - (state.holds.left ? 1 : 0),
-      -1,
-      1,
-    );
     const lookYawRate = THREE.MathUtils.clamp(
       keyInput.lookYaw + (state.holds.lookLeft ? 1 : 0) - (state.holds.lookRight ? 1 : 0),
       -1,
@@ -161,19 +170,48 @@ export class GarageWalkAvatar {
     state.yaw += lookYawRate * clampedDt * 1.9;
     state.pitch = THREE.MathUtils.clamp(state.pitch + lookPitchRate * clampedDt * 1.45, -0.72, 0.62);
 
+    // ---- Mode A: Seated Inside Car Cockpit (interior 360° free-look inspection!) ----
+    if (state.seated && seatWorldPos) {
+      this.root.visible = false;
+      const lookDirX = Math.sin(state.yaw) * Math.cos(state.pitch);
+      const lookDirY = Math.sin(state.pitch);
+      const lookDirZ = Math.cos(state.yaw) * Math.cos(state.pitch);
+      camera.position.copy(seatWorldPos);
+      camera.lookAt(
+        seatWorldPos.x + lookDirX * 5,
+        seatWorldPos.y + lookDirY * 5,
+        seatWorldPos.z + lookDirZ * 5,
+      );
+      return;
+    }
+
+    // Combine keyboard WASD + held buttons + 360° analog mobile touch joystick (state.joyX/joyY)
+    const joyMag = Math.hypot(state.joyX, state.joyY);
+    const moveFwd = THREE.MathUtils.clamp(
+      keyInput.fwd + (state.holds.fwd ? 1 : 0) - (state.holds.back ? 1 : 0) - state.joyY,
+      -1,
+      1,
+    );
+    const moveStrafe = THREE.MathUtils.clamp(
+      keyInput.strafe + (state.holds.right ? 1 : 0) - (state.holds.left ? 1 : 0) + state.joyX,
+      -1,
+      1,
+    );
+
     const fx = Math.sin(state.yaw);
     const fz = Math.cos(state.yaw);
     const rx = -fz;
     const rz = fx;
     let vx = fx * moveFwd + rx * moveStrafe;
     let vz = fz * moveFwd + rz * moveStrafe;
-    const mag = Math.hypot(vx, vz);
-    const isRunning = Boolean(keyInput.sprint && !state.crouch && mag > 0.15);
+    const mag = Math.min(1, Math.hypot(vx, vz));
+    const isRunning = Boolean((keyInput.sprint || joyMag > 0.78) && !state.crouch && mag > 0.15);
     const walkSpeed = state.crouch ? 1.85 : isRunning ? 4.4 : 2.95;
 
-    if (mag > 0.01) {
-      vx = (vx / mag) * walkSpeed;
-      vz = (vz / mag) * walkSpeed;
+    if (mag > 0.02 && !state.customizingAvatar) {
+      const scale = Math.min(1, mag);
+      vx = (vx / Math.hypot(vx, vz)) * walkSpeed * scale;
+      vz = (vz / Math.hypot(vx, vz)) * walkSpeed * scale;
       state.pos.x += vx * clampedDt;
       state.pos.z += vz * clampedDt;
       resolveGarageCollision(state.pos);
@@ -193,7 +231,7 @@ export class GarageWalkAvatar {
     }
 
     // Drive Three.js AnimationMixer base crossfades (idle <-> walk <-> run) + additive layers!
-    const nextBase = mag <= 0.01 ? 'idle' : isRunning ? 'run' : 'walk';
+    const nextBase = (mag <= 0.02 || state.customizingAvatar) ? 'idle' : isRunning ? 'run' : 'walk';
     this.anim.setBaseAction(nextBase, nextBase === 'idle' ? 0.30 : 0.24);
     this.anim.setAdditiveWeight('crouch_pose', state.crouch ? 1.0 : 0.0);
     this.anim.setAdditiveWeight('inspect_pose', state.inspecting && mag <= 0.05 ? 1.0 : 0.0);
@@ -201,6 +239,24 @@ export class GarageWalkAvatar {
 
     this.root.position.set(state.pos.x, 0, state.pos.z);
     this.root.rotation.y = state.bodyYaw;
+
+    // ---- Mode B: Avatar Customizer Close-Up Portrait Camera (lets player inspect face, helmet, suit & back number!) ----
+    if (state.customizingAvatar) {
+      this.root.visible = true;
+      this.rig.headAim.rotation.set(0, 0, 0);
+      const orbitYaw = state.yaw;
+      const dist = 1.65;
+      const camPos = new THREE.Vector3(
+        state.pos.x + Math.sin(orbitYaw) * dist,
+        THREE.MathUtils.clamp(1.38 - state.pitch * 0.85, 0.72, 1.92),
+        state.pos.z + Math.cos(orbitYaw) * dist,
+      );
+      const lookT = new THREE.Vector3(state.pos.x, 1.24, state.pos.z);
+      clampCamera?.(lookT, camPos);
+      camera.position.copy(camPos);
+      camera.lookAt(lookT);
+      return;
+    }
 
     // Layer camera head-look yaw/pitch cleanly on headAim (stacks seamlessly over additive nod/inspect!)
     let headYawRel = state.yaw - state.bodyYaw;
