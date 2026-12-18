@@ -1918,6 +1918,13 @@ async function main() {
     garageWalkFocus: () => {
       focusAvatarOnCar(garageWalk, 0.85 + (garage?.workshop.liftHeight ?? 0) * 0.65);
     },
+    garageWalkGesture: (name) => {
+      if (name === 'inspect') {
+        garageWalk.inspecting = !garageWalk.inspecting;
+      } else {
+        walkAvatar?.triggerGesture(name, 1.6);
+      }
+    },
     garageInvite: () => {
       const shareNow = (p: Party) => {
         broadcastGarageState('Opened Live Co-Op Garage');
@@ -4543,6 +4550,7 @@ async function main() {
               strafe: (input.isKeyDown('KeyD') ? 1 : 0) - (input.isKeyDown('KeyA') ? 1 : 0),
               lookYaw: (input.isKeyDown('KeyQ') || input.isKeyDown('ArrowLeft') ? 1 : 0) - (input.isKeyDown('KeyE') || input.isKeyDown('ArrowRight') ? 1 : 0),
               lookPitch: (input.isKeyDown('ArrowUp') ? 1 : 0) - (input.isKeyDown('ArrowDown') ? 1 : 0),
+              sprint: input.isKeyDown('ShiftLeft') || input.isKeyDown('ShiftRight'),
             },
             (t, p) => garage?.clampCamera(t, p),
           );

@@ -163,6 +163,7 @@ export interface MenuHooks {
   garageWalkView?(mode: 'third' | 'first'): void;
   garageWalkCrouch?(on: boolean): void;
   garageWalkFocus?(): void;
+  garageWalkGesture?(name: 'wave' | 'agree' | 'inspect'): void;
   garageInvite?(): void;
   garageVisitJoin?(): void;
   garageVisitLeave?(): void;
@@ -951,6 +952,8 @@ export class Menu {
         <div class="g-walk-tools">
           <button class="chip ${this.garageWalkViewMode === 'third' ? 'on' : ''}" data-act="g-walk-view" title="Toggle 3rd-Person Avatar / 1st-Person Close Inspect">${this.garageWalkViewMode === 'third' ? '👤 3rd Person' : '👁 1st Person'}</button>
           <button class="chip ${this.garageWalkCrouchOn ? 'on' : ''}" data-act="g-walk-crouch" title="Crouch to inspect wheels, brakes &amp; undercarriage">${this.garageWalkCrouchOn ? '⬆ Stand' : '⬇ Crouch'}</button>
+          <button class="chip" data-act="g-walk-gesture" data-v="wave" title="Additive Wave emote (layered over idle/walk)">👋 Wave</button>
+          <button class="chip" data-act="g-walk-gesture" data-v="inspect" title="Toggle Inspect Car pose">🔍 Inspect</button>
           <button class="chip" data-act="g-walk-focus" title="Turn head toward the vehicle">🎯 Look at Car</button>
           <button class="chip" data-act="g-walk" title="Return to Orbit Camera">✕ Exit Walk</button>
         </div>
@@ -2101,6 +2104,9 @@ export class Menu {
         break;
       case 'g-walk-focus':
         this.hooks.garageWalkFocus?.();
+        break;
+      case 'g-walk-gesture':
+        if (v === 'wave' || v === 'agree' || v === 'inspect') this.hooks.garageWalkGesture?.(v);
         break;
       case 'g-invite': this.hooks.garageInvite?.(); break;
       case 'g-invite-open':
