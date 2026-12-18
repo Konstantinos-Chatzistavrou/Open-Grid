@@ -353,6 +353,8 @@ export class GameAudio {
   private reverbSend: GainNode | null = null;
   /** Dynamic adaptive music state (reacts to speed, police pursuit heat & finish line swell). */
   musicEnabled = true;
+  /** True when the multi-station MusicRadio module drives music instead of the legacy bass pulse. */
+  externalRadioActive = false;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private musicStep = 0;
   private musicIntensity = 0;
@@ -2916,7 +2918,7 @@ export class GameAudio {
     const chaseScale = [61.74, 65.41, 61.74, 73.42, 82.41, 77.78, 65.41, 55]; // High-tension Phrygian pursuit
     this.musicTimer = setInterval(() => {
       const ctx = this.ctx;
-      if (!ctx || !this.out || ctx.state !== 'running' || this.muted || !this.musicEnabled) return;
+      if (!ctx || !this.out || ctx.state !== 'running' || this.muted || !this.musicEnabled || this.externalRadioActive) return;
       const t = ctx.currentTime;
       const step = this.musicStep++;
       const scale = this.musicChase ? chaseScale : cruiseScale;

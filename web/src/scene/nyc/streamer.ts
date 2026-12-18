@@ -226,6 +226,8 @@ export class NycStreamer {
   ready(): Promise<void> { return this.readyP; }
   spawnPoint(): NycSpawn { return this.spawn; }
   get materials(): NycMaterials { return this.mats; }
+  get atmosphere(): NycAtmosphere | null { return this.atm; }
+  get hasTerrain(): boolean { return this.terrain !== null; }
   tileCount() { return this.tiles.size; }
 
   // ---- init ---------------------------------------------------------------------------------------------------------------------------

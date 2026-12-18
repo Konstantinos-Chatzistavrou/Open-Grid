@@ -39,22 +39,22 @@ import {
   type RoadObstacle,
 } from './vehicleDamage';
 
-const ESCAPE_GAP = 275;        // m of clear road required before entering EVADING cooldown
-const ESCAPE_HOLD_FAR = 3.8;   // s continuously > 275 m before entering EVADING
+const ESCAPE_GAP = 265;        // m of clear road required before entering EVADING cooldown
+const ESCAPE_HOLD_FAR = 3.5;   // s continuously > 265 m before entering EVADING
 const EVADE_HOLD = 14.0;       // s in EVADING cooldown to completely shake the squad
-const EVADE_REACQUIRE = 175;   // m within which any unit immediately re-engages during EVADING
+const EVADE_REACQUIRE = 165;   // m within which any unit immediately re-engages during EVADING
 const BUST_GAP = 9.5;          // m proximity required to pin & bust
 const BUST_SLOW = 15;          // km/h under which a pinned car counts toward busted
 const BUST_HOLD = 4.2;         // s pinned before busted
 const GIVE_UP = 240;           // s max chase if player stays fast and un-busted
-const LOS_HOLD = 6.5;          // s out of sight behind buildings to enter EVADING cooldown
-const ROADBLOCK_AHEAD = 260;   // m ahead of player along route
-const CAM_SPACING_M = 460;     // m between roadside speed cameras
-const CAM_OVER_MARGIN = 15;    // km/h grace margin above posted limit before camera flashes
-const CAM_COOLDOWN_S = 22;     // s cooldown per camera so it won't spam while parked
-const DISPATCH_DELAY_S = 1.2;  // s brisk radio dispatch delay after camera flash
-const LEAPFROG_BEHIND = 340;   // m behind before a non-lead undamaged unit redeploys ahead as fresh intercept
-const LEAPFROG_AHEAD = 240;    // m ahead to redeploy intercept unit
+const LOS_HOLD = 5.0;          // s out of sight behind buildings/corners to enter EVADING cooldown
+const VISUAL_RANGE_M = 215;    // m maximum visual tracking distance (cops don't know where the race goes beyond sight)
+const ROADBLOCK_AHEAD_MIN = 230;
+const ROADBLOCK_AHEAD_SPAN = 160;
+const CAM_SPACING_M = 2400;    // m between rare roadside speed cameras (1..3 per city)
+const CAM_OVER_MARGIN = 18;    // km/h grace margin above posted limit before camera flashes
+const CAM_COOLDOWN_S = 55;     // s cooldown per camera so it never spams
+const DISPATCH_DELAY_S = 20.0; // s realistic police response delay after speed camera alerts dispatch
 const SOUND_SPEED = 340;       // m/s for acoustic Doppler calculation
 const COP_MASS_KG = 1680;      // heavy-duty police interceptor mass (exact CoreDamageSim durability parity)
 const PLAYER_SAFE_LAT = 2.75;  // m minimum lateral clearance alongside the player (strict non-ramming bubble)
@@ -127,6 +127,7 @@ export type CopTactic =
   | 'PULL OVER'
   | 'BOX IN'
   | 'ROADBLOCK AHEAD'
+  | 'SEARCHING'
   | 'EVADING'
   | 'DISPATCHED';
 
@@ -159,6 +160,7 @@ interface PatrolUnit {
   wrecked: boolean;
   overtakeSide: -1 | 0 | 1;
   overtakeHoldT: number;
+  mistakeCd: number;
 }
 
 interface Roadblock {
@@ -228,6 +230,10 @@ export class Cops {
   private roadblockCd = 15.0;
   private dispatchDelay = 0;
   private dispatchHeat = 1;
+  private dispatchCamId = 0;
+  private lastKnownS = 0;
+  private lastKnownLat = 0;
+  private visualLocked = false;
   private recklessTimer = 0;
   private lastPlayerSpeedMs = 36;
   private lastCopTopSpeedMs = FALLBACK_PLAYER_MAX_MS * 0.90;
@@ -306,6 +312,7 @@ export class Cops {
       wrecked: false,
       overtakeSide: 0,
       overtakeHoldT: 0,
+      mistakeCd: 4.0 + Math.random() * 4.0,
     };
   }
 
@@ -321,6 +328,7 @@ export class Cops {
     u.wrecked = false;
     u.overtakeSide = 0;
     u.overtakeHoldT = 0;
+    u.mistakeCd = 4.0 + Math.random() * 4.0;
   }
 
   /** Current police interceptor maximum top speed cap in km/h (strictly 90% of player car's top speed). */
@@ -330,21 +338,24 @@ export class Cops {
 
   /** Whether dispatch has been alerted by a speed camera and cruisers are inbound. */
   get dispatched() { return this.dispatchDelay > 0; }
+  /** Remaining seconds until dispatched units arrive from behind. */
+  get dispatchEta() { return Math.max(0, this.dispatchDelay); }
   /** 0..1 progress toward getting busted (only rises when pinned < 15 km/h within 9.5 m). */
   get bustProgress() { return this.active ? Math.min(1, this.slow / BUST_HOLD) : 0; }
   /** 0..1 progress toward shaking off the pursuit during EVADING cooldown. */
   get evadeProgress() { return this.active && this.evading ? Math.min(1, this.evadeTimer / EVADE_HOLD) : 0; }
 
-  /** Deterministically build roadside GATSO speed cameras along the route with curvature-based speed limits. */
+  /** Deterministically build rare roadside GATSO speed cameras (1..3 per city) with curvature-based speed limits. */
   private buildCameraData() {
     this.cameras = [];
     const L = this.lane.length;
-    if (L < 220) return;
-    const count = Math.max(3, Math.min(14, Math.floor(L / CAM_SPACING_M)));
+    if (L < 320) return;
+    // Rare occurrence: 1 camera on short circuits, 2 on medium cities, at most 3 on long passes (> 7.2 km)
+    const count = Math.max(1, Math.min(3, Math.floor(L / CAM_SPACING_M) + (L >= 1800 ? 1 : 0)));
     const step = L / count;
     const nPts = this.lane.n;
     for (let k = 0; k < count; k++) {
-      const s = this.lane.wrap(240 + k * step);
+      const s = this.lane.wrap(Math.min(L * 0.35, 620) + k * step);
       const ci = this.lane.idx(s);
       const rA = this.lane.right[(ci - 3 + nPts) % nPts];
       const rB = this.lane.right[(ci + 3) % nPts];
@@ -593,7 +604,7 @@ export class Cops {
       this.activateHeatReinforcements(playerS);
     }
 
-    // Pending dispatch countdown: brisk 1.2 s arrival after speed camera alerts police radio
+    // Pending realistic ~20s dispatch countdown: cruisers race to the speed-trap sector and arrive from behind
     if (this.dispatchDelay > 0 && !this.active) {
       this.dispatchDelay -= dt;
       if (this.dispatchDelay <= 0) {
@@ -602,17 +613,27 @@ export class Cops {
       }
     }
 
-    // Proactive patrol sighting: speeding > 140 km/h for 4.5 s (or 2.0 s at Heat 2+) brings a live patrol onto you
+    // No unfair instant cop pop-ins! Only at high Heat (3+) after 42 s of sustained >195 km/h can a roving unit call dispatch.
     if (!this.active && this.dispatchDelay <= 0) {
-      if (kmh > 140) {
+      if (heatLevel >= 3 && kmh > 195) {
         this.recklessTimer += dt;
-        const triggerS = heatLevel >= 2 ? 2.0 : 4.5;
-        if (this.recklessTimer >= triggerS) {
+        if (this.recklessTimer >= 42.0) {
           this.recklessTimer = 0;
-          this.spawn(playerS, playerPos, Math.max(1, heatLevel), 'patrol', kmh);
+          this.dispatchDelay = DISPATCH_DELAY_S;
+          this.dispatchHeat = Math.max(1, Math.min(5, heatLevel));
+          this.dispatchCamId = 0;
+          this.lastKnownS = playerS;
+          this.tactic = 'DISPATCHED';
+          this.hooks.onAlert?.('📻 ROVING PATROL REPORTED HIGH-SPEED SUSPECT · UNITS EN ROUTE (~20s)');
+          this.hooks.onRadio?.(
+            'DISPATCH',
+            'All units, civilian and patrol reports of a high-speed street racer. Responding units converge on last known sector.',
+            true,
+            'patrol_spotted',
+          );
         }
       } else {
-        this.recklessTimer = Math.max(0, this.recklessTimer - dt * 0.5);
+        this.recklessTimer = Math.max(0, this.recklessTimer - dt * 0.75);
       }
     } else {
       this.recklessTimer = 0;
@@ -658,16 +679,20 @@ export class Cops {
 
           if (!this.active && this.dispatchDelay <= 0) {
             this.dispatchDelay = DISPATCH_DELAY_S;
-            this.dispatchHeat = Math.max(1, Math.min(5, heatLevel + (over >= 70 ? 1 : 0)));
+            this.dispatchHeat = Math.max(1, Math.min(5, heatLevel + (over >= 75 ? 1 : 0)));
+            this.dispatchCamId = cam.id;
+            this.lastKnownS = cam.s;
             this.tactic = 'DISPATCHED';
-            this.hooks.onAlert?.(`📸 ${cam.name} FLASHED · ${spd} km/h IN ${cam.limitKmh} ZONE · INTERCEPTORS DISPATCHED`);
+            this.hooks.onAlert?.(`📸 ${cam.name} FLASHED (${spd} km/h) · UNITS DISPATCHED TO SECTOR (~${Math.round(DISPATCH_DELAY_S)}s)`);
             this.hooks.onRadio?.(
               'DISPATCH',
-              `All units, speed camera ${cam.id} tripped — suspect clocked at ${spd} in a ${cam.limitKmh} zone. Interceptors respond immediately, over.`,
+              `All units, speed camera ${cam.id} tripped — suspect clocked at ${spd} in a ${cam.limitKmh} zone. Nearest interceptors responding to the camera sector, ETA twenty seconds.`,
               true,
               'cam_dispatch',
             );
           } else if (this.active) {
+            this.lastKnownS = cam.s;
+            this.visualLocked = true;
             if (this.evading) {
               this.evading = false;
               this.evadeTimer = 0;
@@ -676,7 +701,7 @@ export class Cops {
               this.tactic = 'PURSUIT';
               this.hooks.onRadio?.(
                 'DISPATCH',
-                `Camera ${cam.id} just caught the suspect again at ${spd} kilometers per hour! All units re-engaging.`,
+                `Camera ${cam.id} just caught the suspect again at ${spd} kilometers per hour! Updating last known location.`,
                 true,
                 'cam_respot',
               );
@@ -694,7 +719,7 @@ export class Cops {
     }
   }
 
-  /** Bring Heat 2+ and Heat 3+ units online mid-chase if Heat escalated. */
+  /** Bring Heat 2+ and Heat 3+ units online mid-chase — always approaching from FAR BEHIND, never popping ahead! */
   private activateHeatReinforcements(playerS: number) {
     const cap = this.lastCopTopSpeedMs;
     const pSpd = Math.min(cap, Math.max(32, this.lastPlayerSpeedMs));
@@ -702,18 +727,18 @@ export class Cops {
     if (this.heat >= 2 && !u2.active) {
       this.resetUnitState(u2);
       u2.active = true;
-      u2.s = this.lane.wrap(playerS - 65);
+      u2.s = this.lane.wrap(playerS - 170);
       u2.lat = -2.4;
-      u2.speed = Math.min(cap, Math.max(32, pSpd * 0.98));
+      u2.speed = Math.min(cap, Math.max(32, pSpd * 0.96));
       this.placeUnit(u2, true);
     }
     const u3 = this.units[3];
     if (this.heat >= 3 && !u3.active) {
       this.resetUnitState(u3);
       u3.active = true;
-      u3.s = this.lane.wrap(playerS + 190);
+      u3.s = this.lane.wrap(playerS - 220);
       u3.lat = 2.2;
-      u3.speed = Math.min(cap * 0.65, Math.max(20, pSpd * 0.55));
+      u3.speed = Math.min(cap, Math.max(34, pSpd * 0.98));
       this.placeUnit(u3, true);
     }
   }
@@ -738,51 +763,49 @@ export class Cops {
     this.gentleTapCd = 6.0;
     this.pullOverRadioCd = 3.5;
     this.pullOverOrderIdx = 0;
-    this.roadblockCd = this.heat >= 2 ? 9.0 : 14.0;
+    this.roadblockCd = this.heat >= 2 ? 22.0 : 28.0;
     this.lastPullingAwayRadio = 0;
     this.lastInterceptRadio = -10;
-    this.hornPulse = 0.85;
+    this.hornPulse = 0.65;
     this.hornCd = 4.0;
     this.hasPrevPlayer = false;
+    this.lastKnownS = playerS;
+    this.lastKnownLat = 0;
+    this.visualLocked = true;
     this.tactic = 'PURSUIT';
 
     this.vfx?.clear();
     const cap = this.lastCopTopSpeedMs;
     const pSpd = Math.min(cap, Math.max(30, this.lastPlayerSpeedMs));
 
-    // Unit 0 (ESCORT, Unit-04): 48 m behind at disciplined pursuit speed
+    // ALL responding units arrive realistically from BEHIND you down the road (never spawning ahead out of nowhere!)
     const u0 = this.units[0];
     this.resetUnitState(u0);
     u0.active = true;
-    u0.s = this.lane.wrap(playerS - 48);
+    u0.s = this.lane.wrap(playerS - 135);
     u0.lat = 1.4;
-    u0.speed = Math.min(cap, Math.max(32, pSpd * 0.98));
+    u0.speed = Math.min(cap, Math.max(34, pSpd * 0.98));
 
-    // Unit 1 (INTERCEPT, Unit-07): Active even at Heat 1+! Spawns 155 m AHEAD rolling onto the route
     const u1 = this.units[1];
     this.resetUnitState(u1);
     u1.active = true;
-    u1.s = this.lane.wrap(playerS + 155);
+    u1.s = this.lane.wrap(playerS - 175);
     u1.lat = -1.8;
-    u1.speed = Math.min(cap * 0.65, Math.max(18, pSpd * 0.45));
+    u1.speed = Math.min(cap, Math.max(34, pSpd * 0.96));
 
-    // Unit 2 (BOX, Unit-11): Joins at Heat 2+ from 65 m behind on opposite side
     const u2 = this.units[2];
     this.resetUnitState(u2);
     u2.active = this.heat >= 2;
-    u2.s = this.lane.wrap(playerS - 65);
+    u2.s = this.lane.wrap(playerS - 210);
     u2.lat = -2.4;
-    u2.speed = Math.min(cap, Math.max(32, pSpd * 0.96));
+    u2.speed = Math.min(cap, Math.max(32, pSpd * 0.95));
 
-    // Unit 3 (BACKUP, Unit-15): Joins at Heat 3+
     const u3 = this.units[3];
     this.resetUnitState(u3);
     u3.active = this.heat >= 3;
-    u3.s = this.lane.wrap(this.heat >= 4 ? playerS + 190 : playerS - 110);
+    u3.s = this.lane.wrap(playerS - 245);
     u3.lat = 2.4;
-    u3.speed = this.heat >= 4
-      ? Math.min(cap * 0.65, Math.max(20, pSpd * 0.5))
-      : Math.min(cap, Math.max(34, pSpd * 0.98));
+    u3.speed = Math.min(cap, Math.max(34, pSpd * 0.96));
 
     this.hideRoadblock();
     this.placeUnits(playerPos, true);
@@ -792,19 +815,24 @@ export class Cops {
     this.minDist = Math.hypot(u0.world.x - playerPos.x, u0.world.z - playerPos.z);
 
     if (trigger === 'patrol') {
-      this.hooks.onAlert?.(`🚨 PATROL SPOTTED YOU AT ${Math.round(triggerKmh)} KM/H · HEAT ${this.heat}`);
+      this.hooks.onAlert?.(`🚨 PATROL CATCHING UP FROM BEHIND · HEAT ${this.heat}`);
       this.hooks.onRadio?.(
         'UNIT-04',
-        `Dispatch, Unit 4 on patrol — suspect just blew past at ${Math.round(triggerKmh)}! Lights and sirens, engaging pursuit!`,
+        `Dispatch, Unit 4 closing in from behind — suspect spotted at ${Math.round(triggerKmh)}! Lights and sirens, engaging pursuit!`,
         true,
         'patrol_spotted',
       );
     } else {
       const count = this.units.filter((u) => u.active).length;
-      this.hooks.onAlert?.(count >= 3 ? `🚨 ${count}-UNIT INTERCEPTOR SQUAD · HEAT ${this.heat}` : '🚨 POLICE INTERCEPTORS IN PURSUIT');
+      const camTag = this.dispatchCamId > 0 ? `FROM CAM #${this.dispatchCamId}` : 'FROM BEHIND';
+      this.hooks.onAlert?.(
+        count >= 3
+          ? `🚨 ${count} UNITS RESPONDING ${camTag} · HEAT ${this.heat}`
+          : `🚨 INTERCEPTORS ARRIVING BEHIND YOU ${camTag}`,
+      );
       this.hooks.onRadio?.(
         'UNIT-04',
-        `10-4 Dispatch, Unit 4 has visual on the speeding vehicle. Unit 7 moving to intercept ahead!`,
+        '10-4 Dispatch, Unit 4 arrived at the speed trap sector and spotted taillights ahead — pursuing from behind, route unknown!',
         true,
         'unit_visual',
       );
@@ -856,27 +884,50 @@ export class Cops {
     }
   }
 
-  /** Deploy a police roadblock ahead + trigger quick GPS & Street Radio reroute (first 3 cars must punch through!). */
+  /**
+   * Deploy a GUESSED police roadblock ahead of the suspect's last known direction.
+   * Because dispatch doesn't know the race route, roadblocks are randomly guessed:
+   * ~45% off the racing line / side curb, ~35% partial diagonal, ~20% full avenue guess.
+   */
   deployRoadblock(playerS: number, playerRank = 1, isRace = true) {
     const rb = this.roadblock;
     if (!rb) return;
-    rb.s = this.lane.wrap(playerS + ROADBLOCK_AHEAD);
-    this.lane.at(rb.s, 0, rb.world);
+    const guessAhead = ROADBLOCK_AHEAD_MIN + Math.random() * ROADBLOCK_AHEAD_SPAN;
+    rb.s = this.lane.wrap(this.lastKnownS + guessAhead);
     const i = this.lane.idx(rb.s);
     const r = this.lane.right[i];
     const room = this.lane.room(rb.s);
     const roadYaw = Math.atan2(r.z, -r.x);
-    const bypassSide: -1 | 1 = room.right >= room.left ? 1 : -1;
+
+    // Dispatch guesses where the suspect might cut — frequently off the actual racing line!
+    const roll = Math.random();
+    const sideSign: -1 | 1 = Math.random() < 0.5 ? 1 : -1;
+    let guessLat = 0;
+    let guessYawOff = 0;
+    if (roll < 0.45) {
+      // Off-line / side-street guess: shifted heavily toward one curb so racing line stays passable
+      const sideRoom = sideSign > 0 ? room.right : room.left;
+      guessLat = sideSign * Math.min(sideRoom + 1.8, Math.max(3.4, sideRoom * 0.72));
+      guessYawOff = sideSign * (0.28 + Math.random() * 0.25);
+    } else if (roll < 0.80) {
+      // Partial diagonal guess across one side of the avenue
+      guessLat = sideSign * (1.8 + Math.random() * 1.4);
+      guessYawOff = sideSign * (0.14 + Math.random() * 0.16);
+    }
+    this.lane.at(rb.s, guessLat, rb.world);
+
+    const bypassSide: -1 | 1 = guessLat !== 0 ? (guessLat > 0 ? -1 : 1) : (room.right >= room.left ? 1 : -1);
     const sideWord = bypassSide > 0 ? 'RIGHT' : 'LEFT';
+    const blockYaw = roadYaw + guessYawOff;
 
     rb.bypassSide = bypassSide;
     rb.group.position.set(rb.world.x, rb.world.y, rb.world.z);
-    rb.group.rotation.y = roadYaw;
+    rb.group.rotation.y = blockYaw;
     rb.group.visible = true;
     rb.active = true;
     rb.announced = true;
     rb.rerouteAnnounced = false;
-    rb.distM = ROADBLOCK_AHEAD;
+    rb.distM = Math.round(guessAhead);
 
     // Position the 3 glowing bypass chevrons toward the clear bypass side
     rb.chevrons.position.set(bypassSide * 4.8, 0, 0);
@@ -889,23 +940,25 @@ export class Cops {
       const f = k / 10;
       const ds = -115 + f * 195;
       const bell = Math.sin(Math.PI * f);
-      const latOff = bypassSide * bell * Math.max(9.5, Math.min(16.0, (bypassSide > 0 ? room.right : room.left) + 5.5));
+      const latOff = bypassSide * bell * Math.max(6.5, Math.min(14.0, (bypassSide > 0 ? room.right : room.left) + 3.5));
       this.lane.at(this.lane.wrap(rb.s + ds), latOff, tmp);
       detourPts.push({ x: tmp.x, y: -tmp.z });
     }
     rb.detourPts = detourPts;
 
-    const cosY = Math.cos(roadYaw), sinY = Math.sin(roadYaw);
+    const cosY = Math.cos(blockYaw), sinY = Math.sin(blockYaw);
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    const roadCenter = new THREE.Vector3();
+    this.lane.at(rb.s, 0, roadCenter);
     for (let k = 0; k < ROADBLOCK_LAYOUTS.length; k++) {
       const l = ROADBLOCK_LAYOUTS[k];
       const wx = rb.world.x + l.x * cosY + l.z * sinY;
       const wz = rb.world.z - l.x * sinY + l.z * cosY;
-      const wyaw = roadYaw + l.yaw;
+      const wyaw = blockYaw + l.yaw;
       rb.carWorlds[k].set(wx, rb.world.y, wz);
       rb.carYaws[k] = wyaw;
-      rb.carLats[k] = (wx - rb.world.x) * r.x + (wz - rb.world.z) * r.z;
+      rb.carLats[k] = (wx - roadCenter.x) * r.x + (wz - roadCenter.z) * r.z;
       rb.damageSims[k].reset();
       rb.damageRigs[k].clear();
       q.setFromAxisAngle(up, wyaw);
@@ -914,7 +967,7 @@ export class Cops {
       rb.bodies[k].setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     }
 
-    const topThreeMustPunch = isRace && playerRank >= 1 && playerRank <= 3;
+    const topThreeMustPunch = isRace && playerRank >= 1 && playerRank <= 3 && Math.abs(guessLat) < 1.5;
     rb.phase = topThreeMustPunch ? 'punch' : 'forming';
     rb.rerouteTimer = topThreeMustPunch ? 1.35 : 0.95;
     rb.chevrons.visible = !topThreeMustPunch;
@@ -923,25 +976,26 @@ export class Cops {
     this.triggerHorn();
     this.hooks.onRadio?.(
       'DISPATCH',
-      'Roadblock forming two hundred fifty meters ahead of the lead pack! Lock down the strip!',
+      'Dispatch estimating suspect heading — setting up a roadblock on the next intersection!',
       true,
       'roadblock_deploy',
     );
     if (topThreeMustPunch) {
-      this.hooks.onAlert?.('🚧 ROADBLOCK FORMING · P1–P3 THREAD GAP!');
+      this.hooks.onAlert?.('🚧 POLICE GUESSED YOUR ROUTE · ROADBLOCK AHEAD!');
       this.hooks.onStreetRadio?.(
         'GPS',
         `🚧 ROADBLOCK FORMING AHEAD! Top 3 (P1–P3) are too close — PUNCH THROUGH THE GAP! Rerouting P4+ ${sideWord}!`,
         'street_rb_punch',
       );
     } else {
-      this.hooks.onAlert?.(`↪ QUICK GPS REROUTE · BYPASS ${sideWord}`);
+      this.hooks.onAlert?.(`🚧 POLICE ROADBLOCK SPOTTED · CLEAR ${sideWord}`);
       this.hooks.onStreetRadio?.(
         'GPS',
-        `🚧 ROADBLOCK FORMING AHEAD! Quick reroute calculating — P1–P3 punching through, prep ${sideWord} bypass!`,
+        `🚧 Cops guessed a roadblock ahead — stay ${sideWord} to slip past cleanly!`,
         'street_rb_forming',
       );
     }
+    void playerS;
   }
 
   /** Active roadblock reroute state for in-car GPS display, or null. */
@@ -1330,25 +1384,40 @@ export class Cops {
       }
 
       operationalCount++;
-      let gapAhead = signedDelta(playerS, u.s); // > 0 player ahead; < 0 cop ahead
+      // Realistic visual tracking: cops only update your position while they have visual contact (< 215 m and LOS)
+      const unitDistNow = Math.hypot(u.world.x - playerPos.x, u.world.z - playerPos.z);
+      if (!this.evading && unitDistNow < VISUAL_RANGE_M && this.blind < 1.2) {
+        this.visualLocked = true;
+        this.lastKnownS = playerS;
+        this.lastKnownLat = playerLat;
+      }
+      // Target is live playerS while visually locked, otherwise last known position (no omniscient route tracking & NO teleporting ahead!)
+      const chaseS = this.visualLocked && !this.evading ? playerS : this.lastKnownS;
+      const chaseLat = this.visualLocked && !this.evading ? playerLat : this.lastKnownLat;
+      const gapAhead = signedDelta(chaseS, u.s); // > 0 target ahead; < 0 cop ahead
 
-      // Dynamic leapfrog intercept: if a non-lead operational unit falls > 340 m behind while NOT evading,
-      // redeploy it as a fresh intercept unit 240 m AHEAD (never leapfrog a wrecked unit!)
-      if (!this.evading && uIdx > 0 && gapAhead > LEAPFROG_BEHIND) {
-        this.resetUnitState(u);
-        u.s = this.lane.wrap(playerS + LEAPFROG_AHEAD);
-        const aheadRoom = this.lane.roomInto(u.s, this.roomScratch);
-        u.lat = Math.max(-aheadRoom.left, Math.min(aheadRoom.right, playerLat + u.side * PLAYER_SAFE_LAT));
-        u.speed = Math.min(copTopSpeed * 0.62, Math.max(18, playerSpeedMs * 0.55));
-        this.placeUnit(u, true);
-        gapAhead = signedDelta(playerS, u.s);
-        if (this.t - this.lastInterceptRadio > 16) {
-          this.lastInterceptRadio = this.t;
+      // Realistic pursuit mistakes: pushing hard into tight corners can cause cops to overcook, slide wide, or crash out!
+      u.mistakeCd = Math.max(0, u.mistakeCd - safeDt);
+      const localCurv = this.optLine.curvAt(u.s + 10);
+      if (
+        !this.evading &&
+        u.mistakeCd <= 0 &&
+        u.speed > 26 &&
+        Math.abs(u.latV) < 0.4 &&
+        localCurv > 0.011
+      ) {
+        const pushRisk = Math.min(1, (u.speed - 25) / 30) * Math.min(1, (localCurv - 0.010) / 0.014);
+        if (Math.random() < pushRisk * 0.42 * safeDt) {
+          u.mistakeCd = 8.5 + Math.random() * 6.0;
+          const slideDir = Math.random() < 0.5 ? 1 : -1;
+          u.latV = slideDir * (6.2 + Math.random() * 5.2);
+          u.yawRate = slideDir * (1.8 + Math.random() * 1.9);
+          u.speed *= 0.86;
           this.hooks.onRadio?.(
             u.callsign,
-            `Unit ${u.unitNumber} pulling onto the avenue ahead — moving to intercept cleanly!`,
-            true,
-            'intercept_ahead',
+            `Unit ${u.unitNumber} lost traction pushing the corner! Trying to recover!`,
+            false,
+            'unit_disabled',
           );
         }
       }
@@ -1391,11 +1460,15 @@ export class Cops {
           : u.role === 'box'
           ? 1.8
           : -9.5;
-      const d = signedDelta(playerS + wantOffsetS, u.s);
+      const d = signedDelta(chaseS + wantOffsetS, u.s);
 
       let targetSpeed: number;
-      if (this.evading) {
-        targetSpeed = Math.min(unitTopSpeed * 0.90, cornerLimit);
+      if (this.evading || !this.visualLocked) {
+        // Searching around last known position: slow down near LKP instead of magically racing down the route
+        const distToLkp = Math.abs(signedDelta(this.lastKnownS, u.s));
+        targetSpeed = distToLkp < 35
+          ? Math.min(unitTopSpeed * 0.42, cornerLimit)
+          : Math.min(unitTopSpeed * 0.86, cornerLimit);
       } else if (gapAhead < -22) {
         // Ahead of the player: maintain steady intercept pace so player can see lights & maneuver cleanly
         const aheadDist = -gapAhead;
@@ -1423,10 +1496,10 @@ export class Cops {
 
       // Disciplined escort / box-in lateral offset (ALWAYS >= 2.75 m clearance alongside player!)
       let tacticalLat = optLineLat;
-      const nearPlayerLong = gapAhead > -28 && gapAhead < 48;
+      const nearPlayerLong = this.visualLocked && gapAhead > -28 && gapAhead < 48;
       if (!this.evading && nearPlayerLong) {
-        const rightTarget = playerLat + PLAYER_SAFE_LAT + 0.25;
-        const leftTarget = playerLat - PLAYER_SAFE_LAT - 0.25;
+        const rightTarget = chaseLat + PLAYER_SAFE_LAT + 0.25;
+        const leftTarget = chaseLat - PLAYER_SAFE_LAT - 0.25;
         const canRight = rightTarget <= roomRight;
         const canLeft = leftTarget >= -roomLeft;
         let escortLat: number;
@@ -1766,8 +1839,8 @@ export class Cops {
       );
     }
 
-    // Deploy tactical roadblock ahead during sustained pursuit (Heat >= 2 or > 10 s chase) + trigger quick GPS/Radio reroute!
-    if (!this.evading && this.roadblock && !this.roadblock.active && this.roadblockCd <= 0 && kmh > 65 && (this.heat >= 2 || this.t > 10)) {
+    // Deploy a guessed roadblock only while units have visual contact & sustained chase (dispatch guesses where you're going!)
+    if (this.visualLocked && !this.evading && this.roadblock && !this.roadblock.active && this.roadblockCd <= 0 && kmh > 70 && (this.heat >= 2 || this.t > 16)) {
       this.deployRoadblock(playerS, playerRank, isRace);
     } else if (this.roadblock?.active) {
       const rb = this.roadblock;
@@ -1799,7 +1872,7 @@ export class Cops {
       if (rbGap < -35) {
         const wasPunch = rb.phase === 'punch';
         this.hideRoadblock();
-        this.roadblockCd = 20.0;
+        this.roadblockCd = 32.0;
         this.tactic = this.evading ? 'EVADING' : 'PURSUIT';
         this.hooks.onAlert?.(wasPunch ? '✓ PUNCHED THROUGH ROADBLOCK!' : '✓ ROADBLOCK BYPASSED');
         this.hooks.onRadio?.(closestUnit.callsign, 'Suspect cleared the roadblock, continuing pursuit!', false, 'roadblock_cleared');
@@ -1866,18 +1939,26 @@ export class Cops {
       return;
     }
 
-    // Escape: hold > 275 m clear continuously for 3.8 s to enter EVADING
+    // Update visual lock from closest unit distance & building LOS
+    if (this.minDist > VISUAL_RANGE_M || this.blind >= 1.5) {
+      this.visualLocked = false;
+      if (!this.evading && !this.roadblock?.active) this.tactic = 'SEARCHING';
+    }
+
+    // Escape: hold > 265 m clear continuously for 3.5 s to enter EVADING
     if (this.minDist > ESCAPE_GAP) {
       this.far += safeDt;
       if (!this.evading && this.far >= ESCAPE_HOLD_FAR) {
-        this.enterEvading('Suspect pulled out of visual range, switching to high-speed search pattern.', 'evading_gap');
+        this.enterEvading('Suspect pulled out of visual range, switching to search around last known location.', 'evading_gap');
       }
     } else {
       this.far = 0;
-      if (this.evading && this.minDist < EVADE_REACQUIRE) {
+      if (this.evading && this.minDist < EVADE_REACQUIRE && this.blind < 0.8) {
         this.evading = false;
         this.evadeTimer = 0;
         this.blind = 0;
+        this.visualLocked = true;
+        this.lastKnownS = playerS;
         this.tactic = 'PURSUIT';
         this.triggerHorn();
         this.hooks.onAlert?.('🚨 VISUAL RE-ACQUIRED · BACK IN PURSUIT!');

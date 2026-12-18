@@ -14,6 +14,10 @@ import {
 } from 'three/tsl';
 import { noise01, worleyEdge } from '../../fx/noiseTex';
 import { getActiveKitMaterials, type KitMaterialSet } from '../../fx/kitMaterials';
+import { getGoldenTextures } from '../goldenLine/textures';
+import { SunlitGroundMaterial } from '../goldenLine/materials';
+import { getGoldenAtmosphere } from '../goldenLine/atmosphere';
+import { createGoldenWaterMaterial } from '../goldenLine/water';
 
 export const GROUND_MATERIAL_NAMES = ['road', 'sidewalk', 'curb', 'marking', 'crosswalk', 'plaza', 'grass', 'water', 'rail', 'terrain', 'shoulder', 'guardrail'] as const;
 export type GroundMaterialName = typeof GROUND_MATERIAL_NAMES[number];
@@ -368,30 +372,33 @@ function plaza() {
 }
 
 function grass() {
-  const m = std(0.92);
-  const big = n01(P.mul(0.09).add(vec2(4.0, 6.0)));
-  const mid = n01(P.mul(0.8));
+  // Golden Line SunlitGroundMaterial: low-sun lift + grazing specular suppression + tileable macro turf breakup
+  const atm = getGoldenAtmosphere();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const glNoise: any = texture(getGoldenTextures().noise);
+  const big = glNoise.sample(positionWorld.xz.div(128.0)).r;
+  const mid = glNoise.sample(positionWorld.xz.div(32.0)).g;
   const fine = n01(P.mul(14.0));
-  const mud = smoothstep(0.7, 0.85, n01(P.mul(0.23).add(vec2(8.0, 2.0))));
-  const green = mix(vec3(0.035, 0.07, 0.022), vec3(0.075, 0.125, 0.035), mid.mul(0.6).add(big.mul(0.4)));
-  const dry = mix(green, vec3(0.1, 0.09, 0.04), smoothstep(0.55, 0.9, big).mul(0.5));
-  m.colorNode = mix(dry, vec3(0.05, 0.04, 0.03), mud).mul(float(0.85).add(fine.mul(0.3).mul(near)));
-  m.roughnessNode = float(0.88).sub(mud.mul(0.15));
+  const mud = smoothstep(0.68, 0.86, glNoise.sample(positionWorld.xz.div(64.0).add(vec2(0.31, 0.17))).a);
+  const green = mix(vec3(0.038, 0.078, 0.024), vec3(0.088, 0.138, 0.038), mid.mul(0.6).add(big.mul(0.4)));
+  const dry = mix(green, vec3(0.135, 0.115, 0.048), smoothstep(0.52, 0.88, big).mul(0.55));
+  const albedo = mix(dry, vec3(0.055, 0.044, 0.032), mud).mul(float(0.84).add(fine.mul(0.32).mul(near))).mul(mix(1.0, 0.72, roadWetnessU));
+  const m = new SunlitGroundMaterial(
+    {
+      lift: float(0.24),
+      specular: clamp(mix(float(0.14), float(0.75), roadWetnessU), 0.12, 0.85),
+    },
+    { roughness: 0.92, metalness: 0 },
+  );
+  m.colorNode = albedo;
+  m.roughnessNode = clamp(float(0.90).sub(mud.mul(0.14)).mul(mix(1.0, 0.65, roadWetnessU)), 0.35, 0.96);
   m.normalNode = bumpMap(fine.mul(0.5).add(mid.mul(0.3)), near.mul(0.5));
+  if (atm) m.emissiveNode = albedo.mul(atm.uniforms.bounce);
   return m;
 }
 
 function water() {
-  const m = std(0.05);
-  const t = time;
-  const a = n01(P.mul(0.55).add(vec2(t.mul(0.22), t.mul(0.13))));
-  const b = n01(P.mul(1.7).sub(vec2(t.mul(0.31), t.mul(-0.2))));
-  const c = n01(P.mul(5.0).add(vec2(t.mul(0.5), t.mul(-0.4))));
-  const h = a.mul(0.6).add(b.mul(0.3)).add(c.mul(0.1).mul(near));
-  m.normalNode = bumpMap(h, float(0.9));
-  m.colorNode = vec3(0.008, 0.026, 0.04).mul(mix(0.8, 1.35, n01(P.mul(0.02))));
-  m.roughnessNode = float(0.05).add(float(1).sub(near).mul(0.12));
-  return m;
+  return createGoldenWaterMaterial();
 }
 
 function rail() {
@@ -418,25 +425,34 @@ function rail() {
 }
 
 function terrain() {
-  // Mediterranean mountain terrain (Crete Lefka Ori / Imbros Gorge): stratified pale limestone cliffs on steep slopes,
-  // dry rocky maquis scrub and olive earth on gentler ground, wet-rock darkening & subtle sheen when raining.
-  const m = std(0.86);
-  const macro = n01(P.mul(0.012).add(vec2(3.7, 8.1)));
-  const mid = n01(P.mul(0.085).add(vec2(11.2, 4.3)));
+  // Golden Line SunlitGroundMaterial + Mediterranean mountain terrain (Crete Lefka Ori / Imbros Gorge):
+  // stratified limestone cliffs, maquis scrub, golden-hour low-sun lift & specular veil suppression.
+  const atm = getGoldenAtmosphere();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const glNoise: any = texture(getGoldenTextures().noise);
+  const macro = glNoise.sample(positionWorld.xz.div(128.0)).r;
+  const mid = glNoise.sample(positionWorld.xz.div(32.0).add(vec2(0.19, 0.43))).g;
   const fine = n01(P.mul(1.8));
   const rockMask = smoothstep(0.87, 0.68, normalWorld.y).max(smoothstep(0.68, 0.84, macro));
-  // Horizontal limestone strata bands modulated by world height + noise
   const strata = sin(positionWorld.y.mul(0.55).add(macro.mul(5.0)).add(mid.mul(1.6))).mul(0.5).add(0.5);
   const limestone = mix(vec3(0.15, 0.14, 0.125), vec3(0.28, 0.255, 0.22), strata.mul(0.55).add(mid.mul(0.45)));
   const earth = mix(vec3(0.11, 0.095, 0.07), vec3(0.17, 0.145, 0.105), mid);
-  const maquis = mix(vec3(0.042, 0.062, 0.028), vec3(0.072, 0.092, 0.038), mid.mul(0.6).add(macro.mul(0.4)));
+  const maquis = mix(vec3(0.045, 0.068, 0.030), vec3(0.082, 0.102, 0.042), mid.mul(0.6).add(macro.mul(0.4)));
   const slopeGround = mix(maquis, earth, smoothstep(0.42, 0.72, macro));
   let col: any = mix(slopeGround, limestone, rockMask).mul(float(0.84).add(fine.mul(0.32).mul(near)));
   col = col.mul(mix(1.0, 0.72, roadWetnessU));
+  const m = new SunlitGroundMaterial(
+    {
+      lift: mix(float(0.26), float(0.10), rockMask),
+      specular: clamp(mix(float(0.15), float(0.82), roadWetnessU), 0.12, 0.90),
+    },
+    { roughness: 0.86, metalness: 0 },
+  );
   m.colorNode = col;
   const rough = mix(float(0.92), float(0.76), rockMask).mul(mix(1.0, 0.62, roadWetnessU));
   m.roughnessNode = clamp(rough, 0.32, 0.96);
   m.normalNode = bumpMap(strata.mul(0.35).mul(rockMask).add(mid.mul(0.4)).add(fine.mul(0.45)), near.mul(0.55));
+  if (atm) m.emissiveNode = col.mul(atm.uniforms.bounce);
   return m;
 }
 
