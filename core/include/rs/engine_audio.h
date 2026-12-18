@@ -80,7 +80,17 @@ struct EngineAudioConfig {
     bool turboEnabled = false;
 };
 
-class EngineAudioSynth {
+// RS_AUDIO_API: export decoration for builds that compile this class into one shared library and call it from another. The
+// Unreal plugin compiles it into OpenGridPhysics and the game module calls it, so OpenGridPhysics.Build.cs defines it as
+// OPENGRIDPHYSICS_API (export there, import in the game, nothing in a monolithic build). Empty everywhere else.
+#ifndef RS_AUDIO_API
+#define RS_AUDIO_API
+#endif
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4251)   // the private std::unique_ptr<Impl> member of an exported class: never touched across the boundary
+#endif
+class RS_AUDIO_API EngineAudioSynth {
 public:
     EngineAudioSynth();
     ~EngineAudioSynth();
@@ -129,5 +139,8 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 }  // namespace rs

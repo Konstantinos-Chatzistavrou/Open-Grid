@@ -1,57 +1,49 @@
-# PORTING.md: what is engine-specific and must be rebuilt for Unreal
+# PORTING.md: what is engine-specific, per client
 
-Keep this current as phases land.
+Open Grid is one game with several clients (`docs/platforms.md`). The rules, the car and track data and the
+vehicle physics live in `core/` and `data/`; each client only supplies rendering, input, audio output and
+the body solver. This file lists what a new client has to provide. The two clients that exist are the web
+build (`web/`) and the Unreal Engine 5.8 build (`ue5/`, `ue5_plugin/`). For what is and is not ready on the
+Unreal side, read `docs/ue5_readiness.md`.
 
 ## Portable as-is (no engine dependency)
-- `core/`: vehicle physics, tires, drivetrain, assists, lap timing, race rules, AI, damage rules
-  (Phase 1 done: `rs_core` static lib + headless tests; build with CMake, no engine needed.
-  Unreal: link `rs_core`, call `wheel_rays()` / `update()` from a component each physics tick.)
-- Player-facing setup logic (`core/include/rs/setup.hpp`, tests in `core/tests/test_setup.cpp`):
-  garage tuning (writes a tuned car JSON), car spec sheet, rival roster + difficulty, race events
-  (mode/laps/rivals/grid -> grid size and start slot). Unreal: call the same functions from the
-  menu/garage code; only labels and hint text live in the UI.
-- `data/`: car and track JSON + schemas, `data/rivals.json` (AI personalities and names)
-- `assets_source/`: Blender files, full-res textures
-- `docs/`: physics maths
+- `core/`: vehicle physics, tyres, drivetrain, assists, lap timing, race rules, AI, damage rules, race control,
+  anti-cheat authority. C++20, SI units, Z-up right-handed. Builds with CMake and has no engine dependency;
+  `rs_tests` and `rs_conformance` run headless.
+- `core/include/rs/setup.hpp` (garage tuning, spec sheet, rival roster, race events). Tests in
+  `core/tests/test_setup.cpp`.
+- `data/`: car and track JSON with schemas, `data/rivals.json`.
+- `conformance/`: language-independent expected outputs for the core (`node conformance/run.mjs`).
+- `cloud/` and `server/`: Cloudflare Workers + D1 backend and the optional self-hosted room server. Wire
+  formats are in `docs/protocol_party.md` and `cloud/README.md`.
+- `assets_source/`: Blender files and full-resolution textures. `docs/`: the physics maths.
 
-## Engine-specific (rebuild per engine)
-| Area | Godot implementation | Unreal equivalent to build |
+## What a client must provide
+The boundary is `rs_core`: the client gives it wheel rays and controls, the core returns force and torque
+at the centre of gravity (gravity excluded). The client integrates the chassis and answers ray casts.
+
+| Area | Web (`web/`) | Unreal 5.8 (`ue5/`, `ue5_plugin/`) |
 |---|---|---|
-| Wheel raycasts + force application | `godot_ext/src/rs_vehicle.cpp` (RSVehicle : RigidBody3D, 240 Hz Jolt) | written, not yet compiled in Unreal: `ue5_plugin/.../UOpenGridVehicleComponent` (async physics at 240 Hz, ground planes traced per frame) |
-| Car assembly from data (model, CG offset, collision box, wheel nodes) | `game/scripts/car_factory.gd` + `data/cars/*.visual.json` | written: `ue5/Source/OpenGrid/OpenGridCarPawn` reads the same visual JSON; models via `tools/ue5/export_cars_for_ue.mjs` |
-| Surface type lookup | collider meta `surface` (set by track import) | physical material / tag on the collider |
-| Axis conversion (core Z-up RH <-> engine) | one function in `godot_ext/` | done: `core/include/rs/ue5_bridge.hpp`, tested in `core/tests/test_ue5_bridge.cpp` |
-| Scenes, camera, input mapping, UI, debug overlay | `game/` (GDScript) | Blueprints/UMG |
-| Materials, lightmaps, reflection probes, post-process | Godot resources, regenerable | Re-author from `assets_source/` |
-| Mesh LOD, visibility ranges, occlusion culling | Godot settings | Unreal LOD/HLOD/culling |
-| Benchmark HUD (`game/bench`, `game/scripts/perf_hud.gd`) | Godot Performance monitors | Unreal stat commands |
-| Import fix-ups (clearcoat, alpha fence, light energies, surface tags) | `game/import/*_import.gd` | Unreal import pipeline / material instances |
-| Wet road material incl. analytic lamp reflections | `game/shaders/wet_road.gdshader` | Unreal material; maths is portable (aniso GGX + Schlick, see shader comments) |
-| Night sky | `game/shaders/night_sky.gdshader` | Unreal sky material |
-| Lightmap bake automation | `game/addons/autobake` (presses the editor button) | Unreal Lightmass build |
-| Scene assembly (env, probes, LightmapGI) | `game/tools/build_harbour_scene.gd` | Unreal level setup |
-| Race scene assembly, HUD, cameras, parked cars | `game/scripts/race.gd`, `camera_rig.gd` | Unreal game mode + UMG |
-| Damage visuals (dents, detaching parts, smoke, sparks) | `game/scripts/damage_visuals.gd` (reads core damage zones) | Unreal: same rules from `DamageReport`, Chaos for debris |
-| Lamp grid for road reflections, car-only lights | `game/scripts/city_lights.gd` | Unreal material + light channels |
-| City import fix-ups | `game/import/city_import.gd` | Unreal import pipeline |
-| Route / race handles | `godot_ext/src/rs_route.cpp` (RSRoute, RSRace) | thin UObject wrappers |
-| Setup calls (tuning, stats, rivals, events) | `godot_ext/src/rs_setup.cpp` (RSSetup, static) | Blueprint function library |
-| Front end: menu, garage, settings, pause, results | `game/scripts/main_menu.gd` etc. (layout + text only) | UMG; reuse the page/flow design |
-| Car cosmetics (paint, finish, rims, calipers, tint) | `game/scripts/garage.gd` material overrides | material instance parameters |
+| Body solver / chassis integration | Rapier, `web/src/physics/world.ts`, fixed 1/400 s step | Chaos async physics at 400 Hz (`AsyncFixedTimeStepSize=0.0025`), `UOpenGridVehicleComponent` |
+| Core binding | WebAssembly `rs_core.wasm` via `web/wasm/bridge.cpp` | Plugin compiles the core as one unit (`RsCoreUnity.cpp`); `rs::ue5::AsyncVehicleBridge` |
+| Axis conversion | `core = (x, -z, y)` in the web bridge | `core/include/rs/ue5_bridge.hpp` (ISO 8855 RH metres to UE LH centimetres), tested in `core/tests/test_ue5_bridge.cpp` |
+| Wheel ray casts, surface lookup | Rapier ray casts, surface index per collider | Chaos line traces, physical material / tag per surface |
+| Car assembly from data | `web/src/scene/car.ts` and the GLB car files | `AOpenGridCarPawn` reads the same visual JSON; models via `tools/ue5/export_cars_for_ue.mjs` |
+| Engine sound | Recorded stems or the `engine_audio.cpp` synth in WASM | `RsAudioUnity.cpp` (same synth) via `UOpenGridEngineSynthComponent`, MetaSound components |
+| Crash damage visuals | `web/src/vehicleDamage.ts` reads the core's damage report | `UOpenGridDamageComponent` reads the same report |
+| Online | PeerJS party, Cloudflare race rooms, `server/` rooms | `UOpenGridOnlineSubsystem` (Cloudflare race-room client only) |
+| Scenes, camera, input, UI | three.js (WebGPU, WebGL 2 fallback), DOM/CSS menus | Blueprints and UMG |
+| Materials, lighting, post-process | three.js node materials | Re-author from `assets_source/` |
+| Cities and tracks | glTF + OSM-derived data in `web/public/assets/` | `tools/ue5/export_city_for_ue.py`, `ue5_import_all.py` |
 
-## Axis conversion (single point)
-`godot_ext/src/axes.hpp` is the only implementation. Scripts call `RSVehicle.core_to_godot()` /
-`godot_to_core()`, which wrap it. Unreal needs its own equivalent (Unreal is Z-up left-handed, cm).
-
-## Game logic location
-AI driving, damage rules, race progress/laps/positions and the respawn rule are all in the core
-(`rs::AIDriver`, `rs::DamageModel`, `rs::RaceTracker`). The engine only gathers what the AI can see
-(other cars' positions/velocities) and executes teleports/visuals.
-
-## Asset pipeline (all regenerable)
-`tools/build_assets.sh` = textures -> car -> track (Blender, headless) -> Godot import -> scene -> bake.
+## Twins to keep in step
+Some logic exists twice because the web client cannot call the core everywhere. The core is the reference.
+- `web/src/coreDamageSim.ts` mirrors `DamageModel`; `npm run test:damage` in `web/` compares it with the
+  WASM core on random and directed crashes and runs in CI.
+- AI and police behaviour in `web/src/ai.ts` and the cops code are TypeScript twins of the core's logic and are
+  not checked against it. A rule change to the AI should go into the core first.
 
 ## Rules that keep this table short
-- No physics or game logic in GDScript.
-- Core uses SI units, Z-up right-handed. Conversion happens in exactly one wrapper function.
-- Never treat Godot-authored materials/lighting as the source of truth.
+- No physics or game logic in engine scripts. If a client needs a rule, add it to `core/` and test it there.
+- The core uses SI units, Z-up right-handed. Conversion happens in exactly one wrapper per client.
+- Never treat engine-authored materials or lighting as the source of truth; regenerate from `assets_source/`.

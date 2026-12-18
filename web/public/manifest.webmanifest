@@ -1,11 +1,14 @@
 {
   "name": "Open Grid",
   "short_name": "Open Grid",
-  "description": "Open-source street racing sim with realistic handling. Runs in the browser.",
+  "description": "Free, open-source racing simulator that runs in your browser: 400 Hz physics, 1:1 real-world cities, crash damage and online racing.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
+  "lang": "en",
+  "dir": "ltr",
   "display": "standalone",
+  "orientation": "landscape",
   "background_color": "#0a0a0a",
   "theme_color": "#0a0a0a",
   "categories": [
@@ -13,6 +16,12 @@
     "sports"
   ],
   "icons": [
+    {
+      "src": "/icons/icon-48.png",
+      "sizes": "48x48",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
@@ -30,6 +39,15 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/gameplay-wide.jpg",
+      "sizes": "1280x720",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Night rain in 1:1 New York Midtown"
     }
   ]
 }

@@ -52,7 +52,7 @@ const itchRelativeCss: Plugin = {
     for (const chunk of Object.values(bundle)) {
       if (chunk.type === 'asset' && chunk.fileName.endsWith('.css') && typeof chunk.source === 'string') {
         chunk.source = chunk.source
-          .replace(/url\(\s*(['"]?)\/(fonts|assets)\//g, 'url($1../$2/');
+          .replace(/url\(\s*(['"]?)\/(fonts|assets|img)\//g, 'url($1../$2/');
       }
     }
   },

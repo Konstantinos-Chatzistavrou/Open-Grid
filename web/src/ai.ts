@@ -20,6 +20,7 @@ import { createContactShadow, setupCarMaterials, type CarVisualConfig } from './
 import { assetUrl, loadGLTF } from './scene/loaders';
 import { drawEarly } from './scene/nyc/breach';
 import { CoreDamageSim, SharedDamageVfx, VehicleDamageRig, type RoadObstacle } from './vehicleDamage';
+import { damageSetupFromCar } from './coreDamageSim';
 import {
   AdaptiveDifficulty,
   computeMinCurvatureLine,
@@ -381,6 +382,8 @@ export class AiTraffic {
     if (!count) return ai;
     ai.damageVfx = new SharedDamageVfx(scene);
     const lim = limitsOf(phys);
+    // Same mass, wheel hubs and chassis material as the core gives this car (rs_create), so a rival crumples like the player's car
+    const dmgSetup = damageSetupFromCar(phys);
     // Traffic LOD model (~28k triangles, 1k textures) cloned per rival; each car gets its own
     // VehicleDamageRig with GPU vertex-shader Dents (zero per-hit CPU cost, early-outs when undamaged).
     const gltf = await loadGLTF(assetUrl(cfg.lod_model ?? cfg.model));
@@ -417,7 +420,7 @@ export class AiTraffic {
       applyPlate(model, rival.name);   // #BOT1 on the plate
       // Construct VehicleDamageRig BEFORE mergeSpinningWheels so wheel_* nodes are skipped by SKIP_DENT_RE
       // and merged spinning wheel meshes keep their GPU spin positionNode intact!
-      const damageSim = new CoreDamageSim(lim.mass);
+      const damageSim = new CoreDamageSim(dmgSetup.massKg, dmgSetup.options);
       const damageRig = new VehicleDamageRig(model);
       const spinners = wheels.length === 4 && new URLSearchParams(location.search).get('merge') !== '0' ? mergeSpinningWheels(model, wheels.map((w) => w.node)) : [];
       const detail: THREE.Object3D[] = [];
