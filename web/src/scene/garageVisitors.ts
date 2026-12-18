@@ -1,12 +1,17 @@
 // Apache-2.0 — 3D Friend Avatars standing/walking inside the Live Co-Op Garage.
-// Lightweight standing driver figures (helmet + visor + racing suit + boots + floating name & reaction badge)
-// so the host and visitors see each other physically hanging out around the car being modified.
+// Powered by Three.js AnimationMixer + Additive Animation Blending (idle <-> walk <-> run
+// warped crossfades + additive wave/agree/inspect gestures on live emotes).
 import * as THREE from 'three/webgpu';
-import { skinOf } from './driver';
+import {
+  AdditiveHumanoidController,
+  buildArticulatedHumanoid,
+  type ArticulatedHumanoidRig,
+} from './animation/additiveHumanoid';
 
 interface VisitorEntry {
   root: THREE.Group;
-  body: THREE.Group;
+  rig: ArticulatedHumanoidRig;
+  anim: AdditiveHumanoidController;
   tagSprite: THREE.Sprite;
   tagCanvas: HTMLCanvasElement;
   tagTex: THREE.CanvasTexture;
@@ -53,53 +58,6 @@ function drawBadge(canvas: HTMLCanvasElement, name: string, reaction: string) {
   ctx.fillText(label, canvas.width / 2, by + bh / 2 + 1, canvas.width - 40);
 }
 
-function buildStandingDriver(skinId?: string): THREE.Group {
-  const s = skinOf(skinId);
-  const g = new THREE.Group();
-  const suitMat = new THREE.MeshStandardMaterial({ color: s.suit, roughness: 0.82, metalness: 0.05 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: s.accent, roughness: 0.55, metalness: 0.15 });
-  const gloveMat = new THREE.MeshStandardMaterial({ color: s.gloves, roughness: 0.72, metalness: 0.05 });
-  const helmetMat = new THREE.MeshPhysicalMaterial({ color: s.helmet, roughness: 0.22, metalness: 0.12, clearcoat: 1, clearcoatRoughness: 0.06 });
-  const visorMat = new THREE.MeshPhysicalMaterial({ color: s.visor, roughness: 0.05, metalness: 0.88, clearcoat: 1 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.75, metalness: 0.1 });
-
-  // Legs
-  for (const sx of [-0.11, 0.11]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.68, 4, 8), suitMat);
-    leg.position.set(sx, 0.44, 0);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.24), bootMat);
-    boot.position.set(sx, 0.055, 0.04);
-    g.add(leg, boot);
-  }
-  // Torso + chest stripe
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.46, 4, 10), suitMat);
-  torso.position.set(0, 1.12, 0);
-  torso.scale.set(1.12, 1, 0.74);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.48, 0.28), accentMat);
-  stripe.position.set(0, 1.13, 0.01);
-  // Arms
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.46, 4, 8), suitMat);
-    arm.position.set(sx * 0.25, 1.07, 0.02);
-    arm.rotation.z = sx * 0.14;
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), gloveMat);
-    hand.position.set(sx * 0.29, 0.80, 0.04);
-    g.add(arm, hand);
-  }
-  // Helmet + visor facing +Z
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), helmetMat);
-  helm.position.set(0, 1.62, 0);
-  helm.scale.set(0.95, 1.02, 1.08);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.149, 14, 8, -Math.PI * 0.32, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.22), visorMat);
-  visor.position.set(0, 1.62, 0);
-  visor.scale.set(0.96, 1.02, 1.09);
-  visor.rotation.y = Math.PI / 2;
-
-  g.add(torso, stripe, helm, visor);
-  g.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
-}
-
 export class GarageVisitors {
   readonly group = new THREE.Group();
   private entries = new Map<string, VisitorEntry>();
@@ -113,7 +71,7 @@ export class GarageVisitors {
     if (this.group.parent !== parent) parent.add(this.group);
   }
 
-  /** Ensure a visiting friend is visible in the garage (with default slot if they haven't walked yet). */
+  /** Ensure a visiting friend is visible in the garage (with articulated additive animation rig). */
   ensure(id: string, name: string, skin = 'classic') {
     const existing = this.entries.get(id);
     if (existing) {
@@ -121,6 +79,10 @@ export class GarageVisitors {
         existing.name = name;
         drawBadge(existing.tagCanvas, existing.name, existing.reaction);
         existing.tagTex.needsUpdate = true;
+      }
+      if (skin && existing.skin !== skin) {
+        existing.skin = skin;
+        existing.rig.applySkin(skin);
       }
       return;
     }
@@ -130,8 +92,17 @@ export class GarageVisitors {
     root.position.set(dx, 0, dz);
     root.rotation.y = dyaw;
 
-    const body = buildStandingDriver(skin);
-    root.add(body);
+    const rig = buildArticulatedHumanoid(skin);
+    rig.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    const anim = new AdditiveHumanoidController(rig.root);
+    // Offset initial idle phase per slot so friends breathe asynchronously
+    anim.update(slot * 0.45);
+    root.add(rig.root);
 
     const tagCanvas = document.createElement('canvas');
     tagCanvas.width = 512;
@@ -147,7 +118,7 @@ export class GarageVisitors {
 
     this.group.add(root);
     this.entries.set(id, {
-      root, body, tagSprite, tagCanvas, tagTex,
+      root, rig, anim, tagSprite, tagCanvas, tagTex,
       targetPos: new THREE.Vector3(dx, 0, dz),
       targetYaw: dyaw,
       name, skin, reaction: '', reactionUntil: 0, slot,
@@ -159,12 +130,11 @@ export class GarageVisitors {
     this.ensure(id, name, skin);
     const e = this.entries.get(id);
     if (!e) return;
-    e.targetPos.set(Math.max(-7.5, Math.min(7.5, x)), 0, Math.max(-7.5, Math.min(7.5, z)));
-    // Walk camera faces (sin(yaw), cos(yaw)), so standing driver (+Z forward) aligns directly with yaw
+    e.targetPos.set(Math.max(-9.2, Math.min(9.2, x)), 0, Math.max(-7.4, Math.min(7.6, z)));
     e.targetYaw = yaw;
   }
 
-  /** Show a floating reaction bubble ("🔥 Fire!", "🔊 Rev It!") above a friend's head for 4 s. */
+  /** Show a floating reaction bubble AND play an additive gesture (wave / agree / inspect) over their current animation! */
   react(id: string, text: string, nowMs: number) {
     const e = this.entries.get(id);
     if (!e) return;
@@ -172,11 +142,22 @@ export class GarageVisitors {
     e.reactionUntil = nowMs + 4200;
     drawBadge(e.tagCanvas, e.name, e.reaction);
     e.tagTex.needsUpdate = true;
+
+    const lower = text.toLowerCase();
+    if (lower.includes('fire') || lower.includes('rev') || lower.includes('wave')) {
+      e.anim.pulseAdditive('wave', 1.8, 1.0);
+    } else if (lower.includes('mint') || lower.includes('inspect')) {
+      e.anim.pulseAdditive('inspect_pose', 2.4, 1.0);
+    } else {
+      e.anim.pulseAdditive('agree', 1.4, 1.0);
+    }
   }
 
   remove(id: string) {
     const e = this.entries.get(id);
     if (!e) return;
+    e.anim.dispose();
+    e.rig.dispose();
     this.group.remove(e.root);
     e.tagTex.dispose();
     (e.tagSprite.material as THREE.SpriteMaterial).dispose();
@@ -188,17 +169,31 @@ export class GarageVisitors {
     this.nextSlot = 0;
   }
 
-  /** Smoothly interpolate visitor avatars and expire reaction bubbles. */
+  /** Smoothly interpolate visitor avatars, drive idle/walk/run crossfades & additive gestures. */
   update(dt: number, nowMs: number) {
-    const k = 1 - Math.exp(-Math.min(0.1, dt) * 10);
+    const safeDt = Math.max(0.001, Math.min(0.08, dt));
+    const k = 1 - Math.exp(-safeDt * 10);
     for (const e of this.entries.values()) {
+      const prevX = e.root.position.x;
+      const prevZ = e.root.position.z;
       e.root.position.lerp(e.targetPos, k);
+      const moveSpeed = Math.hypot(e.root.position.x - prevX, e.root.position.z - prevZ) / safeDt;
+
       let dYaw = e.targetYaw - e.root.rotation.y;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       e.root.rotation.y += dYaw * k;
-      // Subtle breathing / idle sway so friends feel alive
-      e.body.position.y = Math.sin(nowMs * 0.0025 + e.slot * 1.7) * 0.012;
+
+      // Crossfade idle <-> walk <-> run based on actual movement velocity
+      if (moveSpeed > 3.2) e.anim.setBaseAction('run', 0.24);
+      else if (moveSpeed > 0.25) e.anim.setBaseAction('walk', 0.26);
+      else e.anim.setBaseAction('idle', 0.32);
+
+      // Gently look toward the turntable car while standing still
+      const distToCar = Math.hypot(e.root.position.x, e.root.position.z);
+      e.anim.setAdditiveWeight('inspect_pose', moveSpeed < 0.2 && distToCar < 4.5 && !e.reaction ? 0.35 : 0);
+      e.anim.update(safeDt, Math.max(0.75, Math.min(1.35, moveSpeed / 2.6)));
+
       if (e.reaction && nowMs > e.reactionUntil) {
         e.reaction = '';
         drawBadge(e.tagCanvas, e.name, '');

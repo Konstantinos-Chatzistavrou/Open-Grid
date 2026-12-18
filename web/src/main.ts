@@ -17,6 +17,13 @@ import { kitMaterialsOn, setKitMaterialsEnabled } from './fx/kitMaterials';
 import { ForzaVfxController, type ForzaVfxFrameInput } from './fx/forzaVfx';
 import { Garage } from './scene/garage';
 import { GarageVisitors } from './scene/garageVisitors';
+import {
+  GarageWalkAvatar,
+  clearWalkHolds,
+  createGarageWalkState,
+  focusAvatarOnCar,
+  type WalkHoldAction,
+} from './scene/garage/walkAvatar';
 import { createNavScreen } from './scene/navScreen';
 import { SHOW_PRESETS, ShowroomPost } from './showroomPost';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -77,6 +84,10 @@ import { RaceNodes } from './raceNodes';
 import { CarMeetHub } from './carMeet';
 import { INSURANCE_PREMIUM_XP, conditionOf, loadMaintenance, recordRaceDamage, repairCarCondition, repairCostOf, saveMaintenance, submitModerationReport, towFeeOf } from './maintenance';
 import { WorldClock } from './worldClock';
+import { updateGoldenWind } from './scene/goldenLine/materials';
+import { updateGoldenWater } from './scene/goldenLine/water';
+import { createGoldenBirds, type GoldenBirdsHandle } from './scene/goldenLine/birds';
+import { createGoldenGrass, type GoldenGrassHandle } from './scene/goldenLine/grass';
 import { CityTraffic } from './cityTraffic';
 import { CityPeople } from './cityPeople';
 import { RoadGraph, drivesOnLeft } from './roadGraph';
@@ -85,6 +96,7 @@ import { AUCTION_LOTS, ENGINE_SWAPS, applyNightRunnersToPhysics, engineOf, loadN
 import { PARTY_BONUS_MUL, advanceChallenge, loadRetention, saveRetention, triggerPrestigeReset } from './retention';
 import { VoiceChat } from './voice';
 import { RadioComms, FREE_ROAM_RADIO_RANGE_M } from './radioComms';
+import { MusicRadio } from './musicRadio';
 import { RaceSpotter, type SpotterCar } from './spotter';
 import { ACADEMY_LESSONS, PenaltyTracker, markLessonDone } from './careerEvents';
 import { assetUrl, loadGLTF } from './scene/loaders';
@@ -449,6 +461,9 @@ async function main() {
   /** Spec Class (equal stock car, esports): no upgrades, engine swaps or stance - pure skill. */
   let specClass = false;
   let sanctionedMode = false;
+  const timeOverrideParam = params.get('time');
+  let goldenBirds: GoldenBirdsHandle | null = null;
+  let goldenGrass: GoldenGrassHandle | null = null;
   let brakeAssistSecs = 0, steerFilterSecs = 0;
   let lastIncidentAt = 0, lastRemoteTouchAt = 0;
   const rankedReplayTicks: { tick: number; throttle: number; brake: number; steer: number; gear: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [];
@@ -1094,6 +1109,7 @@ async function main() {
         if (menu.screen === 'garage') menu.render();
       };
       garageVisitors.attachTo(garage.scene);
+      if (walkAvatar) garage.scene.add(walkAvatar.root);
       syncGarageVisitorsList();
       // Entering the garage washes the car back to showroom gloss (unless pinned by ?wear=).
       if (wearOverride === null) {
@@ -1260,6 +1276,19 @@ async function main() {
       if (nyc) {
         await nyc.ready();
         if (!webgpu) nyc.streetProps?.limitLights(num('lights', 12));
+        if (!potato && !goldenBirds) goldenBirds = createGoldenBirds(scene);
+        if (!potato && !goldenGrass) goldenGrass = createGoldenGrass(scene);
+        nyc.atmosphere?.golden.sync({
+          dt: 0,
+          hour: worldClock.hour,
+          sanctionedMode,
+          weather: worldClock.weather,
+          cityId: cityInfo.id,
+          camera,
+          sunLight: moon,
+          rimLight,
+          timeOverride: timeOverrideParam,
+        });
         mark('city first ring');
       }
       nycS0 = nyc ? nyc.spawnPoint() : null;
@@ -1862,7 +1891,40 @@ async function main() {
     },
     garageWalk: (on) => {
       garageWalk.active = on;
-      if (on) { garageWalk.pos.set(2.4, 1.55, 3.6); garageWalk.yaw = -2.45; }
+      clearWalkHolds(garageWalk);
+      if (on) {
+        garageWalk.pos.set(2.8, 0, 3.8);
+        garageWalk.crouch = false;
+        menu.garageWalkCrouchOn = false;
+        focusAvatarOnCar(garageWalk, 0.85 + (garage?.workshop.liftHeight ?? 0) * 0.65);
+        if (garage && !walkAvatar) {
+          walkAvatar = new GarageWalkAvatar(sel.skin);
+          garage.scene.add(walkAvatar.root);
+        }
+      } else if (walkAvatar) {
+        walkAvatar.root.visible = false;
+      }
+    },
+    garageWalkHold: (action, down) => {
+      if (action in garageWalk.holds) {
+        garageWalk.holds[action as WalkHoldAction] = down;
+      }
+    },
+    garageWalkView: (mode) => {
+      garageWalk.viewMode = mode;
+    },
+    garageWalkCrouch: (on) => {
+      garageWalk.crouch = on;
+    },
+    garageWalkFocus: () => {
+      focusAvatarOnCar(garageWalk, 0.85 + (garage?.workshop.liftHeight ?? 0) * 0.65);
+    },
+    garageWalkGesture: (name) => {
+      if (name === 'inspect') {
+        garageWalk.inspecting = !garageWalk.inspecting;
+      } else {
+        walkAvatar?.triggerGesture(name, 1.6);
+      }
     },
     garageInvite: () => {
       const shareNow = (p: Party) => {
@@ -2090,7 +2152,13 @@ async function main() {
     },
     voiceMutePeer: (id) => { if (voice.toggleMutePeer(id)) menu.voiceMutedPeers.add(id); else menu.voiceMutedPeers.delete(id); },
     voiceBlockPeer: (id) => { voice.blockPeer(id); menu.voiceMutedPeers.add(id); hud.toast('🚫 PLAYER BLOCKED', 'Voice & chat muted'); },
-    musicToggle: (on) => { audio.musicEnabled = on; },
+    musicToggle: (on) => { audio.musicEnabled = on; musicRadio.setEnabled(on); },
+    radioNext: () => {
+      musicRadio.unlock();
+      musicRadio.nextStation();
+      const s = musicRadio.snapshot();
+      hud.toast(s.station ? `📻 ${s.station.freq} ${s.station.name}` : '📻 RADIO OFF', s.track ? `${s.track.title} · ${s.station?.genre ?? ''}` : 'Press [N] to tune back in');
+    },
     audioEngineMode: (m) => {
       audio.setAudioEngineMode(m);
       hud.toast('🔊 AUDIO ENGINE', m === 'real_samples' ? 'Real Recorded Cars (CC-BY 3.0)' : 'Engine-Sim + 192-Tap Muffler IR (WASM)');
@@ -2101,7 +2169,8 @@ async function main() {
     },
     sanctionedToggle: (on) => {
       sanctionedMode = on;
-      hud.toast(on ? '☀ SANCTIONED DAY CIRCUIT' : '🌙 UNDERGROUND NIGHT STREET', on ? 'Closed circuit · Zero cops · FIA track rules' : 'Night street racing · Tactical Cops & Heat');
+      worldClock.setHour(on ? 17.5 : 22.5);
+      hud.toast(on ? '☀ SANCTIONED DAY CIRCUIT' : '🌙 UNDERGROUND NIGHT STREET', on ? 'Golden Hour circuit · Zero cops · FIA track rules' : 'Night street racing · Tactical Cops & Heat');
     },
     launchAcademy: (l) => {
       activeAcademyId = l.id;
@@ -2198,8 +2267,65 @@ async function main() {
   };
   const worldClockEl = document.getElementById('world-clock')!;
   const nosBarEl = document.getElementById('nos-bar')!;
+  // Copyright-free multi-station Web Audio Car Radio (5 stations, 15 original tracks)
+  const musicRadio = new MusicRadio();
+  audio.externalRadioActive = true;
+  {
+    const radioBox = document.getElementById('hud-radio');
+    const stEl = document.getElementById('hr-station');
+    const trEl = document.getElementById('hr-track');
+    const muteEl = document.getElementById('hr-mute');
+    const volEl = document.getElementById('hr-vol');
+    const renderRadioUi = () => {
+      const s = musicRadio.snapshot();
+      if (radioBox) {
+        radioBox.classList.toggle('off', !s.playing);
+        radioBox.style.setProperty('--radio-accent', s.station?.accent ?? '#ff1111');
+      }
+      if (stEl) stEl.textContent = s.station ? `${s.station.freq} ${s.station.name}` : 'RADIO OFF';
+      if (trEl) trEl.textContent = s.playing && s.track ? s.track.title : (s.muted ? 'Muted (J)' : 'Press [N] to tune');
+      if (muteEl) muteEl.textContent = s.playing ? '🔊' : '🔇';
+      if (volEl) volEl.textContent = `${Math.round(s.volume * 100)}%`;
+      menu.radioLabel = s.playing && s.station ? `📻 ${s.station.freq} ${s.station.name}` : '📻 Radio Off';
+      if (menu.screen === 'garage') menu.render();
+    };
+    musicRadio.onChange(renderRadioUi);
+    document.getElementById('hr-prev')?.addEventListener('click', () => { musicRadio.unlock(); musicRadio.prevStation(); });
+    document.getElementById('hr-next')?.addEventListener('click', () => { musicRadio.unlock(); musicRadio.nextStation(); });
+    document.getElementById('hr-skip')?.addEventListener('click', () => { musicRadio.unlock(); musicRadio.nextTrack(); });
+    document.getElementById('hr-mute')?.addEventListener('click', () => { musicRadio.unlock(); musicRadio.toggleMute(); });
+    document.getElementById('hr-vdn')?.addEventListener('click', () => { musicRadio.unlock(); musicRadio.stepVolume(-0.1); });
+    document.getElementById('hr-vup')?.addEventListener('click', () => { musicRadio.unlock(); musicRadio.stepVolume(0.1); });
+    const unlockOnce = () => { musicRadio.unlock(); };
+    window.addEventListener('pointerdown', unlockOnce, { once: true });
+    window.addEventListener('keydown', (e) => {
+      musicRadio.unlock();
+      const tgt = e.target as HTMLElement | null;
+      if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
+      if (e.code === 'KeyN' && !e.repeat) {
+        musicRadio.nextStation();
+        const s = musicRadio.snapshot();
+        hud.toast(s.station ? `📻 ${s.station.freq} ${s.station.name}` : '📻 RADIO OFF', s.track ? `${s.track.title} · ${s.station?.genre ?? ''}` : 'Muted / Off');
+      } else if (e.code === 'BracketRight' && !e.repeat) {
+        musicRadio.nextTrack();
+        const s = musicRadio.snapshot();
+        if (s.track) hud.toast(`⏭ ${s.station?.name ?? 'RADIO'}`, s.track.title);
+      } else if (e.code === 'BracketLeft' && !e.repeat) {
+        musicRadio.prevTrack();
+        const s = musicRadio.snapshot();
+        if (s.track) hud.toast(`⏮ ${s.station?.name ?? 'RADIO'}`, s.track.title);
+      } else if (e.code === 'KeyJ' && !e.repeat) {
+        musicRadio.toggleMute();
+      } else if (e.code === 'Minus') {
+        musicRadio.stepVolume(-0.1);
+      } else if (e.code === 'Equal') {
+        musicRadio.stepVolume(0.1);
+      }
+    });
+  }
   let lastClockText = '', lastNosText = '', lastDensityAt = 0, lastNrSaveAt = 0;
-  const garageWalk = { active: false, pos: new THREE.Vector3(2.4, 1.55, 3.6), yaw: -2.45 };
+  const garageWalk = createGarageWalkState();
+  let walkAvatar: GarageWalkAvatar | null = null;
   let crashCineT = 0;
   let crashCineWhy = '';
   const completeDaily = (id: string, delta = 1) => {
@@ -2939,6 +3065,8 @@ async function main() {
       obstacles = null;
       nyc?.dispose();
       nyc = null;
+      goldenBirds?.dispose();
+      goldenBirds = null;
       streetProps = null;
       zones.dispose();
       raceNodes.dispose();
@@ -2979,6 +3107,18 @@ async function main() {
       nyc = nextStreamer;
       await nextStreamer.ready();
       if (!webgpu) nextStreamer.streetProps?.limitLights(num('lights', 12));   // WebGL 2: see the first city load
+      if (!potato) goldenBirds = createGoldenBirds(scene);
+      nextStreamer.atmosphere?.golden.sync({
+        dt: 0,
+        hour: worldClock.hour,
+        sanctionedMode,
+        weather: worldClock.weather,
+        cityId: cityInfo.id,
+        camera,
+        sunLight: moon,
+        rimLight,
+        timeOverride: timeOverrideParam,
+      });
       streetProps = nextStreamer.streetProps;
       obstacles = streetProps && params.get('solidprops') !== '0' ? new StreetObstacles(pw, streetProps) : null;
       wireCityImpactCallbacks();
@@ -3535,6 +3675,12 @@ async function main() {
       return;
     }
     if (!orbit.drag) return;
+    if (inGarage && garageWalk.active) {
+      garageWalk.yaw -= (e.clientX - orbit.x) * 0.0065;
+      garageWalk.pitch = THREE.MathUtils.clamp(garageWalk.pitch - (e.clientY - orbit.y) * 0.0045, -0.72, 0.62);
+      orbit.x = e.clientX; orbit.y = e.clientY;
+      return;
+    }
     orbit.az -= (e.clientX - orbit.x) * 0.008;
     orbit.el = Math.min(0.7, Math.max(0.03, orbit.el + (e.clientY - orbit.y) * 0.004));
     orbit.x = e.clientX; orbit.y = e.clientY;
@@ -3564,7 +3710,7 @@ async function main() {
               : /hood|bumper/i.test(name) ? 'body'
                 : /driver|helmet/i.test(name) ? 'driver' : 'paint';
   dom.addEventListener('pointerup', (e) => {
-    if (state !== 'garage' || !inGarage || menu.screen !== 'garage' || Math.hypot(e.clientX - partDownX, e.clientY - partDownY) >= 6) return;
+    if (state !== 'garage' || !inGarage || menu.screen !== 'garage' || garageWalk.active || menu.visitingGarage || Math.hypot(e.clientX - partDownX, e.clientY - partDownY) >= 6) return;
     const r = dom.getBoundingClientRect();
     partNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     partRay.setFromCamera(partNdc, camera);
@@ -4013,8 +4159,9 @@ async function main() {
         : `🚨 ${cops.tactic} · ${Math.round(cops.distance)} m`;
       if (ct !== lastCopsText) copsEl.textContent = lastCopsText = ct;
     } else if (cops.dispatched) {
-      audio.siren(0.18);
-      const ct = '📻 POLICE DISPATCHED · INTERCEPTOR INBOUND';
+      audio.siren(0.14);
+      const eta = Math.max(1, Math.ceil(cops.dispatchEta));
+      const ct = `📻 SPEED CAM ALERT · UNITS EN ROUTE (${eta}s)`;
       if (ct !== lastCopsText) copsEl.textContent = lastCopsText = ct;
     } else {
       audio.siren(0);
@@ -4150,6 +4297,7 @@ async function main() {
       for (let i = 0; i < 4; i++) { const o = OUT.wheel(i); if (car.out[o + 5] > 0.5 && car.out[o + 11] !== core.info.surfaces.asphalt) rough++; }
       audio.onGravel = rough >= 2;
       audio.setMusicContext(kmhA, cops.active, heat.level);
+      musicRadio.setContext({ speedKmh: kmhA, chase: cops.active, inGarage });
     }
     // force feedback runs every frame (it ramps to zero in the menus); only while the wheel is the driving device
     ffb.update(frame, { driving: state === 'race' && input.device === 'wheel', rackTorque: car.out[OUT.steerTorque], speed: Math.abs(car.out[OUT.speed]),
@@ -4198,10 +4346,37 @@ async function main() {
 
       // OpenGrid Dynamic Weather (C++17 mesoscale storm advection, solar-thermal asphalt, wind aero & 2D hydrology — shared 1:1 with UE 5.8)
       worldClock.update(frame, scene, moon);
+      let lightningFlash = 0;
       if (driving()) {
         stepWeather(frame);
-        const flash = car.out[OUT.weatherLightning] || 0;
-        if (flash > 0.02) moon.intensity = Math.max(moon.intensity, 0.25 + flash * 1.6);
+        lightningFlash = car.out[OUT.weatherLightning] || 0;
+        if (lightningFlash > 0.02) moon.intensity = Math.max(moon.intensity, 0.25 + lightningFlash * 1.6);
+      }
+      // Golden Line unified atmosphere, clouds, far ridgelines, valley fog, rolling wind, LEAN water, meadow grass & birds
+      const windMpsNow = (car.out[OUT.weatherWindMps] || 0) || 4.5;
+      updateGoldenWind(frame, windMpsNow);
+      updateGoldenWater(frame, windMpsNow);
+      if (nyc && !inGarage) {
+        nyc.atmosphere?.golden.sync({
+          dt: frame,
+          hour: worldClock.hour,
+          sanctionedMode,
+          weather: worldClock.weather,
+          lightning: lightningFlash,
+          cityId: cityInfo.id,
+          camera,
+          sunLight: moon,
+          rimLight,
+          timeOverride: timeOverrideParam,
+        });
+        goldenBirds?.update(frame, camera, nyc.atmosphere?.golden.nightFactor ?? 1, worldClock.weather === 'rain');
+        goldenGrass?.update(
+          camera.position.x,
+          camera.position.z,
+          nyc.hasTerrain ? (x, z) => nyc!.heightAt(x, z) : null,
+          route.samples,
+          cityInfo.id === 'crete',
+        );
       }
       if (driving() && now - lastDensityAt > 2000) {
         lastDensityAt = now;
@@ -4330,7 +4505,7 @@ async function main() {
         if (dashInView && now - lastNavTouch > 100) { lastNavTouch = now; navScreen.touch(); }
       }
     }
-    menuNav.paused = !!menu.ctl?.calibrating;
+    menuNav.paused = !!menu.ctl?.calibrating || (inGarage && garageWalk.active);
     menuNav.update(now);
     if (menu.screen === 'controls') menu.ctl?.tick();
     if (remote) {
@@ -4360,19 +4535,33 @@ async function main() {
     }
     if (!driving() || state === 'busy') {
       if (inGarage && garageWalk.active) {
-        // Walkable Garage: WASD walks around the car to inspect Hood, Oil Cap & Storage Locker
-        const mf = (input.isKeyDown('KeyW') || input.isKeyDown('ArrowUp') ? 1 : 0) - (input.isKeyDown('KeyS') || input.isKeyDown('ArrowDown') ? 1 : 0);
-        const turn = (input.isKeyDown('KeyA') || input.isKeyDown('ArrowLeft') ? 1 : 0) - (input.isKeyDown('KeyD') || input.isKeyDown('ArrowRight') ? 1 : 0);
-        garageWalk.yaw += turn * frame * 2.0;
-        garageWalk.pos.x = Math.max(-7.5, Math.min(7.5, garageWalk.pos.x + Math.sin(garageWalk.yaw) * mf * frame * 3.0));
-        garageWalk.pos.z = Math.max(-7.5, Math.min(7.5, garageWalk.pos.z + Math.cos(garageWalk.yaw) * mf * frame * 3.0));
-        camera.position.copy(garageWalk.pos);
-        camera.lookAt(0, 0.72, 0);
+        // Walkable Garage with articulated player avatar, free head camera (drag/buttons/keys) & live party sync
+        if (garage && !walkAvatar) {
+          walkAvatar = new GarageWalkAvatar(sel.skin);
+          garage.scene.add(walkAvatar.root);
+        }
+        if (walkAvatar) {
+          walkAvatar.applySkin(sel.skin);
+          walkAvatar.step(
+            frame,
+            garageWalk,
+            camera,
+            {
+              fwd: (input.isKeyDown('KeyW') ? 1 : 0) - (input.isKeyDown('KeyS') ? 1 : 0),
+              strafe: (input.isKeyDown('KeyD') ? 1 : 0) - (input.isKeyDown('KeyA') ? 1 : 0),
+              lookYaw: (input.isKeyDown('KeyQ') || input.isKeyDown('ArrowLeft') ? 1 : 0) - (input.isKeyDown('KeyE') || input.isKeyDown('ArrowRight') ? 1 : 0),
+              lookPitch: (input.isKeyDown('ArrowUp') ? 1 : 0) - (input.isKeyDown('ArrowDown') ? 1 : 0),
+              sprint: input.isKeyDown('ShiftLeft') || input.isKeyDown('ShiftRight'),
+            },
+            (t, p) => garage?.clampCamera(t, p),
+          );
+        }
         if (party && now - garageWalkSendAt > 85) {
           garageWalkSendAt = now;
-          party.sendGarageWalk({ x: garageWalk.pos.x, z: garageWalk.pos.z, yaw: garageWalk.yaw, name: sel.name, skin: sel.skin });
+          party.sendGarageWalk({ x: garageWalk.pos.x, z: garageWalk.pos.z, yaw: garageWalk.bodyYaw, name: sel.name, skin: sel.skin });
         }
       } else {
+        if (walkAvatar) walkAvatar.root.visible = false;
         placeShowroom(frame, pos);
       }
     }

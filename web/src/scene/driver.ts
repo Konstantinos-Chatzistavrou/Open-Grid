@@ -56,6 +56,11 @@ export class Driver {
   readonly root = new THREE.Group();
   private arms = new THREE.Group();
   private head = new THREE.Group();
+  private mixer: THREE.AnimationMixer;
+  private steerLeftAct: THREE.AnimationAction;
+  private steerRightAct: THREE.AnimationAction;
+  private leanLeftAct: THREE.AnimationAction;
+  private leanRightAct: THREE.AnimationAction;
   private u = { helmet: uniform(new THREE.Color()), accent: uniform(new THREE.Color()), design: uniform(0) };
   private suit: THREE.MeshStandardMaterial;
   private gloves: THREE.MeshStandardMaterial;
@@ -94,12 +99,14 @@ export class Driver {
     const visor = new THREE.Mesh(new THREE.SphereGeometry(0.133, 18, 8, -Math.PI * 0.32, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.22), this.visor);
     visor.scale.set(0.96, 1, 1.09);
     visor.rotation.y = Math.PI / 2;   // the sphere's phi = 0 faces +x: turn the visor window to face +z (forward)
+    this.head.name = 'driver_head';
     this.head.add(shell, visor);
     this.head.position.set(0, 0.7, -0.11);
     // thighs toward the pedals (mostly hidden below the dash)
     const legs = [-1, 1].map((sx) => capsule(new THREE.Vector3(sx * 0.1, 0.06, 0.02), new THREE.Vector3(sx * 0.12, 0.12, 0.42), 0.075, this.suit));
     // arms to a wheel 0.42 m ahead of the chest; they turn with the steering (this.arms pivots at the wheel centre)
     const wheel = new THREE.Vector3(0, 0.4, 0.33);
+    this.arms.name = 'driver_arms';
     this.arms.position.copy(wheel);
     for (const sx of [-1, 1]) {
       const sh = new THREE.Vector3(sx * 0.19, 0.47, -0.12).sub(wheel), el = new THREE.Vector3(sx * 0.23, 0.31, 0.1).sub(wheel), ha = new THREE.Vector3(sx * 0.17, 0.0, 0);
@@ -125,6 +132,37 @@ export class Driver {
     this.root.updateMatrix();
     this.root.matrixAutoUpdate = false;
     this.setSkin(SKINS[0]);
+
+    // Three.js AnimationMixer + makeClipAdditive pose layers for organic cockpit breathing, steering & cornering g-force head lean
+    this.mixer = new THREE.AnimationMixer(this.root);
+    const qOf = (rx: number, ry: number, rz: number) => {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ'));
+      return [q.x, q.y, q.z, q.w];
+    };
+    const breathClip = new THREE.AnimationClip('driver_idle', 2.6, [
+      new THREE.QuaternionKeyframeTrack('driver_head.quaternion', [0, 1.3, 2.6], [...qOf(0, 0, 0), ...qOf(-0.035, 0.02, 0), ...qOf(0, 0, 0)]),
+      new THREE.QuaternionKeyframeTrack('driver_arms.quaternion', [0, 1.3, 2.6], [...qOf(0, 0, 0), ...qOf(0.015, 0, 0), ...qOf(0, 0, 0)]),
+    ]);
+    const baseAct = this.mixer.clipAction(breathClip);
+    baseAct.play();
+
+    const makeAdditivePose = (name: string, target: string, rx: number, ry: number, rz: number) => {
+      const raw = new THREE.AnimationClip(name, 0.1, [
+        new THREE.QuaternionKeyframeTrack(`${target}.quaternion`, [0, 1 / 30, 2 / 30], [...qOf(0, 0, 0), ...qOf(rx, ry, rz), ...qOf(rx, ry, rz)]),
+      ]);
+      THREE.AnimationUtils.makeClipAdditive(raw, 0, raw, 30);
+      const sub = THREE.AnimationUtils.subclip(raw, name, 1, 2, 30);
+      const act = this.mixer.clipAction(sub);
+      act.blendMode = THREE.AdditiveAnimationBlendMode;
+      act.setEffectiveWeight(0);
+      act.play();
+      return act;
+    };
+
+    this.steerLeftAct = makeAdditivePose('steer_left', 'driver_arms', 0, 0, -0.95);
+    this.steerRightAct = makeAdditivePose('steer_right', 'driver_arms', 0, 0, 0.95);
+    this.leanLeftAct = makeAdditivePose('lean_left', 'driver_head', 0.04, 0.14, 0.22);
+    this.leanRightAct = makeAdditivePose('lean_right', 'driver_head', 0.04, -0.14, -0.22);
   }
 
   setSkin(s: Skin, override?: { helmet?: string; accent?: string; visor?: string; suit?: string; gloves?: string }) {
@@ -136,12 +174,16 @@ export class Driver {
     this.visor.color.set(override?.visor || s.visor);
   }
 
-  /** Every frame: steering (-1..1, + left) turns the arms; lateral g (m/s², + left) leans the head. */
+  /** Every frame: blend additive steering & cornering g-force head lean smoothly over base cockpit breathing. */
   update(steer: number, latAccel: number, dt: number) {
-    const k = Math.min(1, dt * 12);
-    this.steer += (steer - this.steer) * k;
-    this.roll += (Math.max(-1, Math.min(1, latAccel / 12)) - this.roll) * Math.min(1, dt * 5);
-    this.arms.rotation.z = -this.steer * 0.9;   // wheel turned left: the left hand (+x) goes down
-    this.head.rotation.z = this.roll * 0.18;    // cornering left: the head leans right (-x)
+    const safeDt = Math.max(0.001, Math.min(0.06, dt));
+    const k = Math.min(1, safeDt * 12);
+    this.steer += (Math.max(-1, Math.min(1, steer)) - this.steer) * k;
+    this.roll += (Math.max(-1, Math.min(1, latAccel / 12)) - this.roll) * Math.min(1, safeDt * 5);
+    this.steerLeftAct.setEffectiveWeight(Math.max(0, this.steer));
+    this.steerRightAct.setEffectiveWeight(Math.max(0, -this.steer));
+    this.leanLeftAct.setEffectiveWeight(Math.max(0, this.roll));
+    this.leanRightAct.setEffectiveWeight(Math.max(0, -this.roll));
+    this.mixer.update(safeDt);
   }
 }

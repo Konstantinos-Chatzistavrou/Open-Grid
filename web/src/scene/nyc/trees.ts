@@ -6,9 +6,10 @@
 // (distant crowns stay dense instead of dissolving into mush), lit with normals bent outward from the crown centre (soft,
 // volumetric shading) and darkened towards the inside of each clump and of the crown.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, dFdx, dFdy, dot, float, hash, instanceIndex, log2, max, mix, texture, uv, vec2, vec3 } from 'three/tsl';
+import { Fn, attribute, dFdx, dFdy, dot, float, hash, instanceIndex, log2, max, mix, positionLocal, positionWorld, texture, uv, vec2, vec3 } from 'three/tsl';
 import type { TreeSpecies } from './props';
 import { pubUrl } from '../../assetBase';
+import { ThinMaterial, goldenGustAt, goldenSwellAt, goldenWind } from '../goldenLine/materials';
 
 interface Habit {
   bark: 'plane' | 'furrowed' | 'ridged';
@@ -216,17 +217,31 @@ const tex = (url: string, srgb: boolean, repeat = true) => {
 let leafMat: THREE.MeshStandardNodeMaterial | null = null;
 const barkMats = new Map<string, THREE.MeshStandardNodeMaterial>();
 
-/** Leaves: the atlas, alpha-tested, per-tree tone variation, darker inside the crown. */
+/** Leaves: Golden Line ThinMaterial (backlit sunlit transmission + rolling gust wind sway), alpha-tested with mip coverage preservation. */
 export function leafMaterial() {
   if (leafMat) return leafMat;
   const map = tex(pubUrl('/assets/trees/leaves.webp'), true, false);
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0, side: THREE.FrontSide });
   const t = texture(map, uv());
   const ao = attribute('ao', 'float');
   const tone = mix(vec3(0.86, 0.95, 0.82), vec3(1.08, 1.04, 0.92), hash(instanceIndex));
-  m.colorNode = t.rgb.mul(tone).mul(ao.mul(ao).mul(0.85).add(0.15));
-  // Alpha-tested foliage thins out with distance: a mip level averages leaf and gap, so fewer texels pass the test. The
-  // alpha is scaled up with the mip level actually sampled (from the uv derivatives), which keeps the covered area constant.
+  const albedo = t.rgb.mul(tone).mul(ao.mul(ao).mul(0.85).add(0.15));
+  const m = new ThinMaterial(
+    {
+      transmit: albedo.mul(vec3(0.45, 0.48, 0.22)),
+      wrap: 0.20,
+      specular: 0.12,
+      skySheen: 0.16,
+    },
+    { roughness: 0.78, metalness: 0, side: THREE.FrontSide },
+  );
+  m.colorNode = albedo;
+  // Golden Line rolling gust wind sway weighted by height inside the crown
+  const gust = goldenGustAt(positionWorld.xz);
+  const swell = goldenSwellAt(positionWorld.xz, hash(instanceIndex).mul(6.283)).mul(0.32).add(0.68);
+  const crownWeight = max(positionLocal.y.sub(1.8), 0).mul(0.036).mul(goldenWind.strength);
+  const bend = gust.mul(0.75).add(0.25).mul(swell).mul(crownWeight);
+  m.positionNode = positionLocal.add(vec3(goldenWind.dir.x.mul(bend), 0, goldenWind.dir.y.mul(bend)));
+  // Alpha-tested foliage thins out with distance: scale alpha up with mip level so covered area stays constant.
   m.opacityNode = Fn(() => {
     const px = uv().mul(vec2(3072, 2048));
     const lod = max(float(0), log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))).mul(0.5));

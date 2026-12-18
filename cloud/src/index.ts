@@ -31,6 +31,7 @@ import {
   getSeriesById, isSubscriptionActive, licenseRank, nextEventForSeries, seedBalancedSplits,
 } from './ratings';
 import { RaceRoom } from './room';
+import { handleDiscordInteraction } from './discord';
 import { type Env, accountOf, cors, day, json, netOf, profileOf, randomId, sha256, strike, type AccountRow } from './util';
 
 export { RaceRoom };
@@ -109,6 +110,11 @@ export default {
 async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
   if (path === '/' || path === '/v1') return json({ service: 'opengrid', ok: true, season: currentSeasonId(), adFree: true });
+
+  // ---- 24/7 Serverless Discord HTTP Interactions Endpoint ($0/mo on Cloudflare Workers) ----
+  if (path === '/v1/discord/interactions' && req.method === 'POST') {
+    return handleDiscordInteraction(req, env);
+  }
 
   // ---- Patreon Non-Profit Supporter Webhook (HMAC-MD5 X-Patreon-Signature, $0/mo automated unlock!) ----
   if (path === '/v1/patreon/webhook' && req.method === 'POST') {

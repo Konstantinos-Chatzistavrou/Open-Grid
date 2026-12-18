@@ -159,6 +159,11 @@ export interface MenuHooks {
   garageRev?(): void;
   garageRevHold?(held: boolean): void;
   garageWalk?(on: boolean): void;
+  garageWalkHold?(action: string, down: boolean): void;
+  garageWalkView?(mode: 'third' | 'first'): void;
+  garageWalkCrouch?(on: boolean): void;
+  garageWalkFocus?(): void;
+  garageWalkGesture?(name: 'wave' | 'agree' | 'inspect'): void;
   garageInvite?(): void;
   garageVisitJoin?(): void;
   garageVisitLeave?(): void;
@@ -172,6 +177,7 @@ export interface MenuHooks {
   voiceBlockPeer?(peerId: string): void;
   publicMatchmake?(): void;
   musicToggle?(on: boolean): void;
+  radioNext?(): void;
   audioEngineMode?(mode: 'real_samples' | 'engine_sim'): void;
   spotterToggle?(on: boolean): void;
   registerOfficialSeries?(seriesId: string): void;
@@ -308,11 +314,15 @@ export class Menu {
   voiceMode: 'ptt' | 'open' = 'ptt';
   voiceMutedPeers = new Set<string>();
   garageWalkActive = false;
+  garageWalkViewMode: 'third' | 'first' = 'third';
+  garageWalkCrouchOn = false;
+  private activeWalkHold: string | null = null;
   garageEngineOn = false;
   garageLiftActive = false;
   garageCraneActive = false;
   private revHoldActive = false;
   musicOn = true;
+  radioLabel = '📻 98.4 PHONK FM';
   audioEngineMode: 'real_samples' | 'engine_sim' = 'real_samples';
   specClass = false;
   sanctionedMode = false;
@@ -358,7 +368,26 @@ export class Menu {
       this.hooks.garageRevHold?.(false);
       this.root.querySelectorAll('.g-rev-btn.revving').forEach((el) => el.classList.remove('revving'));
     };
+    const releaseWalkHold = () => {
+      if (!this.activeWalkHold) return;
+      const act = this.activeWalkHold;
+      this.activeWalkHold = null;
+      this.hooks.garageWalkHold?.(act, false);
+      this.root.querySelectorAll('.g-walk-btn.pressed').forEach((el) => el.classList.remove('pressed'));
+    };
     this.root.addEventListener('pointerdown', (e) => {
+      const walkBtn = (e.target as HTMLElement | null)?.closest?.('[data-walk-hold]') as HTMLElement | null;
+      if (walkBtn) {
+        e.preventDefault();
+        const act = walkBtn.dataset.walkHold || '';
+        if (act) {
+          releaseWalkHold();
+          this.activeWalkHold = act;
+          walkBtn.classList.add('pressed');
+          this.hooks.garageWalkHold?.(act, true);
+        }
+        return;
+      }
       const btn = (e.target as HTMLElement | null)?.closest?.('[data-hold="g-rev"]') as HTMLElement | null;
       if (!btn) return;
       e.preventDefault();
@@ -374,6 +403,11 @@ export class Menu {
       }
     });
     this.root.addEventListener('pointerout', (e) => {
+      const walkBtn = (e.target as HTMLElement | null)?.closest?.('[data-walk-hold]') as HTMLElement | null;
+      if (walkBtn && this.activeWalkHold) {
+        const to = (e as PointerEvent).relatedTarget as HTMLElement | null;
+        if (!to || !walkBtn.contains(to)) releaseWalkHold();
+      }
       if (!this.revHoldActive) return;
       const btn = (e.target as HTMLElement | null)?.closest?.('[data-hold="g-rev"]') as HTMLElement | null;
       if (!btn) return;
@@ -381,9 +415,9 @@ export class Menu {
       if (to && btn.contains(to)) return;
       releaseRev();
     });
-    window.addEventListener('pointerup', releaseRev);
-    window.addEventListener('pointercancel', releaseRev);
-    window.addEventListener('blur', releaseRev);
+    window.addEventListener('pointerup', () => { releaseRev(); releaseWalkHold(); });
+    window.addEventListener('pointercancel', () => { releaseRev(); releaseWalkHold(); });
+    window.addEventListener('blur', () => { releaseRev(); releaseWalkHold(); });
     // live previews: hovering a part shows what it would do without applying it
     this.root.addEventListener('pointerover', (e) => this.hoverPart(e, true));
     this.root.addEventListener('pointerout', (e) => this.hoverPart(e, false));
@@ -899,6 +933,45 @@ export class Menu {
     </div></div>`;
   }
 
+  private walkPadHtml(): string {
+    if (!this.garageWalkActive) return '';
+    return `<div class="g-walk-hud" role="group" aria-label="Garage Avatar Walk and Head Camera Controls">
+      <div class="g-walk-pad">
+        <div class="g-walk-lbl">MOVE AVATAR · WASD</div>
+        <div class="g-walk-grid">
+          <span></span>
+          <button class="g-walk-btn" data-walk-hold="fwd" title="Walk Forward (W)" oncontextmenu="return false">▲</button>
+          <span></span>
+          <button class="g-walk-btn" data-walk-hold="left" title="Strafe Left (A)" oncontextmenu="return false">◀</button>
+          <button class="g-walk-btn" data-walk-hold="back" title="Walk Back (S)" oncontextmenu="return false">▼</button>
+          <button class="g-walk-btn" data-walk-hold="right" title="Strafe Right (D)" oncontextmenu="return false">▶</button>
+        </div>
+      </div>
+      <div class="g-walk-center">
+        <div class="g-walk-hint">Drag screen or hold buttons to walk &amp; move head</div>
+        <div class="g-walk-tools">
+          <button class="chip ${this.garageWalkViewMode === 'third' ? 'on' : ''}" data-act="g-walk-view" title="Toggle 3rd-Person Avatar / 1st-Person Close Inspect">${this.garageWalkViewMode === 'third' ? '👤 3rd Person' : '👁 1st Person'}</button>
+          <button class="chip ${this.garageWalkCrouchOn ? 'on' : ''}" data-act="g-walk-crouch" title="Crouch to inspect wheels, brakes &amp; undercarriage">${this.garageWalkCrouchOn ? '⬆ Stand' : '⬇ Crouch'}</button>
+          <button class="chip" data-act="g-walk-gesture" data-v="wave" title="Additive Wave emote (layered over idle/walk)">👋 Wave</button>
+          <button class="chip" data-act="g-walk-gesture" data-v="inspect" title="Toggle Inspect Car pose">🔍 Inspect</button>
+          <button class="chip" data-act="g-walk-focus" title="Turn head toward the vehicle">🎯 Look at Car</button>
+          <button class="chip" data-act="g-walk" title="Return to Orbit Camera">✕ Exit Walk</button>
+        </div>
+      </div>
+      <div class="g-walk-pad">
+        <div class="g-walk-lbl">MOVE HEAD · ARROWS / DRAG</div>
+        <div class="g-walk-grid">
+          <span></span>
+          <button class="g-walk-btn" data-walk-hold="lookUp" title="Look Up (Arrow Up)" oncontextmenu="return false">▲</button>
+          <span></span>
+          <button class="g-walk-btn" data-walk-hold="lookLeft" title="Turn Head Left (Arrow Left / Q)" oncontextmenu="return false">◀</button>
+          <button class="g-walk-btn" data-walk-hold="lookDown" title="Look Down (Arrow Down)" oncontextmenu="return false">▼</button>
+          <button class="g-walk-btn" data-walk-hold="lookRight" title="Turn Head Right (Arrow Right / E)" oncontextmenu="return false">▶</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
   private garage() {
     const camNow = GARAGE_CAMS[this.garageCamIdx % GARAGE_CAMS.length];
     if (this.visitingGarage) {
@@ -909,7 +982,7 @@ export class Menu {
       const vTurbo = TURBOS[vg.turbo as TurboId]?.label ?? 'Stock';
       const watchers = Math.max(1, (this.party?.members.length ?? 2) - 1);
       const feedHtml = this.garageFeed.slice(-4).reverse().map((line) => `<div class="dim small-note">${esc(line)}</div>`).join('');
-      return `<div class="nfs-garage ${this.garageHideUi ? 'ui-hidden' : ''}" data-pillar="rides">
+      return `<div class="nfs-garage ${this.garageHideUi ? 'ui-hidden' : ''} ${this.garageWalkActive ? 'walking' : ''}" data-pillar="rides">
         <header class="g-topbar">
           <div class="g-top-left">
             <button data-act="g-visit-leave" class="back-btn">← Leave Garage</button>
@@ -925,6 +998,7 @@ export class Menu {
             <button class="chip g-eye-btn" data-act="g-hide-ui" title="Hide UI &amp; inspect full-screen">👁<span class="lbl"> View</span></button>
             <button class="chip" data-act="g-cam-cycle" title="Cycle showroom camera angle">📷<span class="lbl"> ${camNow.label}</span></button>
             <button class="chip ${this.garageWalkActive ? 'on' : ''}" data-act="g-walk" title="Walk around your friend's car (WASD)">🚶<span class="lbl"> Walk</span></button>
+            <button class="chip" data-act="radio-next" title="Switch copyright-free Car Radio station (N)">${esc(this.radioLabel)}</button>
             <button class="chip ${this.voiceOn ? 'on' : ''}" data-act="voice-toggle" title="Toggle WebRTC Voice Chat ([Z] PTT / Open Mic)">🎙<span class="lbl"> ${this.voiceOn ? 'Live' : 'Voice'}</span></button>
           </div>
         </header>
@@ -941,6 +1015,7 @@ export class Menu {
           </div>
           ${feedHtml ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:2px">${feedHtml}</div>` : ''}
         </section>
+        ${this.walkPadHtml()}
         <button class="chip primary g-show-ui-fab" data-act="g-hide-ui" aria-label="Show Garage UI">👁 Show UI</button>
       </div>`;
     }
@@ -1059,7 +1134,7 @@ export class Menu {
       ${rep.pct > 0 ? `<span class="st-due"><em>BODY DAMAGE</em><b>${rep.pct}% · LIFT</b></span>` : `<span class="st-ok"><em>CHASSIS</em><b>100% MINT</b></span>`}
     </button>`;
 
-    return `<div class="nfs-garage ${this.garageHideUi ? 'ui-hidden' : ''}" data-pillar="${pillar}">
+    return `<div class="nfs-garage ${this.garageHideUi ? 'ui-hidden' : ''} ${this.garageWalkActive ? 'walking' : ''}" data-pillar="${pillar}">
       <header class="g-topbar">
         <div class="g-top-left">
           <button data-act="home" class="back-btn">← Menu</button>
@@ -1083,7 +1158,8 @@ export class Menu {
           <button class="chip g-rev-btn" data-hold="g-rev" title="Hold to rev engine &amp; shoot exhaust flames" oncontextmenu="return false">🔥<span class="lbl"> Rev</span></button>
           <button class="chip on" data-act="audio-engine-toggle" title="A/B compare Real Recorded Cars (CC-BY) vs Engine-Sim + Muffler IR (WASM)">🔊 ${this.audioEngineMode === 'real_samples' ? 'Real' : 'Sim+IR'}</button>
           <button class="chip" data-act="g-cam-cycle" title="Cycle showroom camera angle">📷<span class="lbl"> ${camNow.label}</span></button>
-          ${this.nr.walkableGarage ? `<button class="chip ${this.garageWalkActive ? 'on' : ''}" data-act="g-walk" title="Walk around your car">🚶</button>` : ''}
+          ${this.nr.walkableGarage ? `<button class="chip ${this.garageWalkActive ? 'on' : ''}" data-act="g-walk" title="Walk around your car with your avatar">🚶<span class="lbl"> Walk</span></button>` : ''}
+          <button class="chip" data-act="radio-next" title="Switch copyright-free Car Radio station (N)">${esc(this.radioLabel)}</button>
           <button class="primary g-drive-btn" data-act="play">DRIVE ▶</button>
         </div>
       </header>
@@ -1092,6 +1168,7 @@ export class Menu {
       ${stagePanel}
       ${ridesDock}
       <section class="g-live-compact" id="g-live">${this.liveStats()}</section>
+      ${this.walkPadHtml()}
       <button class="chip primary g-show-ui-fab" data-act="g-hide-ui" aria-label="Show Garage UI">👁 Show UI</button>
     </div>`;
   }
@@ -2015,6 +2092,22 @@ export class Menu {
       }
       case 'g-rev': this.hooks.garageRev?.(); break;
       case 'g-walk': this.garageWalkActive = !this.garageWalkActive; this.hooks.garageWalk?.(this.garageWalkActive); this.render(); break;
+      case 'g-walk-view':
+        this.garageWalkViewMode = this.garageWalkViewMode === 'third' ? 'first' : 'third';
+        this.hooks.garageWalkView?.(this.garageWalkViewMode);
+        this.render();
+        break;
+      case 'g-walk-crouch':
+        this.garageWalkCrouchOn = !this.garageWalkCrouchOn;
+        this.hooks.garageWalkCrouch?.(this.garageWalkCrouchOn);
+        this.render();
+        break;
+      case 'g-walk-focus':
+        this.hooks.garageWalkFocus?.();
+        break;
+      case 'g-walk-gesture':
+        if (v === 'wave' || v === 'agree' || v === 'inspect') this.hooks.garageWalkGesture?.(v);
+        break;
       case 'g-invite': this.hooks.garageInvite?.(); break;
       case 'g-invite-open':
         this.garageHideUi = false;
@@ -2239,6 +2332,7 @@ export class Menu {
       }
       case 'auth-logout': void this.submitLogout(); break;
       case 'music': this.musicOn = v === '1'; this.hooks.musicToggle?.(this.musicOn); this.render(); break;
+      case 'radio-next': this.hooks.radioNext?.(); break;
       case 'audio-engine': {
         const m = v === 'engine_sim' ? 'engine_sim' : 'real_samples';
         this.audioEngineMode = m;

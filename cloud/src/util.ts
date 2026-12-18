@@ -30,6 +30,9 @@ export interface Env {
   GITHUB_CLIENT_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  /** Serverless 24/7 Discord HTTP Interactions endpoint (/v1/discord/interactions) */
+  DISCORD_PUBLIC_KEY?: string;
+  DISCORD_BOT_TOKEN?: string;
   /** Optional Resend API key for 15-min password reset emails (leave unset to use $0/mo Recovery Codes) */
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;

@@ -1,0 +1,249 @@
+// Articulated walkable player avatar powered by Three.js AnimationMixer + Additive Animation Blending
+// (works identically in your own garage and when visiting a friend's live garage).
+import * as THREE from 'three/webgpu';
+import type { AvatarGear } from '../../carMeet';
+import {
+  AdditiveHumanoidController,
+  buildArticulatedHumanoid,
+  type ArticulatedHumanoidRig,
+  type HumanoidAdditiveAction,
+} from '../animation/additiveHumanoid';
+
+export type WalkHoldAction =
+  | 'fwd'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'lookLeft'
+  | 'lookRight'
+  | 'lookUp'
+  | 'lookDown';
+
+export interface GarageWalkControllerState {
+  active: boolean;
+  pos: THREE.Vector3;
+  /** Facing / head horizontal angle in radians (0 = looking toward +Z, Math.PI = -Z). */
+  yaw: number;
+  /** Head vertical pitch in radians (-0.72 down .. +0.62 up). */
+  pitch: number;
+  /** Smooth body facing angle (follows walk movement or head look). */
+  bodyYaw: number;
+  crouch: boolean;
+  inspecting: boolean;
+  viewMode: 'third' | 'first';
+  holds: Record<WalkHoldAction, boolean>;
+}
+
+export function createGarageWalkState(): GarageWalkControllerState {
+  return {
+    active: false,
+    pos: new THREE.Vector3(2.8, 0, 3.8),
+    yaw: -2.45,
+    pitch: -0.14,
+    bodyYaw: -2.45,
+    crouch: false,
+    inspecting: false,
+    viewMode: 'third',
+    holds: {
+      fwd: false,
+      back: false,
+      left: false,
+      right: false,
+      lookLeft: false,
+      lookRight: false,
+      lookUp: false,
+      lookDown: false,
+    },
+  };
+}
+
+export function clearWalkHolds(state: GarageWalkControllerState): void {
+  (Object.keys(state.holds) as WalkHoldAction[]).forEach((k) => {
+    state.holds[k] = false;
+  });
+}
+
+/** Point the player's head smoothly at the center of the vehicle on the turntable. */
+export function focusAvatarOnCar(state: GarageWalkControllerState, carHeightY = 0.85): void {
+  const dx = -state.pos.x;
+  const dz = -state.pos.z;
+  state.yaw = Math.atan2(dx, dz);
+  state.bodyYaw = state.yaw;
+  const dist = Math.max(1.2, Math.hypot(dx, dz));
+  const eyeY = state.crouch ? 1.02 : 1.58;
+  state.pitch = THREE.MathUtils.clamp(Math.atan2(carHeightY - eyeY, dist), -0.72, 0.55);
+}
+
+/** Clamp avatar position cleanly inside the garage walls and outside the car & lift posts. */
+function resolveGarageCollision(pos: THREE.Vector3): void {
+  pos.x = THREE.MathUtils.clamp(pos.x, -9.2, 9.2);
+  pos.z = THREE.MathUtils.clamp(pos.z, -7.4, 7.6);
+
+  const carHalfX = 1.52;
+  const carHalfZ = 2.75;
+  if (Math.abs(pos.x) < carHalfX && Math.abs(pos.z) < carHalfZ) {
+    const pushX = carHalfX - Math.abs(pos.x);
+    const pushZ = carHalfZ - Math.abs(pos.z);
+    if (pushX < pushZ) pos.x = Math.sign(pos.x || 1) * carHalfX;
+    else pos.z = Math.sign(pos.z || 1) * carHalfZ;
+  }
+
+  for (const postX of [-2.48, 2.48]) {
+    const dx = pos.x - postX;
+    const dz = pos.z - (-0.22);
+    const d = Math.hypot(dx, dz);
+    const minR = 0.52;
+    if (d < minR && d > 1e-4) {
+      pos.x = postX + (dx / d) * minR;
+      pos.z = -0.22 + (dz / d) * minR;
+    }
+  }
+}
+
+export class GarageWalkAvatar {
+  readonly root: THREE.Group;
+  private readonly rig: ArticulatedHumanoidRig;
+  private readonly anim: AdditiveHumanoidController;
+
+  constructor(skinId = 'classic', gear?: AvatarGear) {
+    this.rig = buildArticulatedHumanoid(skinId, gear);
+    this.root = this.rig.root;
+    this.root.name = 'local_garage_avatar';
+    this.anim = new AdditiveHumanoidController(this.root);
+  }
+
+  applySkin(skinId: string, gear?: AvatarGear): void {
+    this.rig.applySkin(skinId, gear);
+  }
+
+  /** Trigger a smooth additive gesture (wave / agree / headShake) layered over idle/walk/run. */
+  triggerGesture(name: HumanoidAdditiveAction, durationSec = 1.55): void {
+    this.anim.pulseAdditive(name, durationSec, 1.0);
+  }
+
+  /** Step avatar movement, Three.js additive animation mixer, head look & camera placement. */
+  step(
+    dt: number,
+    state: GarageWalkControllerState,
+    camera: THREE.PerspectiveCamera,
+    keyInput: {
+      fwd: number;
+      strafe: number;
+      lookYaw: number;
+      lookPitch: number;
+      sprint?: boolean;
+    },
+    clampCamera?: (target: THREE.Vector3, pos: THREE.Vector3) => void,
+  ): void {
+    const clampedDt = Math.max(0, Math.min(0.06, dt));
+
+    const moveFwd = THREE.MathUtils.clamp(
+      keyInput.fwd + (state.holds.fwd ? 1 : 0) - (state.holds.back ? 1 : 0),
+      -1,
+      1,
+    );
+    const moveStrafe = THREE.MathUtils.clamp(
+      keyInput.strafe + (state.holds.right ? 1 : 0) - (state.holds.left ? 1 : 0),
+      -1,
+      1,
+    );
+    const lookYawRate = THREE.MathUtils.clamp(
+      keyInput.lookYaw + (state.holds.lookLeft ? 1 : 0) - (state.holds.lookRight ? 1 : 0),
+      -1,
+      1,
+    );
+    const lookPitchRate = THREE.MathUtils.clamp(
+      keyInput.lookPitch + (state.holds.lookUp ? 1 : 0) - (state.holds.lookDown ? 1 : 0),
+      -1,
+      1,
+    );
+
+    state.yaw += lookYawRate * clampedDt * 1.9;
+    state.pitch = THREE.MathUtils.clamp(state.pitch + lookPitchRate * clampedDt * 1.45, -0.72, 0.62);
+
+    const fx = Math.sin(state.yaw);
+    const fz = Math.cos(state.yaw);
+    const rx = -fz;
+    const rz = fx;
+    let vx = fx * moveFwd + rx * moveStrafe;
+    let vz = fz * moveFwd + rz * moveStrafe;
+    const mag = Math.hypot(vx, vz);
+    const isRunning = Boolean(keyInput.sprint && !state.crouch && mag > 0.15);
+    const walkSpeed = state.crouch ? 1.85 : isRunning ? 4.4 : 2.95;
+
+    if (mag > 0.01) {
+      vx = (vx / mag) * walkSpeed;
+      vz = (vz / mag) * walkSpeed;
+      state.pos.x += vx * clampedDt;
+      state.pos.z += vz * clampedDt;
+      resolveGarageCollision(state.pos);
+
+      const travelYaw = Math.atan2(vx, vz);
+      let dYaw = travelYaw - state.bodyYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      state.bodyYaw += dYaw * Math.min(1, clampedDt * 10);
+    } else {
+      let headRel = state.yaw - state.bodyYaw;
+      while (headRel > Math.PI) headRel -= Math.PI * 2;
+      while (headRel < -Math.PI) headRel += Math.PI * 2;
+      if (Math.abs(headRel) > 0.85) {
+        state.bodyYaw += (headRel - Math.sign(headRel) * 0.85) * Math.min(1, clampedDt * 8);
+      }
+    }
+
+    // Drive Three.js AnimationMixer base crossfades (idle <-> walk <-> run) + additive layers!
+    const nextBase = mag <= 0.01 ? 'idle' : isRunning ? 'run' : 'walk';
+    this.anim.setBaseAction(nextBase, nextBase === 'idle' ? 0.30 : 0.24);
+    this.anim.setAdditiveWeight('crouch_pose', state.crouch ? 1.0 : 0.0);
+    this.anim.setAdditiveWeight('inspect_pose', state.inspecting && mag <= 0.05 ? 1.0 : 0.0);
+    this.anim.update(clampedDt, state.crouch ? 0.78 : isRunning ? 1.15 : 1.0);
+
+    this.root.position.set(state.pos.x, 0, state.pos.z);
+    this.root.rotation.y = state.bodyYaw;
+
+    // Layer camera head-look yaw/pitch cleanly on headAim (stacks seamlessly over additive nod/inspect!)
+    let headYawRel = state.yaw - state.bodyYaw;
+    while (headYawRel > Math.PI) headYawRel -= Math.PI * 2;
+    while (headYawRel < -Math.PI) headYawRel += Math.PI * 2;
+    this.rig.headAim.rotation.y = THREE.MathUtils.clamp(headYawRel, -1.15, 1.15);
+    this.rig.headAim.rotation.x = -state.pitch * 0.75;
+
+    const eyeY = state.crouch ? 1.02 : 1.58;
+    const lookDirX = Math.sin(state.yaw) * Math.cos(state.pitch);
+    const lookDirY = Math.sin(state.pitch);
+    const lookDirZ = Math.cos(state.yaw) * Math.cos(state.pitch);
+
+    if (state.viewMode === 'first') {
+      this.root.visible = false;
+      camera.position.set(state.pos.x, eyeY, state.pos.z);
+      camera.lookAt(
+        state.pos.x + lookDirX * 6,
+        eyeY + lookDirY * 6,
+        state.pos.z + lookDirZ * 6,
+      );
+    } else {
+      this.root.visible = true;
+      const shoulderY = eyeY + 0.14;
+      const followDist = state.crouch ? 1.85 : 2.35;
+      const camPos = new THREE.Vector3(
+        state.pos.x - lookDirX * followDist + rx * 0.28,
+        Math.max(0.45, shoulderY - lookDirY * followDist * 0.68),
+        state.pos.z - lookDirZ * followDist + rz * 0.28,
+      );
+      const targetPos = new THREE.Vector3(
+        state.pos.x + lookDirX * 3.2 + rx * 0.18,
+        Math.max(0.25, eyeY - 0.08 + lookDirY * 3.2),
+        state.pos.z + lookDirZ * 3.2 + rz * 0.18,
+      );
+      clampCamera?.(targetPos, camPos);
+      camera.position.copy(camPos);
+      camera.lookAt(targetPos);
+    }
+  }
+
+  dispose(): void {
+    this.anim.dispose();
+    this.rig.dispose();
+  }
+}
