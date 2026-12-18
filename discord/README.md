@@ -71,12 +71,19 @@ npm run setup
 ```
 *(Want to preview everything first without touching Discord? Run `npm run setup:dry`.)*
 
-### Step 3 — Start the Open Grid Community Bot
+### Step 3 — 24/7 Serverless Mode ($0/mo on Existing Cloudflare Worker — Recommended)
+All 12 slash commands and interactive buttons (`✅ Verify Driver`, role toggles, `/lobby` RSVP, native `/poll`) are built directly into `cloud/src/discord.ts` and served 24/7 from your existing Cloudflare Worker (`https://opengrid.opengrid-racing.workers.dev/v1/discord/interactions`) with **zero extra accounts and $0/month** — your laptop does **not** need to stay on!
+
 ```bash
-npm install
-npm start
+cd ../cloud
+npx wrangler secret put DISCORD_PUBLIC_KEY   # Application Public Key from Developer Portal
+npx wrangler secret put DISCORD_BOT_TOKEN    # Bot Token
+npm run deploy
 ```
-To keep the bot online 24/7 for free/cheap, run it with `pm2`, Docker, or a free-tier Node host (Oracle Cloud Always-Free VM, Render, Railway, or Fly.io) with the same 4 env vars from `.env.example`.
+Then set **Interactions Endpoint URL** in Discord Developer Portal → General Information to:
+`https://opengrid.opengrid-racing.workers.dev/v1/discord/interactions`
+
+*(Optional local Gateway mode: `npm install && npm start` in `discord/` if you ever want custom `guildMemberAdd` messages or 10-minute split polling.)*
 
 ---
 
