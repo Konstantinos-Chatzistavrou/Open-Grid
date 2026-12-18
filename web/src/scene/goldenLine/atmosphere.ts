@@ -36,8 +36,10 @@ import {
 } from 'three/tsl';
 import { getGoldenTextures } from './textures';
 import { globalUniform } from './materials';
+import envPresetsJson from '../../../../data/environment_presets.json';
 
 const DEG = Math.PI / 180;
+const hexNum = (h: string): number => parseInt(h.replace('#', ''), 16);
 
 interface SkyKey {
   /** Mood parameter: 0 = bright day/afternoon, 0.25 = golden hour, 0.50 = sunset, 0.68 = dusk, 0.85 = blue hour, 1.0 = midnight street */
@@ -64,52 +66,31 @@ interface SkyKey {
   cloudShade: number;
 }
 
-const KEYS: SkyKey[] = [
-  {
-    t: 0.0, sunElevation: 32.0, sunIntensity: 3.1, hemiIntensity: 0.72, fogDensity: 0.00020, valleyDensity: 0.0008,
-    cloudAmount: 0.42, glow: 0.65, stars: 0,
-    sunColor: 0xffe8c4, skyZenith: 0x3564a2, skyMid: 0x89acd0, skyHorizonSun: 0xf4dec2, skyHorizonAway: 0xc6d6e4, skyGlow: 0xffdeb0,
-    fogSun: 0xdfd0be, fogAway: 0xb6c5d4, hemiSky: 0xa6c1df, hemiGround: 0x625546, cloudLit: 0xfff4e2, cloudShade: 0x8c97a8,
-  },
-  {
-    t: 0.24, sunElevation: 11.0, sunIntensity: 3.4, hemiIntensity: 0.66, fogDensity: 0.00024, valleyDensity: 0.0016,
-    cloudAmount: 0.46, glow: 1.05, stars: 0,
-    sunColor: 0xffc683, skyZenith: 0x537aa9, skyMid: 0xa8b2bb, skyHorizonSun: 0xf6cd98, skyHorizonAway: 0xe3cbac, skyGlow: 0xffbd72,
-    fogSun: 0xe9bd8c, fogAway: 0xc3b1a6, hemiSky: 0xb3bbd2, hemiGround: 0x97744a, cloudLit: 0xffe0b6, cloudShade: 0x93929f,
-  },
-  {
-    t: 0.46, sunElevation: 2.2, sunIntensity: 2.3, hemiIntensity: 0.68, fogDensity: 0.00030, valleyDensity: 0.0020,
-    cloudAmount: 0.50, glow: 1.25, stars: 0,
-    sunColor: 0xff7a34, skyZenith: 0x3d5880, skyMid: 0x8a8b92, skyHorizonSun: 0xff8c44, skyHorizonAway: 0x93809e, skyGlow: 0xff7a30,
-    fogSun: 0xd57a52, fogAway: 0x7a7494, hemiSky: 0x978cb4, hemiGround: 0x77492f, cloudLit: 0xff8d58, cloudShade: 0x584f73,
-  },
-  {
-    t: 0.66, sunElevation: -1.5, sunIntensity: 0.58, hemiIntensity: 0.56, fogDensity: 0.00048, valleyDensity: 0.0017,
-    cloudAmount: 0.48, glow: 0.85, stars: 0.12,
-    sunColor: 0xff6a46, skyZenith: 0x20325c, skyMid: 0x485080, skyHorizonSun: 0xd46a46, skyHorizonAway: 0x51577e, skyGlow: 0xe05c34,
-    fogSun: 0x865458, fogAway: 0x43496b, hemiSky: 0x5b69a0, hemiGround: 0x2c242c, cloudLit: 0xd46f60, cloudShade: 0x2c3150,
-  },
-  {
-    t: 0.84, sunElevation: -5.5, sunIntensity: 0.18, hemiIntensity: 0.50, fogDensity: 0.00110, valleyDensity: 0.0011,
-    cloudAmount: 0.44, glow: 0.36, stars: 0.65,
-    sunColor: 0x7c8cc8, skyZenith: 0x0b1634, skyMid: 0x1c2a54, skyHorizonSun: 0x543c4e, skyHorizonAway: 0x1e2848, skyGlow: 0x583c54,
-    fogSun: 0x342838, fogAway: 0x1a223c, hemiSky: 0x364472, hemiGround: 0x12131d, cloudLit: 0x46364e, cloudShade: 0x141b32,
-  },
-  {
-    // Midnight underground street racing: keeps Open Grid's crisp dark sodium-horizon look while adding clouds, stars & far ridges
-    t: 1.0, sunElevation: -10.0, sunIntensity: 0.06, hemiIntensity: 0.48, fogDensity: 0.00175, valleyDensity: 0.0005,
-    cloudAmount: 0.38, glow: 0.18, stars: 0.85,
-    sunColor: 0x7088c0, skyZenith: 0x050814, skyMid: 0x101424, skyHorizonSun: 0x4a2a24, skyHorizonAway: 0x181722, skyGlow: 0x523026,
-    fogSun: 0x22181c, fogAway: 0x14131c, hemiSky: 0x241716, hemiGround: 0x09080c, cloudLit: 0x2c2128, cloudShade: 0x0b0e1c,
-  },
-];
+const KEYS: SkyKey[] = envPresetsJson.keys.map((k) => ({
+  t: k.t,
+  sunElevation: k.sunElevation,
+  sunIntensity: k.sunIntensity,
+  hemiIntensity: k.hemiIntensity,
+  fogDensity: k.fogDensity,
+  valleyDensity: k.valleyDensity,
+  cloudAmount: k.cloudAmount,
+  glow: k.glow,
+  stars: k.stars,
+  sunColor: hexNum(k.sunColor),
+  skyZenith: hexNum(k.skyZenith),
+  skyMid: hexNum(k.skyMid),
+  skyHorizonSun: hexNum(k.skyHorizonSun),
+  skyHorizonAway: hexNum(k.skyHorizonAway),
+  skyGlow: hexNum(k.skyGlow),
+  fogSun: hexNum(k.fogSun),
+  fogAway: hexNum(k.fogAway),
+  hemiSky: hexNum(k.hemiSky),
+  hemiGround: hexNum(k.hemiGround),
+  cloudLit: hexNum(k.cloudLit),
+  cloudShade: hexNum(k.cloudShade),
+}));
 
-const RIDGE_LAYERS = [
-  { ring: 0.52, tile: 9200, drift: 0.5, base: 0.022, rise: 0.032, air: 0.35, woods: 0.0024, at: [0.13, 0.71] },
-  { ring: 0.60, tile: 11500, drift: 0.4, base: 0.034, rise: 0.040, air: 0.56, woods: 0.0014, at: [0.57, 0.23] },
-  { ring: 0.46, tile: 15000, drift: 0.32, base: 0.046, rise: 0.048, air: 0.75, woods: 0, at: [0.31, 0.47] },
-  { ring: 0.40, tile: 19000, drift: 0.26, base: 0.056, rise: 0.056, air: 0.88, woods: 0, at: [0.83, 0.05] },
-] as const;
+const RIDGE_LAYERS = envPresetsJson.ridgeLayers;
 
 const RIDGE_HIGHEST = Math.max(...RIDGE_LAYERS.map((l) => l.base + l.rise + l.woods * 2)) * 1.45 + 0.006;
 

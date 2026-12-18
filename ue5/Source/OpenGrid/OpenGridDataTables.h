@@ -121,3 +121,43 @@ struct OPENGRID_API FOpenGridPartCatalogRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Parts")
 	FName SocketName = TEXT("Root");
 };
+
+/**
+ * Row struct for DT_RadioCatalog (/Game/OpenGrid/Data/DT_RadioCatalog).
+ * Generated from data/radio.json by tools/ue5/export_radio_for_ue.mjs.
+ */
+USTRUCT(BlueprintType)
+struct OPENGRID_API FOpenGridRadioTrackRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FName StationId = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString Frequency = TEXT("98.4");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString StationName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString Genre;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString AccentHex = TEXT("#ff1111");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	int32 TrackIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString Title;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString Artist = TEXT("Open Grid Originals (CC0)");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	float Bpm = 128.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "OpenGrid|Radio")
+	FString SoundAssetPath;
+};

@@ -19,7 +19,7 @@ Status as of 2026-12-05. Short version: the physics core and its data are ready 
 Nothing below has been compiled against Unreal headers or run in the editor.
 
 - The plugin module: `UOpenGridVehicleComponent`, `UOpenGridAudioComponent`, the weather subsystem, `OpenGridPhysics.Build.cs`.
-- The game module `ue5/Source/OpenGrid`: car pawn, damage, customisation, race and online components, `OpenGrid.uproject`, config.
+- The game module `ue5/Source/OpenGrid`: car pawn, damage, customisation, radio (`UOpenGridRadioComponent`), walkable garage avatar (`AOpenGridGarageAvatar`), race and online/party components, `OpenGrid.uproject`, config.
 - The editor importers in `tools/ue5/` (they need the editor) and the generated DataTables.
 
 Edited on 2026-12-05 and still compile-unverified in Unreal: the audio section of `OpenGridPhysics.Build.cs`
@@ -37,10 +37,8 @@ zero linear and angular damping. Expect compile errors on the first build; this 
    because Chaos applies a small damping by default and the core already models drag itself. Damping is one known way the two
    engines could differ; the rest is unmeasured.
 2. **TypeScript twins of core logic.** Crash damage is mirrored in `web/src/coreDamageSim.ts` and pinned to the WASM core by
-   `npm run test:damage` (CI). AI and police behaviour in `web/src/ai.ts` and `web/src/cops.ts` are not checked against the core.
-3. **Cross-play is not wired in Unreal.** The web has the PeerJS party and the room server; Unreal has only the Cloudflare
-   race-room client (`UOpenGridOnlineSubsystem`). The wire format is written down in `docs/protocol_party.md` and pinned by
-   `server/test_protocol_doc.mjs`, so the Unreal side can be written against it.
+   `npm run test:damage` (CI). Realistic police rules (rare 1–3 speedcams, 20 s dispatch delay, behind-only arrival, visual-lock + LKP searching, guessed off-line roadblocks, and corner overcook crashes) are now implemented in `core/include/rs/cops.hpp` and unit-tested in `core/tests/test_cops.cpp`; radio tracks (`data/radio.json` + `tools/ue5/export_radio_for_ue.mjs`) and Golden Line atmosphere curves (`data/environment_presets.json` + `UOpenGridWeatherSubsystem::SampleGoldenLineMood`) are shared across Web and Unreal.
+3. **Cross-play in Unreal.** `UOpenGridOnlineSubsystem` now speaks both the Cloudflare race-room WebSocket (`/v1/room/:party`) and the `server/rooms.js` free-roam/party WebSocket (`docs/protocol_party.md`, including `welcome`/`hello`, `pose`, `gwalk`, and `radio` with UE cm ↔ Three.js m axis conversion); browser-only PeerJS parties remain web-only.
 4. **Replay anti-cheat across clients.** The verifier re-simulates a replay from the origin on flat ground. A replay that
    is not in the `core-400hz` format with a start position is now reported `unverifiable`, not `mismatch`, so an honest run
    from another client or from a real track does not collect a strike (`verdictFor` in `tools/verify_replays.mjs`,

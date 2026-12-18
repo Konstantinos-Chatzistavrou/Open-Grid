@@ -107,4 +107,91 @@ TEST(cops) {
     }
     CHECK_NEAR(cops.bust_progress(), 1.0, 1e-6);
     CHECK(cops.busted());
+
+    // 6. Realistic speedcams (rare 1..3), 20 s dispatch delay, behind-only arrival, LKP search & escape.
+    std::vector<rs::RouteSample> long_samples;
+    long_samples.reserve(300);
+    for (int i = 0; i < 300; ++i) {
+        rs::RouteSample s{};
+        s.s = static_cast<double>(i) * 20.0;  // 6000 m route -> 2 rare cameras
+        s.p = rs::Vec3{s.s, 0.0, 0.0};
+        s.heading = 0.0;
+        s.curvature = 0.0;
+        s.width_left = 6.0;
+        s.width_right = 6.0;
+        long_samples.push_back(s);
+    }
+    const Route long_route = rs::Route::from_samples(std::move(long_samples), false);
+
+    TacticalCopSystem rcops;
+    rcops.place_rare_speed_cameras(long_route, 27.78, 3);
+    CHECK(rcops.cameras().size() >= 1 && rcops.cameras().size() <= 3);
+    CHECK(rcops.cameras().size() == 2);
+
+    CopTargetState speeder{};
+    speeder.route_s = rcops.cameras()[0].route_s;
+    speeder.position = long_route.at(speeder.route_s).p;
+    speeder.speed_ms = 52.0;  // way above 27.78 m/s + 5 m/s margin
+    speeder.velocity = Vec3{52.0, 0.0, 0.0};
+
+    CHECK(rcops.check_speed_cameras(long_route, speeder, 5.0, 0.1));
+    CHECK(rcops.pursuit_phase() == PursuitPhase::Dispatching);
+    CHECK(!rcops.active());
+    CHECK_NEAR(rcops.dispatch_remaining_s(), 20.0, 1e-6);
+
+    // After 10 s still dispatching (never spawns instantly!)
+    for (int i = 0; i < 100; ++i) {
+        rcops.update_realistic(long_route, speeder, 2, true, true, false, true, 0.1);
+    }
+    CHECK(rcops.pursuit_phase() == PursuitPhase::Dispatching);
+    CHECK(!rcops.active());
+
+    // After full 20 s -> arrives strictly BEHIND target
+    for (int i = 0; i < 105; ++i) {
+        rcops.update_realistic(long_route, speeder, 2, true, true, false, true, 0.1);
+    }
+    CHECK(rcops.active());
+    CHECK(rcops.pursuit_phase() == PursuitPhase::Pursuing);
+    CHECK(long_route.delta(rcops.units()[0].route_s, speeder.route_s) > 0.0);
+
+    // Guessed roadblock is off-line (cops guess instead of knowing the racing line)
+    rcops.update_realistic(long_route, speeder, 2, true, true, false, true, 0.1);
+    CHECK(rcops.roadblock().active);
+    CHECK(rcops.roadblock().off_line_guess);
+    CHECK(std::fabs(rcops.roadblock().guessed_offset_lat_m) >= 2.4);
+
+    // Break line of sight -> Searching -> Evading -> Escaped
+    for (int i = 0; i < 30; ++i) {
+        rcops.update_realistic(long_route, speeder, 2, true, true, false, false, 0.1);
+    }
+    CHECK(rcops.pursuit_phase() == PursuitPhase::Searching);
+    for (int i = 0; i < 180; ++i) {
+        rcops.update_realistic(long_route, speeder, 2, true, true, false, false, 0.1);
+    }
+    CHECK(rcops.escaped());
+    CHECK(rcops.pursuit_phase() == PursuitPhase::Escaped);
+
+    // 7. Heavy cruiser corner overcook crash mistake on a tight high-speed bend -> player escapes!
+    std::vector<rs::RouteSample> tight_samples;
+    tight_samples.reserve(60);
+    for (int i = 0; i < 60; ++i) {
+        rs::RouteSample s{};
+        s.s = static_cast<double>(i) * 20.0;
+        s.p = rs::Vec3{s.s, 0.0, 0.0};
+        s.heading = 0.0;
+        s.curvature = 0.030;  // tight high-curvature corner
+        s.width_left = 6.0;
+        s.width_right = 6.0;
+        tight_samples.push_back(s);
+    }
+    const Route tight_route = rs::Route::from_samples(std::move(tight_samples), true);
+    TacticalCopSystem crash_cops;
+    CopTargetState fast{};
+    fast.route_s = 200.0;
+    fast.position = tight_route.at(fast.route_s).p;
+    fast.speed_ms = 40.0;
+    fast.velocity = Vec3{40.0, 0.0, 0.0};
+    crash_cops.spawn_pursuit_behind(tight_route, fast, 1);
+    crash_cops.update_realistic(tight_route, fast, 1, true, true, false, true, 0.1);
+    CHECK(crash_cops.escaped());
 }

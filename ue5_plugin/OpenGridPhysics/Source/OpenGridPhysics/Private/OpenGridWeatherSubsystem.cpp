@@ -272,3 +272,81 @@ FOpenGridWeatherRadar UOpenGridWeatherSubsystem::SampleRadarGridCm(const FVector
     Out.RainChance30Min = static_cast<float>(G.rain_chance_30m);
     return Out;
 }
+
+namespace
+{
+struct FGoldenLineKeyData
+{
+    float T;
+    float SunElev;
+    float SunInt;
+    float FogDens;
+    float ValleyDens;
+    float Clouds;
+    float Stars;
+    uint32 SunHex;
+    uint32 ZenithHex;
+    uint32 HorizonSunHex;
+    uint32 FogSunHex;
+    uint32 FogAwayHex;
+    uint32 CloudLitHex;
+};
+
+static FLinearColor HexToLinear(uint32 Hex)
+{
+    const FColor SRGB((Hex >> 16) & 0xFF, (Hex >> 8) & 0xFF, Hex & 0xFF, 255);
+    return FLinearColor::FromSRGBColor(SRGB);
+}
+
+// Mirrors data/environment_presets.json verbatim so UE 5.8 and Web share identical Golden Line curves.
+static const FGoldenLineKeyData kGoldenLineKeys[6] = {
+    { 0.00f,  32.0f, 3.10f, 0.00020f, 0.0008f, 0.42f, 0.00f, 0xffe8c4, 0x3564a2, 0xf4dec2, 0xdfd0be, 0xb6c5d4, 0xfff4e2 },
+    { 0.24f,  11.0f, 3.40f, 0.00024f, 0.0016f, 0.46f, 0.00f, 0xffc683, 0x537aa9, 0xf6cd98, 0xe9bd8c, 0xc3b1a6, 0xffe0b6 },
+    { 0.46f,   2.2f, 2.30f, 0.00030f, 0.0020f, 0.50f, 0.00f, 0xff7a34, 0x3d5880, 0xff8c44, 0xd57a52, 0x7a7494, 0xff8d58 },
+    { 0.66f,  -1.5f, 0.58f, 0.00048f, 0.0017f, 0.48f, 0.12f, 0xff6a46, 0x20325c, 0xd46a46, 0x865458, 0x43496b, 0xd46f60 },
+    { 0.84f,  -5.5f, 0.18f, 0.00110f, 0.0011f, 0.44f, 0.65f, 0x7c8cc8, 0x0b1634, 0x543c4e, 0x342838, 0x1a223c, 0x46364e },
+    { 1.00f, -10.0f, 0.06f, 0.00175f, 0.0005f, 0.38f, 0.85f, 0x7088c0, 0x050814, 0x4a2a24, 0x22181c, 0x14131c, 0x2c2128 },
+};
+}  // namespace
+
+FOpenGridGoldenLineMood UOpenGridWeatherSubsystem::SampleGoldenLineMood(float Mood01)
+{
+    const float T = FMath::Clamp(Mood01, 0.0f, 1.0f);
+    int32 Idx = 0;
+    while (Idx < 4 && T > kGoldenLineKeys[Idx + 1].T)
+    {
+        ++Idx;
+    }
+    const FGoldenLineKeyData& A = kGoldenLineKeys[Idx];
+    const FGoldenLineKeyData& B = kGoldenLineKeys[Idx + 1];
+    const float Span = FMath::Max(0.0001f, B.T - A.T);
+    const float Alpha = FMath::Clamp((T - A.T) / Span, 0.0f, 1.0f);
+
+    FOpenGridGoldenLineMood Out;
+    Out.Mood01 = T;
+    Out.SunElevationDeg = FMath::Lerp(A.SunElev, B.SunElev, Alpha);
+    Out.SunIntensity = FMath::Lerp(A.SunInt, B.SunInt, Alpha);
+    Out.FogDensity = FMath::Lerp(A.FogDens, B.FogDens, Alpha);
+    Out.ValleyFogDensity = FMath::Lerp(A.ValleyDens, B.ValleyDens, Alpha);
+    Out.CloudCoverage01 = FMath::Lerp(A.Clouds, B.Clouds, Alpha);
+    Out.StarVisibility01 = FMath::Lerp(A.Stars, B.Stars, Alpha);
+    Out.SunColor = FMath::Lerp(HexToLinear(A.SunHex), HexToLinear(B.SunHex), Alpha);
+    Out.SkyZenithColor = FMath::Lerp(HexToLinear(A.ZenithHex), HexToLinear(B.ZenithHex), Alpha);
+    Out.SkyHorizonSunColor = FMath::Lerp(HexToLinear(A.HorizonSunHex), HexToLinear(B.HorizonSunHex), Alpha);
+    Out.FogSunColor = FMath::Lerp(HexToLinear(A.FogSunHex), HexToLinear(B.FogSunHex), Alpha);
+    Out.FogAwayColor = FMath::Lerp(HexToLinear(A.FogAwayHex), HexToLinear(B.FogAwayHex), Alpha);
+    Out.CloudLitColor = FMath::Lerp(HexToLinear(A.CloudLitHex), HexToLinear(B.CloudLitHex), Alpha);
+    return Out;
+}
+
+float UOpenGridWeatherSubsystem::ComputeGoldenLineMoodFromHour(float LocalHour, bool bSanctionedMode)
+{
+    const float H = FMath::Fmod(FMath::Fmod(LocalHour, 24.0f) + 24.0f, 24.0f);
+    if (!bSanctionedMode && (H >= 20.5f || H < 5.0f)) return 0.96f;
+    if (H >= 10.0f && H <= 15.5f) return 0.06f;
+    if (H > 15.5f && H <= 18.0f) return FMath::Lerp(0.06f, 0.30f, (H - 15.5f) / 2.5f);
+    if (H > 18.0f && H <= 20.5f) return FMath::Lerp(0.30f, 0.78f, (H - 18.0f) / 2.5f);
+    if (H >= 5.0f && H < 7.5f) return FMath::Lerp(0.86f, 0.32f, (H - 5.0f) / 2.5f);
+    if (H >= 7.5f && H < 10.0f) return FMath::Lerp(0.32f, 0.06f, (H - 7.5f) / 2.5f);
+    return 0.94f;
+}

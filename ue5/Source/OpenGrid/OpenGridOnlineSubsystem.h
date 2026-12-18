@@ -94,6 +94,12 @@ public:
     bool bRaceRoomConnected = false;
 
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Online")
+    bool bPartyServerConnected = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Online")
+    FString PartyAssignedId;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Online")
     FOpenGridOnlineProfile CachedProfile;
 
     // ---- Delegates --------------------------------------------------------------------------------------------------
@@ -121,6 +127,15 @@ public:
 
     UPROPERTY(BlueprintAssignable, Category="OpenGrid|Online")
     FOnOpenGridRoomClosed OnRoomClosed;
+
+    UPROPERTY(BlueprintAssignable, Category="OpenGrid|Online")
+    FOnOpenGridRoomConnected OnPartyServerConnected;
+
+    UPROPERTY(BlueprintAssignable, Category="OpenGrid|Online")
+    FOnOpenGridRoomMessage OnPartyMessage;
+
+    UPROPERTY(BlueprintAssignable, Category="OpenGrid|Online")
+    FOnOpenGridRoomClosed OnPartyServerClosed;
 
     // ---- Auth & REST API --------------------------------------------------------------------------------------------
 
@@ -177,6 +192,37 @@ public:
     UFUNCTION(BlueprintCallable, Category="OpenGrid|Online")
     bool SendRoomPosition(const FVector& WorldLocationCm, float SpeedMetersPerSec);
 
+    // ---- Free-Roam & Party Room Server WebSocket (docs/protocol_party.md / server/rooms.js) -------------------------
+
+    /** Connect WebSocket to a room server (wss://host) and auto-send `hello` on `welcome` for Web/UE5 cross-play. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Party")
+    void ConnectPartyServer(const FString& WsUrl, const FString& DriverName, const FString& CarId,
+                            int32 PaintRgbInt = 0xffffff, const FString& CityId = TEXT("nyc"),
+                            const FString& Password = TEXT(""));
+
+    /** Gracefully disconnect the free-roam/party room server WebSocket. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Party")
+    void DisconnectPartyServer();
+
+    /** Send a raw JSON frame over the active party room server WebSocket. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Party")
+    bool SendPartyJson(const FString& JsonPayload);
+
+    /** Send a `pose` frame (UE cm Z-up LH converted to Three.js m Y-up RH per docs/protocol_party.md). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Party")
+    bool SendPartyPose(const FVector& WorldLocationCm, const FQuat& WorldRotation, const FVector& VelocityCmS,
+                       int32 PaintRgbInt = -1);
+
+    /** Send a `gwalk` frame for co-op walkable garage cross-play with Web clients. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Party")
+    bool SendPartyGarageWalk(const FVector& WorldLocationCm, float YawRad, const FString& DriverName,
+                             const FString& SkinId = TEXT(""));
+
+    /** Send a `radio` street chat message (clamped to 120 chars, relayed within 5 km). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Party")
+    bool SendPartyRadioChat(const FString& FromName, const FString& Text, const FVector& WorldLocationCm,
+                            const FString& Mode = TEXT("free"));
+
 private:
     FString BuildUrl(const FString& Path) const;
     FString BuildWebSocketUrl(const FString& PathWithQuery) const;
@@ -185,4 +231,5 @@ private:
     static FString SerializeJsonObject(const TSharedRef<class FJsonObject>& JsonObj);
 
     TSharedPtr<IWebSocket> RaceRoomSocket_;
+    TSharedPtr<IWebSocket> PartyRoomSocket_;
 };

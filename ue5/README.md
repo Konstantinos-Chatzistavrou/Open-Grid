@@ -28,7 +28,8 @@ itself yet: see [`docs/ue5_readiness.md`](../docs/ue5_readiness.md).
 - **No Git LFS in the public repo** (`.gitattributes`): strangers cloning would consume the owner's monthly LFS bandwidth
   quota. Large 4K masters live on GitHub Releases (`node tools/assets/masters.mjs fetch`), and Unreal exports are
   generated locally (`tools/assets/build_kit_*.py`, `node tools/ue5/export_cars_for_ue.mjs`).
-- **Car data is not copied.** The vehicle component reads `data/cars/*.json` from the repo (`../data`). Only a
-  packaged game needs a copy in `Content/OpenGridData`.
+- **Car data is not copied.** The vehicle component reads `data/cars/*.json` from the repo (`../data`). Before packaging
+  a standalone UE 5.8 build, run `node tools/ue5/stage_ue5_data.mjs` to stage ONLY clean runtime data into
+  `Content/OpenGridData` (explicitly excluding offline LGPL-3.0 validation tracks in `data/validation/`).
 - **No physics in Blueprints or Unreal-side C++.** If handling needs a change, it goes in `core/` with a test, and
   both builds get it.
