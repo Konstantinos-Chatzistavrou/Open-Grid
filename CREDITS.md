@@ -308,3 +308,13 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Barlow & Barlow Condensed** (`web/public/fonts/Barlow*.woff2`) by Jeremy Tribby, SIL OFL 1.1.
 - **JetBrains Mono** (`web/public/fonts/JetBrainsMono-*.woff2`, licence in `web/public/fonts/LICENSE-JetBrainsMono-OFL.txt`) by JetBrains s.r.o., https://github.com/JetBrains/JetBrainsMono, SIL OFL 1.1.
 - **Roboto** (`web/public/fonts/roboto-*.woff2`, licence in `web/public/fonts/LICENSE-Roboto-OFL.txt`) by Christian Robertson / Google, SIL OFL 1.1.
+
+## Environment shaders & procedural car radio
+- **golden-line** by Prasenjit (`StarKnightt`), https://github.com/StarKnightt/golden-line, licensed under the **MIT License**
+  (`LICENSES/MIT-golden-line.txt`, Copyright (c) 2026 Prasenjit (StarKnightt)). Adapted for Open Grid's Three.js r187 WebGPU/TSL
+  atmosphere, sky, clouds, 4-layer parallax far mountain ridgelines, valley height fog, backlit foliage, LEAN water, and ambient
+  birds (`web/src/scene/goldenLine/*`), plus shared mood keyframes (`data/environment_presets.json` and
+  `UOpenGridWeatherSubsystem::SampleGoldenLineMood`).
+- **Open Grid In-Game Car Radio** (`data/radio.json`, `web/src/musicRadio.ts`, `tools/ue5/export_radio_for_ue.mjs`):
+  5 original procedural motorsport radio stations / 15 synthesized tracks created specifically for Open Grid with zero copyrighted
+  samples, dedicated under **CC0 1.0** (public domain).

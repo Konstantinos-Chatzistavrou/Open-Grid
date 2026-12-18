@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// Apache-2.0 — Clean UE 5.8 Runtime Data Stager.
+// Copies ONLY shipping runtime data from data/ into ue5/Content/OpenGridData/,
+// strictly excluding offline validation datasets (such as data/validation/racetrack-database/
+// which is LGPL-3.0) and reference-only archives (data/reference/).
+//
+// Usage:
+//   node tools/ue5/stage_ue5_data.mjs           # stage clean runtime data for UE 5.8 packaging
+//   node tools/ue5/stage_ue5_data.mjs --dry-run # print exactly what will be staged
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const srcData = path.join(root, 'data');
+const dstData = path.join(root, 'ue5', 'Content', 'OpenGridData');
+const dryRun = process.argv.includes('--dry-run');
+
+// Allowlist of runtime-only paths (never includes data/validation or data/reference).
+const ALLOWLIST = [
+  'cars',
+  'tracks',
+  'tires',
+  'rivals.json',
+  'radio.json',
+  'environment_presets.json',
+];
+
+function copyRecursive(src, dst) {
+  const stat = fs.statSync(src);
+  if (stat.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    let count = 0;
+    for (const entry of fs.readdirSync(src)) {
+      count += copyRecursive(path.join(src, entry), path.join(dst, entry));
+    }
+    return count;
+  }
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+  return 1;
+}
+
+if (dryRun) {
+  console.log('=== UE 5.8 Clean Runtime Data Staging (DRY RUN) ===');
+  for (const rel of ALLOWLIST) {
+    const full = path.join(srcData, rel);
+    console.log(`  ${fs.existsSync(full) ? '+' : '!'} data/${rel}`);
+  }
+  console.log('Explicitly excluded: data/validation/ (contains LGPL-3.0 tracks), data/reference/');
+  process.exit(0);
+}
+
+fs.rmSync(dstData, { recursive: true, force: true });
+fs.mkdirSync(dstData, { recursive: true });
+
+let totalFiles = 0;
+for (const rel of ALLOWLIST) {
+  const src = path.join(srcData, rel);
+  if (!fs.existsSync(src)) continue;
+  totalFiles += copyRecursive(src, path.join(dstData, rel));
+}
+console.log(`Staged ${totalFiles} clean runtime data files into ue5/Content/OpenGridData/ (LGPL validation data excluded).`);
