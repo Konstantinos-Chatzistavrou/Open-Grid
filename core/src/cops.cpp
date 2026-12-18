@@ -23,6 +23,22 @@ constexpr double kEscapeHoldS = 12.0;
 constexpr double kPitCooldownS = 4.5;
 constexpr double kCruiserWheelbaseM = 2.85;
 constexpr double kMaxSteerRad = 32.0 * kPi / 180.0;
+constexpr double kCameraTriggerWindowM = 18.0;
+constexpr double kCameraCooldownS = 55.0;
+constexpr double kLosLostToEvadeS = 5.0;
+constexpr double kEvadeHoldS = 14.0;
+constexpr double kCrashDisableS = 10.0;
+constexpr double kBehindSpawnLeadM = 48.0;
+constexpr double kBehindSpawnTrailM = 72.0;
+
+uint32_t next_lcg(uint32_t& state) {
+    state = state * 1664525u + 1013904223u;
+    return state;
+}
+
+double next_unit(uint32_t& state) {
+    return static_cast<double>(next_lcg(state) >> 8) / static_cast<double>(1u << 24);
+}
 
 CopTargetState resolve_target_on_route(const Route& route, const CopTargetState& target) {
     CopTargetState eff = target;
@@ -51,10 +67,13 @@ int select_pursuit_gear(double speed_ms) {
     return 6;
 }
 
-void stage_roadblock(const Route& route, double route_s, RoadblockBarricade& rb) {
+void stage_roadblock(const Route& route, double route_s, RoadblockBarricade& rb,
+                     bool off_line_guess = false, double guessed_lat_m = 0.0) {
     rb.active = true;
     rb.route_s = route.wrap(route_s);
-    rb.gap_center_lat_m = 0.0;
+    rb.off_line_guess = off_line_guess;
+    rb.guessed_offset_lat_m = guessed_lat_m;
+    rb.gap_center_lat_m = guessed_lat_m;
     rb.gap_width_m = kRoadblockGapWidthM;
 
     const RouteSample sample = route.at(rb.route_s);
@@ -135,6 +154,13 @@ DriverInput TacticalCopSystem::compute_pursuit_input(const ChassisState& cruiser
 void TacticalCopSystem::spawn_pursuit(const Route& route, const CopTargetState& target, int heat_level) {
     const CopTargetState eff = resolve_target_on_route(route, target);
     active_ = true;
+    phase_ = PursuitPhase::Pursuing;
+    dispatch_remaining_s_ = 0.0;
+    los_lost_timer_s_ = 0.0;
+    evade_timer_s_ = 0.0;
+    last_known_pos_ = eff.position;
+    last_known_s_ = eff.route_s;
+    last_known_heading_ = eff.heading_rad;
     heat_level_ = std::max(1, std::min(5, heat_level));
     bust_progress_ = 0.0;
     busted_ = false;
@@ -194,6 +220,10 @@ void TacticalCopSystem::spawn_pursuit(const Route& route, const CopTargetState& 
 
 void TacticalCopSystem::break_off() {
     active_ = false;
+    if (!busted_ && !escaped_) {
+        phase_ = PursuitPhase::Inactive;
+    }
+    dispatch_remaining_s_ = 0.0;
     for (CopUnit& u : units_) {
         u.active = false;
         u.pit_contact_triggered = false;
@@ -201,6 +231,283 @@ void TacticalCopSystem::break_off() {
         u.driver_input = DriverInput{};
     }
     roadblock_.active = false;
+}
+
+void TacticalCopSystem::place_rare_speed_cameras(const Route& route, double default_limit_ms, int max_cameras) {
+    cameras_.clear();
+    const double total_len = route.length();
+    if (total_len <= 100.0 || max_cameras <= 0) return;
+
+    const int capped_max = std::max(1, std::min(3, max_cameras));
+    const int count = std::max(1, std::min(capped_max, static_cast<int>(std::floor(total_len / kMinCameraSpacingM))));
+    const double step = total_len / static_cast<double>(count);
+
+    for (int i = 0; i < count; ++i) {
+        const double cam_s = route.wrap((static_cast<double>(i) + 0.42) * step);
+        const RouteSample smp = route.at(cam_s);
+        SpeedCameraTrap trap{};
+        trap.id = i + 1;
+        trap.route_s = cam_s;
+        trap.limit_ms = std::max(11.0, default_limit_ms);
+        trap.position = smp.p + route.left(cam_s) * (smp.width_left + 1.5);
+        trap.cooldown_s = 0.0;
+        cameras_.push_back(trap);
+    }
+}
+
+void TacticalCopSystem::trigger_speed_camera_dispatch(const Route& route, double camera_route_s,
+                                                      const Vec3& camera_pos, int heat_level) {
+    if (active_ || phase_ == PursuitPhase::Dispatching) return;
+    phase_ = PursuitPhase::Dispatching;
+    dispatch_remaining_s_ = kDefaultDispatchDelayS;
+    dispatch_origin_s_ = route.wrap(camera_route_s);
+    dispatch_origin_pos_ = camera_pos;
+    last_known_s_ = dispatch_origin_s_;
+    last_known_pos_ = camera_pos;
+    heat_level_ = std::max(1, std::min(5, heat_level));
+    busted_ = false;
+    escaped_ = false;
+    bust_progress_ = 0.0;
+    escape_timer_s_ = 0.0;
+    los_lost_timer_s_ = 0.0;
+    evade_timer_s_ = 0.0;
+}
+
+bool TacticalCopSystem::check_speed_cameras(const Route& route, const CopTargetState& target,
+                                            double over_margin_ms, double dt) {
+    const CopTargetState eff = resolve_target_on_route(route, target);
+    bool triggered = false;
+    for (SpeedCameraTrap& cam : cameras_) {
+        cam.cooldown_s = std::max(0.0, cam.cooldown_s - std::max(0.0, dt));
+        if (cam.cooldown_s > 0.0) continue;
+        const double ds = std::fabs(route.delta(cam.route_s, eff.route_s));
+        if (ds <= kCameraTriggerWindowM && eff.speed_ms > cam.limit_ms + over_margin_ms) {
+            cam.cooldown_s = kCameraCooldownS;
+            triggered = true;
+            const int heat = (eff.speed_ms > cam.limit_ms + 20.0) ? 2 : 1;
+            trigger_speed_camera_dispatch(route, cam.route_s, cam.position, heat);
+        }
+    }
+    return triggered;
+}
+
+void TacticalCopSystem::spawn_pursuit_behind(const Route& route, const CopTargetState& target, int heat_level) {
+    const CopTargetState eff = resolve_target_on_route(route, target);
+    active_ = true;
+    phase_ = PursuitPhase::Pursuing;
+    dispatch_remaining_s_ = 0.0;
+    heat_level_ = std::max(1, std::min(5, heat_level));
+    bust_progress_ = 0.0;
+    busted_ = false;
+    escaped_ = false;
+    escape_timer_s_ = 0.0;
+    los_lost_timer_s_ = 0.0;
+    evade_timer_s_ = 0.0;
+    last_known_pos_ = eff.position;
+    last_known_s_ = eff.route_s;
+    last_known_heading_ = eff.heading_rad;
+    roadblock_ = RoadblockBarricade{};
+
+    const int pit_side = (eff.lateral_m >= 0.0) ? -1 : 1;
+    const double offsets[2] = { -kBehindSpawnLeadM, -kBehindSpawnTrailM };
+
+    for (std::size_t i = 0; i < 2; ++i) {
+        CopUnit& u = units_[i];
+        u = CopUnit{};
+        u.role = (i == 0) ? CopRole::Pit : CopRole::Flank;
+        u.active = (i == 0) || (heat_level_ >= 2);
+        u.preferred_side = (i == 0) ? pit_side : -pit_side;
+        u.route_s = route.wrap(eff.route_s + offsets[i]);
+        u.lateral_m = clamp(eff.lateral_m + 0.9 * static_cast<double>(u.preferred_side), -3.5, 3.5);
+        u.speed_ms = std::max(18.0, eff.speed_ms * 1.05);
+        const RouteSample smp = route.at(u.route_s);
+        u.corner_grip_factor = compute_corner_grip_factor(std::fabs(smp.curvature), u.speed_ms);
+        u.position = smp.p + route.left(u.route_s) * u.lateral_m;
+        u.orientation = Quat::from_axis_angle({0.0, 0.0, 1.0}, smp.heading);
+        u.velocity = route.tangent(u.route_s) * u.speed_ms;
+        u.has_visual = (length(u.position - eff.position) <= kVisualRangeM);
+        u.aim_point_world = (i == 0) ? compute_pit_aim_point(eff, u.preferred_side)
+                                     : compute_flank_aim_point(eff, u.preferred_side);
+        u.driver_input = compute_pursuit_input(
+            ChassisState{u.position, u.orientation, u.velocity, Vec3{}},
+            u.aim_point_world,
+            u.speed_ms + 3.0,
+            u.corner_grip_factor);
+    }
+
+    closest_distance_m_ = length(units_[0].position - eff.position);
+    if (units_[1].active) {
+        closest_distance_m_ = std::min(closest_distance_m_, length(units_[1].position - eff.position));
+    }
+}
+
+void TacticalCopSystem::update_realistic(const Route& route,
+                                         const CopTargetState& target,
+                                         int heat_level,
+                                         bool is_race_event,
+                                         bool cop_mode_enabled,
+                                         bool mandatory_patrol_district,
+                                         bool has_line_of_sight,
+                                         double dt) {
+    if (!is_allowed_in_mode(is_race_event, cop_mode_enabled, mandatory_patrol_district)) {
+        break_off();
+        return;
+    }
+
+    const CopTargetState eff = resolve_target_on_route(route, target);
+    const double step_dt = std::max(0.0, dt);
+
+    // Phase 1: Waiting on realistic 20 s dispatch response from speedcam location
+    if (phase_ == PursuitPhase::Dispatching && !active_) {
+        dispatch_remaining_s_ = std::max(0.0, dispatch_remaining_s_ - step_dt);
+        if (dispatch_remaining_s_ <= 0.0) {
+            spawn_pursuit_behind(route, eff, std::max(heat_level_, heat_level));
+        }
+        return;
+    }
+
+    if (!active_) {
+        return;
+    }
+
+    heat_level_ = std::max(1, std::min(5, heat_level));
+    const double top_speed_ms = 55.0 + static_cast<double>(heat_level_ - 1) * 3.5;
+
+    bool any_visual = false;
+    int operational_units = 0;
+    double min_dist = 1e9;
+
+    for (std::size_t idx = 0; idx < units_.size(); ++idx) {
+        CopUnit& u = units_[idx];
+        if (!u.active) continue;
+
+        if (u.crashed) {
+            u.crash_timer_s = std::max(0.0, u.crash_timer_s - step_dt);
+            u.speed_ms *= std::max(0.0, 1.0 - step_dt * 3.5);
+            u.driver_input = DriverInput{};
+            if (u.crash_timer_s <= 0.0) {
+                u.active = false;
+            }
+            continue;
+        }
+        operational_units++;
+
+        const double pre_dist = length(u.position - eff.position);
+        u.has_visual = has_line_of_sight && (pre_dist <= kVisualRangeM);
+        if (u.has_visual) any_visual = true;
+
+        const RouteSample pre_sample = route.at(u.route_s);
+        u.corner_grip_factor = compute_corner_grip_factor(std::fabs(pre_sample.curvature), std::max(u.speed_ms, eff.speed_ms));
+
+        // Heavy interceptor corner overcook mistake: tight corner + high entry speed can spin/crash the cruiser
+        if (std::fabs(pre_sample.curvature) > 0.018 && u.speed_ms > 28.0 && u.corner_grip_factor <= 0.72) {
+            u.crashed = true;
+            u.crash_timer_s = kCrashDisableS;
+            u.speed_ms *= 0.25;
+            u.lateral_m += (-sign(pre_sample.curvature)) * 3.4;
+            u.driver_input = DriverInput{};
+            operational_units--;
+            continue;
+        }
+
+        // If visual is locked, chase live target; if visual is lost, drive only toward last-known-position (LKP).
+        CopTargetState nav_target = eff;
+        if (u.has_visual) {
+            last_known_pos_ = eff.position;
+            last_known_s_ = eff.route_s;
+            last_known_heading_ = eff.heading_rad;
+        } else {
+            nav_target.position = last_known_pos_;
+            nav_target.route_s = last_known_s_;
+            nav_target.heading_rad = last_known_heading_;
+            nav_target.speed_ms = std::min(eff.speed_ms, 26.0);
+        }
+
+        u.aim_point_world = (u.role == CopRole::Pit)
+                                ? compute_pit_aim_point(nav_target, u.preferred_side)
+                                : compute_flank_aim_point(nav_target, u.preferred_side);
+
+        const double want_s_offset = (u.role == CopRole::Pit) ? -kPitRearOffsetM : kFlankAheadOffsetM;
+        const double target_slot_s = route.wrap(nav_target.route_s + want_s_offset);
+        const double ds = route.delta(u.route_s, target_slot_s);
+        const double abs_curv = std::fabs(pre_sample.curvature);
+        const double corner_cap = (abs_curv > 0.005)
+                                      ? std::sqrt((1.08 * kGravity * u.corner_grip_factor) / abs_curv)
+                                      : top_speed_ms;
+        const double raw_speed = clamp(nav_target.speed_ms + ds * 1.15, 0.0, top_speed_ms * u.corner_grip_factor);
+        const double desired_speed = std::min(raw_speed, corner_cap);
+
+        const double accel_rate = (desired_speed >= u.speed_ms) ? (4.4 * u.corner_grip_factor) : 7.0;
+        u.speed_ms += (desired_speed - u.speed_ms) * std::min(1.0, step_dt * accel_rate);
+        u.route_s = route.wrap(u.route_s + u.speed_ms * step_dt);
+
+        const RouteSample cur_sample = route.at(u.route_s);
+        const Vec3 left_vec = route.left(u.route_s);
+        const Vec3 tan_vec = route.tangent(u.route_s);
+        u.position = cur_sample.p + left_vec * u.lateral_m;
+        u.orientation = Quat::from_axis_angle({0.0, 0.0, 1.0}, cur_sample.heading);
+        u.velocity = tan_vec * u.speed_ms;
+        u.driver_input = compute_pursuit_input(
+            ChassisState{u.position, u.orientation, u.velocity, Vec3{}},
+            u.aim_point_world,
+            desired_speed,
+            u.corner_grip_factor);
+
+        min_dist = std::min(min_dist, length(u.position - eff.position));
+    }
+
+    closest_distance_m_ = min_dist;
+
+    // If all pursuing interceptors crashed/disabled, the driver immediately escapes!
+    if (operational_units <= 0) {
+        escaped_ = true;
+        phase_ = PursuitPhase::Escaped;
+        break_off();
+        return;
+    }
+
+    // Guessed roadblock: cops guess an intercept ahead with a non-zero lateral/distance uncertainty
+    // (not necessarily aligned to the racing line — cops do not know the race route).
+    if (any_visual && heat_level_ >= 2 && eff.speed_ms > kRoadblockTriggerSpeedMs) {
+        if (!roadblock_.active || route.delta(roadblock_.route_s, eff.route_s) > 45.0) {
+            const double ahead_guess = 260.0 + next_unit(guess_seed_) * 240.0;
+            const double lat_guess = (next_unit(guess_seed_) < 0.5 ? -1.0 : 1.0) * (2.5 + next_unit(guess_seed_) * 5.0);
+            stage_roadblock(route, eff.route_s + ahead_guess, roadblock_, true, lat_guess);
+        }
+    }
+
+    // Visual-lock -> Searching -> Evading -> Escaped state machine
+    if (any_visual) {
+        phase_ = PursuitPhase::Pursuing;
+        los_lost_timer_s_ = 0.0;
+        evade_timer_s_ = 0.0;
+    } else {
+        los_lost_timer_s_ += step_dt;
+        if (los_lost_timer_s_ < kLosLostToEvadeS) {
+            phase_ = PursuitPhase::Searching;
+        } else {
+            phase_ = PursuitPhase::Evading;
+            evade_timer_s_ += step_dt;
+            if (evade_timer_s_ >= kEvadeHoldS) {
+                escaped_ = true;
+                phase_ = PursuitPhase::Escaped;
+                break_off();
+                return;
+            }
+        }
+    }
+
+    // Bust progress when visually pinned slow
+    if (any_visual && closest_distance_m_ < kBustDistanceM && eff.speed_ms < kBustSpeedMs) {
+        bust_progress_ = clamp(bust_progress_ + step_dt / kBustDurationS, 0.0, 1.0);
+        if (bust_progress_ >= 1.0 - 1e-9) {
+            bust_progress_ = 1.0;
+            busted_ = true;
+            phase_ = PursuitPhase::Busted;
+        }
+    } else if (!busted_) {
+        bust_progress_ = clamp(bust_progress_ - step_dt / kBustDurationS, 0.0, 1.0);
+    }
 }
 
 void TacticalCopSystem::update(const Route& route,
@@ -369,6 +676,20 @@ rs::ue5::UeVec3 TacticalCopSystem::unit_pos_ue5(int idx) const {
 rs::ue5::UeQuat TacticalCopSystem::unit_quat_ue5(int idx) const {
     const std::size_t i = (idx <= 0) ? 0u : 1u;
     return rs::ue5::quat_to_ue(units_[i].orientation);
+}
+
+rs::ue5::UeVec3 TacticalCopSystem::camera_pos_ue5(int idx) const {
+    if (idx < 0 || static_cast<std::size_t>(idx) >= cameras_.size()) return rs::ue5::UeVec3{};
+    return rs::ue5::pos_to_ue(cameras_[static_cast<std::size_t>(idx)].position);
+}
+
+rs::ue5::UeVec3 TacticalCopSystem::roadblock_pos_ue5(int idx) const {
+    const std::size_t i = (idx <= 0) ? 0u : 1u;
+    return rs::ue5::pos_to_ue(roadblock_.cruiser_positions[i]);
+}
+
+rs::ue5::UeVec3 TacticalCopSystem::last_known_pos_ue5() const {
+    return rs::ue5::pos_to_ue(last_known_pos_);
 }
 
 }  // namespace rs

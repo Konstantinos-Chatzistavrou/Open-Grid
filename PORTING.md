@@ -12,7 +12,7 @@ Unreal side, read `docs/ue5_readiness.md`.
   `rs_tests` and `rs_conformance` run headless.
 - `core/include/rs/setup.hpp` (garage tuning, spec sheet, rival roster, race events). Tests in
   `core/tests/test_setup.cpp`.
-- `data/`: car and track JSON with schemas, `data/rivals.json`.
+- `data/`: car and track JSON with schemas, `data/rivals.json`, `data/radio.json` (5 CC0 stations / 15 tracks), `data/environment_presets.json` (Golden Line sky/fog/ridge curves).
 - `conformance/`: language-independent expected outputs for the core (`node conformance/run.mjs`).
 - `cloud/` and `server/`: Cloudflare Workers + D1 backend and the optional self-hosted room server. Wire
   formats are in `docs/protocol_party.md` and `cloud/README.md`.
@@ -30,8 +30,11 @@ at the centre of gravity (gravity excluded). The client integrates the chassis a
 | Wheel ray casts, surface lookup | Rapier ray casts, surface index per collider | Chaos line traces, physical material / tag per surface |
 | Car assembly from data | `web/src/scene/car.ts` and the GLB car files | `AOpenGridCarPawn` reads the same visual JSON; models via `tools/ue5/export_cars_for_ue.mjs` |
 | Engine sound | Recorded stems or the `engine_audio.cpp` synth in WASM | `RsAudioUnity.cpp` (same synth) via `UOpenGridEngineSynthComponent`, MetaSound components |
+| Car radio (CC0) | `web/src/musicRadio.ts` Web Audio synth reading `data/radio.json` | `tools/ue5/export_radio_for_ue.mjs` (`DT_RadioCatalog` + WAV loops) + `UOpenGridRadioComponent` |
+| Environment / atmosphere | Golden Line Three.js/TSL reading `data/environment_presets.json` | `UOpenGridWeatherSubsystem::SampleGoldenLineMood` driving UE SkyAtmosphere / Fog / Cloud |
+| Garage avatar & additive anims | `web/src/scene/garage/walkAvatar.ts` + `additiveHumanoid.ts` | `AOpenGridGarageAvatar` (`FOpenGridAdditiveAnimState` for UE AnimBlueprint BlendSpace + Additive nodes) |
 | Crash damage visuals | `web/src/vehicleDamage.ts` reads the core's damage report | `UOpenGridDamageComponent` reads the same report |
-| Online | PeerJS party, Cloudflare race rooms, `server/` rooms | `UOpenGridOnlineSubsystem` (Cloudflare race-room client only) |
+| Online | PeerJS party, Cloudflare race rooms, `server/` rooms | `UOpenGridOnlineSubsystem` (Cloudflare race rooms + `server/rooms.js` party WebSocket cross-play) |
 | Scenes, camera, input, UI | three.js (WebGPU, WebGL 2 fallback), DOM/CSS menus | Blueprints and UMG |
 | Materials, lighting, post-process | three.js node materials | Re-author from `assets_source/` |
 | Cities and tracks | glTF + OSM-derived data in `web/public/assets/` | `tools/ue5/export_city_for_ue.py`, `ue5_import_all.py` |

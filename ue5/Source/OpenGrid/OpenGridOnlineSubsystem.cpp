@@ -19,11 +19,13 @@ void UOpenGridOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
     bRaceRoomConnected = false;
+    bPartyServerConnected = false;
 }
 
 void UOpenGridOnlineSubsystem::Deinitialize()
 {
     DisconnectRaceRoom();
+    DisconnectPartyServer();
     Super::Deinitialize();
 }
 
@@ -543,4 +545,180 @@ bool UOpenGridOnlineSubsystem::SendRoomPosition(const FVector& WorldLocationCm, 
     Payload->SetNumberField(TEXT("z"), WorldLocationCm.Y * 0.01);
     Payload->SetNumberField(TEXT("v"), SpeedMetersPerSec);
     return SendRoomJson(SerializeJsonObject(Payload));
+}
+
+// ---- Free-Roam & Party Room Server WebSocket (docs/protocol_party.md / server/rooms.js) -----------------------------
+
+void UOpenGridOnlineSubsystem::ConnectPartyServer(const FString& WsUrl, const FString& DriverName,
+                                                  const FString& CarId, int32 PaintRgbInt,
+                                                  const FString& CityId, const FString& Password)
+{
+    const FString CleanUrl = WsUrl.TrimStartAndEnd();
+    if (CleanUrl.IsEmpty())
+    {
+        OnPartyServerConnected.Broadcast(false, CleanUrl);
+        return;
+    }
+
+    DisconnectPartyServer();
+
+    if (!FModuleManager::Get().IsModuleLoaded(TEXT("WebSockets")))
+    {
+        FModuleManager::Get().LoadModule(TEXT("WebSockets"));
+    }
+
+    PartyRoomSocket_ = FWebSocketsModule::Get().CreateWebSocket(CleanUrl, TEXT(""));
+    if (!PartyRoomSocket_.IsValid())
+    {
+        OnPartyServerConnected.Broadcast(false, CleanUrl);
+        return;
+    }
+
+    TWeakObjectPtr<UOpenGridOnlineSubsystem> WeakThis(this);
+    const FString HelloName = DriverName.IsEmpty() ? TEXT("Driver") : DriverName;
+    const FString HelloCar = CarId.IsEmpty() ? TEXT("gt") : CarId;
+    const FString HelloCity = CityId.IsEmpty() ? TEXT("nyc") : CityId;
+
+    PartyRoomSocket_->OnConnected().AddLambda(
+        [WeakThis, CleanUrl]()
+        {
+            UOpenGridOnlineSubsystem* Self = WeakThis.Get();
+            if (!Self) return;
+            Self->bPartyServerConnected = true;
+            Self->OnPartyServerConnected.Broadcast(true, CleanUrl);
+        });
+
+    PartyRoomSocket_->OnConnectionError().AddLambda(
+        [WeakThis, CleanUrl](const FString& Error)
+        {
+            UOpenGridOnlineSubsystem* Self = WeakThis.Get();
+            if (!Self) return;
+            Self->bPartyServerConnected = false;
+            UE_LOG(LogOpenGridOnline, Warning, TEXT("Party server error (%s): %s"), *CleanUrl, *Error);
+            Self->OnPartyServerConnected.Broadcast(false, CleanUrl);
+        });
+
+    PartyRoomSocket_->OnClosed().AddLambda(
+        [WeakThis](int32 StatusCode, const FString& Reason, bool /*bWasClean*/)
+        {
+            UOpenGridOnlineSubsystem* Self = WeakThis.Get();
+            if (!Self) return;
+            Self->bPartyServerConnected = false;
+            Self->PartyAssignedId.Reset();
+            Self->OnPartyServerClosed.Broadcast(StatusCode, Reason);
+        });
+
+    PartyRoomSocket_->OnMessage().AddLambda(
+        [WeakThis, HelloName, HelloCar, PaintRgbInt, HelloCity, Password](const FString& Message)
+        {
+            UOpenGridOnlineSubsystem* Self = WeakThis.Get();
+            if (!Self) return;
+
+            FString MsgType;
+            TSharedPtr<FJsonObject> Obj;
+            const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Message);
+            if (FJsonSerializer::Deserialize(Reader, Obj) && Obj.IsValid())
+            {
+                Obj->TryGetStringField(TEXT("t"), MsgType);
+                if (MsgType == TEXT("welcome"))
+                {
+                    Obj->TryGetStringField(TEXT("id"), Self->PartyAssignedId);
+                    const TSharedRef<FJsonObject> Hello = MakeShared<FJsonObject>();
+                    Hello->SetStringField(TEXT("t"), TEXT("hello"));
+                    Hello->SetStringField(TEXT("name"), HelloName);
+                    Hello->SetStringField(TEXT("car"), HelloCar);
+                    Hello->SetNumberField(TEXT("paint"), PaintRgbInt & 0xffffff);
+                    Hello->SetStringField(TEXT("city"), HelloCity);
+                    if (!Password.IsEmpty()) Hello->SetStringField(TEXT("pw"), Password);
+                    Self->SendPartyJson(SerializeJsonObject(Hello));
+                }
+            }
+            Self->OnPartyMessage.Broadcast(MsgType, Message);
+        });
+
+    PartyRoomSocket_->Connect();
+}
+
+void UOpenGridOnlineSubsystem::DisconnectPartyServer()
+{
+    bPartyServerConnected = false;
+    PartyAssignedId.Reset();
+    if (PartyRoomSocket_.IsValid())
+    {
+        if (PartyRoomSocket_->IsConnected())
+        {
+            const TSharedRef<FJsonObject> Gone = MakeShared<FJsonObject>();
+            Gone->SetStringField(TEXT("t"), TEXT("gone"));
+            PartyRoomSocket_->Send(SerializeJsonObject(Gone));
+            PartyRoomSocket_->Close();
+        }
+        PartyRoomSocket_.Reset();
+    }
+}
+
+bool UOpenGridOnlineSubsystem::SendPartyJson(const FString& JsonPayload)
+{
+    if (!PartyRoomSocket_.IsValid() || !PartyRoomSocket_->IsConnected()) return false;
+    PartyRoomSocket_->Send(JsonPayload);
+    return true;
+}
+
+bool UOpenGridOnlineSubsystem::SendPartyPose(const FVector& WorldLocationCm, const FQuat& WorldRotation,
+                                             const FVector& VelocityCmS, int32 PaintRgbInt)
+{
+    // UE cm (X fwd, Y right, Z up, LH) -> Three.js m (X right/fwd, Y up, Z = +UE Y, RH) per docs/protocol_party.md
+    const auto RoundMm = [](double V) { return FMath::RoundToDouble(V * 1000.0) / 1000.0; };
+    const auto RoundQ = [](double V) { return FMath::RoundToDouble(V * 10000.0) / 10000.0; };
+
+    const FQuat Q = WorldRotation.GetNormalized();
+    const TSharedRef<FJsonObject> P = MakeShared<FJsonObject>();
+    P->SetNumberField(TEXT("x"), RoundMm(WorldLocationCm.X * 0.01));
+    P->SetNumberField(TEXT("y"), RoundMm(WorldLocationCm.Z * 0.01));
+    P->SetNumberField(TEXT("z"), RoundMm(WorldLocationCm.Y * 0.01));
+    P->SetNumberField(TEXT("qx"), RoundQ(Q.X));
+    P->SetNumberField(TEXT("qy"), RoundQ(-Q.Z));
+    P->SetNumberField(TEXT("qz"), RoundQ(Q.Y));
+    P->SetNumberField(TEXT("qw"), RoundQ(Q.W));
+    P->SetNumberField(TEXT("vx"), FMath::RoundToDouble(VelocityCmS.X) / 100.0);
+    P->SetNumberField(TEXT("vy"), FMath::RoundToDouble(VelocityCmS.Z) / 100.0);
+    P->SetNumberField(TEXT("vz"), FMath::RoundToDouble(VelocityCmS.Y) / 100.0);
+
+    const TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+    Payload->SetStringField(TEXT("t"), TEXT("pose"));
+    Payload->SetObjectField(TEXT("p"), P);
+    if (PaintRgbInt >= 0) Payload->SetNumberField(TEXT("c"), PaintRgbInt & 0xffffff);
+    return SendPartyJson(SerializeJsonObject(Payload));
+}
+
+bool UOpenGridOnlineSubsystem::SendPartyGarageWalk(const FVector& WorldLocationCm, float YawRad,
+                                                   const FString& DriverName, const FString& SkinId)
+{
+    const TSharedRef<FJsonObject> W = MakeShared<FJsonObject>();
+    W->SetNumberField(TEXT("x"), WorldLocationCm.X * 0.01);
+    W->SetNumberField(TEXT("z"), WorldLocationCm.Y * 0.01);
+    W->SetNumberField(TEXT("yaw"), YawRad);
+    W->SetStringField(TEXT("name"), DriverName);
+    if (!SkinId.IsEmpty()) W->SetStringField(TEXT("skin"), SkinId);
+
+    const TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+    Payload->SetStringField(TEXT("t"), TEXT("gwalk"));
+    Payload->SetObjectField(TEXT("w"), W);
+    return SendPartyJson(SerializeJsonObject(Payload));
+}
+
+bool UOpenGridOnlineSubsystem::SendPartyRadioChat(const FString& FromName, const FString& Text,
+                                                  const FVector& WorldLocationCm, const FString& Mode)
+{
+    const TSharedRef<FJsonObject> R = MakeShared<FJsonObject>();
+    R->SetStringField(TEXT("from"), FromName.Left(24));
+    R->SetStringField(TEXT("text"), Text.Left(120));
+    R->SetNumberField(TEXT("x"), WorldLocationCm.X * 0.01);
+    R->SetNumberField(TEXT("z"), WorldLocationCm.Y * 0.01);
+    R->SetStringField(TEXT("mode"), Mode);
+    R->SetNumberField(TEXT("ts"), FDateTime::UtcNow().ToUnixTimestamp() * 1000.0);
+
+    const TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+    Payload->SetStringField(TEXT("t"), TEXT("radio"));
+    Payload->SetObjectField(TEXT("r"), R);
+    return SendPartyJson(SerializeJsonObject(Payload));
 }

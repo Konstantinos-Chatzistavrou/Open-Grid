@@ -1,0 +1,261 @@
+{
+  "license": "CC0-1.0",
+  "attribution": "Open Grid Originals (100% original copyright-free synthesized tracks)",
+  "stations": [
+    {
+      "id": "phonk",
+      "freq": "98.4",
+      "name": "PHONK FM",
+      "genre": "Drift Phonk · 808",
+      "accent": "#ff1111",
+      "tracks": [
+        {
+          "slug": "midnight_cowbell",
+          "title": "Midnight Cowbell",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 132,
+          "root": 42,
+          "prog": [0, 0, -2, -4],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, -1, 3, 2, 0, -1, 4, 3, 5, -1, 4, 3, 2, 0, -1, 2],
+          "bassPat": [1, 0, 0, 1, 0, 0, 2, 0, 1, 0, 1, 0, 0, 3, 0, 2],
+          "kickPat": [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+          "hatPat": [1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 2, 1, 1, 1, 2, 1]
+        },
+        {
+          "slug": "touge_ghost",
+          "title": "Touge Ghost",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 136,
+          "root": 38,
+          "prog": [0, 3, -2, -4],
+          "scale": [0, 1, 3, 5, 7, 8, 10, 12],
+          "motif": [4, -1, 3, -1, 2, 1, 0, -1, 5, 4, 3, -1, 2, -1, 1, 0],
+          "bassPat": [1, 0, 1, 0, 0, 2, 0, 1, 1, 0, 0, 3, 0, 1, 2, 0],
+          "kickPat": [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 2]
+        },
+        {
+          "slug": "asphalt_drift",
+          "title": "Asphalt Drift",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 128,
+          "root": 43,
+          "prog": [0, -2, -4, -5],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, 2, 3, -1, 4, 3, 2, -1, 7, -1, 5, 4, 3, 2, 0, -1],
+          "bassPat": [1, 0, 0, 0, 2, 0, 1, 0, 1, 0, 0, 2, 0, 0, 3, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0],
+          "hatPat": [2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 2, 1]
+        }
+      ]
+    },
+    {
+      "id": "outrun",
+      "freq": "104.7",
+      "name": "OUTRUN SYNTH",
+      "genre": "Tokyo Night Synthwave",
+      "accent": "#e879f9",
+      "tracks": [
+        {
+          "slug": "neon_expressway",
+          "title": "Neon Expressway",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 118,
+          "root": 45,
+          "prog": [0, -4, -2, -5],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, -1, 4, 3, 2, -1, 0, 2, 4, -1, 5, 4, 3, -1, 2, -1],
+          "bassPat": [1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1],
+          "kickPat": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0]
+        },
+        {
+          "slug": "wangan_horizon",
+          "title": "Wangan Horizon",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 122,
+          "root": 40,
+          "prog": [0, -5, -2, -4],
+          "scale": [0, 2, 3, 5, 7, 9, 10, 12],
+          "motif": [7, -1, 5, 4, 2, -1, 4, -1, 5, 4, 2, 0, 2, -1, 4, -1],
+          "bassPat": [1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 2],
+          "kickPat": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 1, 0, 1, 0, 2, 0, 1, 0, 1, 0, 1, 0, 2, 1]
+        },
+        {
+          "slug": "rain_on_shinjuku",
+          "title": "Rain on Shinjuku",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 114,
+          "root": 48,
+          "prog": [0, -2, -4, -7],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [4, -1, -1, 3, 2, -1, 0, -1, 5, -1, 4, 3, 2, -1, 0, -1],
+          "bassPat": [1, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 1, 2, 0, 1, 2],
+          "kickPat": [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 2, 0]
+        }
+      ]
+    },
+    {
+      "id": "dnb",
+      "freq": "101.9",
+      "name": "PURSUIT DNB",
+      "genre": "High-Speed Drum & Bass",
+      "accent": "#22d3ee",
+      "tracks": [
+        {
+          "slug": "redline_interceptor",
+          "title": "Redline Interceptor",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 170,
+          "root": 41,
+          "prog": [0, 0, 3, -2],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, -1, 2, 3, -1, 5, 4, -1, 3, -1, 2, 0, 4, -1, 3, 2],
+          "bassPat": [1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 1, 0, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 1, 1, 2, 0, 1, 0, 1, 0, 1, 1, 2, 0, 1, 1]
+        },
+        {
+          "slug": "code_three",
+          "title": "Code Three",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 174,
+          "root": 43,
+          "prog": [0, -2, 3, -4],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [7, -1, 4, -1, 5, 3, 2, -1, 4, -1, 3, 2, 0, -1, 2, 3],
+          "bassPat": [1, 0, 0, 2, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 2, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+          "hatPat": [1, 1, 1, 0, 2, 1, 1, 0, 1, 1, 1, 0, 2, 1, 1, 1]
+        },
+        {
+          "slug": "no_roadblock_holds",
+          "title": "No Roadblock Holds",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 168,
+          "root": 38,
+          "prog": [0, 5, 3, -2],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, 3, 4, -1, 7, -1, 5, 4, 3, -1, 4, 5, 7, -1, 4, -1],
+          "bassPat": [1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 3, 0, 0, 0, 2, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1],
+          "hatPat": [1, 0, 2, 1, 1, 0, 1, 1, 1, 0, 2, 1, 1, 0, 1, 1]
+        }
+      ]
+    },
+    {
+      "id": "techno",
+      "freq": "94.2",
+      "name": "EURO TECHNO",
+      "genre": "Autobahn Warehouse Techno",
+      "accent": "#f59e0b",
+      "tracks": [
+        {
+          "slug": "autobahn_pulse",
+          "title": "Autobahn Pulse",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 135,
+          "root": 45,
+          "prog": [0, 0, -2, 0],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, 0, 3, 0, 4, 0, 2, 0, 0, 0, 5, 0, 4, 3, 2, 0],
+          "bassPat": [0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 3, 1, 0, 1, 2, 1],
+          "kickPat": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 1]
+        },
+        {
+          "slug": "black_tarmac",
+          "title": "Black Tarmac",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 138,
+          "root": 36,
+          "prog": [0, 0, 1, -2],
+          "scale": [0, 1, 3, 5, 7, 8, 10, 12],
+          "motif": [0, -1, 1, -1, 3, -1, 1, 0, 4, -1, 3, -1, 1, 0, -1, 0],
+          "bassPat": [1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 3, 2, 1, 0, 1, 2],
+          "kickPat": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1],
+          "snarePat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 1, 1, 0, 2, 0]
+        },
+        {
+          "slug": "apex_velocity",
+          "title": "Apex Velocity",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 133,
+          "root": 40,
+          "prog": [0, -4, -2, -5],
+          "scale": [0, 2, 3, 5, 7, 8, 10, 12],
+          "motif": [0, 2, 4, 7, 4, 2, 0, 2, 5, 4, 2, 4, 7, 5, 4, 2],
+          "bassPat": [0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 3, 0, 1, 2, 1],
+          "kickPat": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1, 0, 1, 2, 1]
+        }
+      ]
+    },
+    {
+      "id": "lofi",
+      "freq": "88.9",
+      "name": "GARAGE LO-FI",
+      "genre": "3AM Wrenching & Cruise",
+      "accent": "#4ade80",
+      "tracks": [
+        {
+          "slug": "3am_turntable",
+          "title": "3AM Turntable",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 86,
+          "root": 41,
+          "prog": [0, -3, -5, -7],
+          "scale": [0, 2, 4, 5, 7, 9, 11, 12],
+          "motif": [4, -1, -1, 2, 0, -1, 4, -1, 6, -1, 4, -1, 2, -1, 0, -1],
+          "bassPat": [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 2, 0]
+        },
+        {
+          "slug": "rainy_pit_lane",
+          "title": "Rainy Pit Lane",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 88,
+          "root": 48,
+          "prog": [0, -3, -7, -5],
+          "scale": [0, 2, 4, 5, 7, 9, 11, 12],
+          "motif": [2, -1, 4, -1, 6, -1, 4, 2, 0, -1, -1, 2, 4, -1, 2, -1],
+          "bassPat": [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 0, 1, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0]
+        },
+        {
+          "slug": "after_hours_build",
+          "title": "After Hours Build",
+          "artist": "Open Grid Originals (CC0)",
+          "bpm": 92,
+          "root": 43,
+          "prog": [0, -2, -4, -5],
+          "scale": [0, 2, 3, 5, 7, 9, 10, 12],
+          "motif": [0, -1, 3, -1, 4, -1, 2, -1, 5, -1, 4, 3, 2, -1, 0, -1],
+          "bassPat": [1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 0, 0],
+          "kickPat": [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0],
+          "snarePat": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+          "hatPat": [1, 0, 1, 0, 2, 0, 1, 0, 1, 0, 1, 0, 2, 0, 1, 0]
+        }
+      ]
+    }
+  ]
+}

@@ -148,6 +148,52 @@ struct OPENGRIDPHYSICS_API FOpenGridTrackWeatherStation
     float DrainRate = 1.0f;
 };
 
+/** Golden Line atmospheric mood sample matching data/environment_presets.json for UE 5.8 SkyAtmosphere / Fog / Cloud parity. */
+USTRUCT(BlueprintType)
+struct OPENGRIDPHYSICS_API FOpenGridGoldenLineMood
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float Mood01 = 0.24f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float SunElevationDeg = 11.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float SunIntensity = 3.4f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float FogDensity = 0.00024f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float ValleyFogDensity = 0.0016f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float CloudCoverage01 = 0.46f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    float StarVisibility01 = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    FLinearColor SunColor = FLinearColor(1.0f, 0.776f, 0.514f, 1.0f);
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    FLinearColor SkyZenithColor = FLinearColor(0.325f, 0.478f, 0.663f, 1.0f);
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    FLinearColor SkyHorizonSunColor = FLinearColor(0.965f, 0.804f, 0.596f, 1.0f);
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    FLinearColor FogSunColor = FLinearColor(0.914f, 0.741f, 0.549f, 1.0f);
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    FLinearColor FogAwayColor = FLinearColor(0.765f, 0.694f, 0.651f, 1.0f);
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
+    FLinearColor CloudLitColor = FLinearColor(1.0f, 0.878f, 0.714f, 1.0f);
+};
+
 /** Spatial weather, atmosphere, wind, and hydrology state sampled at a UE 5.8 world location (Unreal cm / deg / C). */
 USTRUCT(BlueprintType)
 struct OPENGRIDPHYSICS_API FOpenGridWeatherSample
@@ -445,6 +491,14 @@ public:
     /** Sample a 16x16 weather radar reflectivity grid centered on WorldLocationCm. */
     UFUNCTION(BlueprintCallable, BlueprintPure, Category="OpenGrid|Weather")
     FOpenGridWeatherRadar SampleRadarGridCm(const FVector& WorldLocationCm, float RangeMeters = 8000.0f) const;
+
+    /** Sample interpolated Golden Line atmosphere/fog/sun/cloud preset matching data/environment_presets.json (Mood01: 0=day, 0.24=golden, 0.46=sunset, 1=midnight). */
+    UFUNCTION(BlueprintCallable, BlueprintPure, Category="OpenGrid|Environment")
+    static FOpenGridGoldenLineMood SampleGoldenLineMood(float Mood01);
+
+    /** Map Open Grid's 24-hour clock + mode onto the Golden Line 0..1 atmospheric mood track. */
+    UFUNCTION(BlueprintCallable, BlueprintPure, Category="OpenGrid|Environment")
+    static float ComputeGoldenLineMoodFromHour(float LocalHour, bool bSanctionedMode);
 
     /** Direct C++ access to the underlying deterministic rs::WeatherSystem core for UOpenGridVehicleComponent. */
     rs::WeatherSystem& CoreWeather() { return Weather_; }
