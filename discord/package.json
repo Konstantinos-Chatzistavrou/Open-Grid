@@ -1,0 +1,19 @@
+{
+  "name": "opengrid-discord",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "One-command server provisioner and community bot for the Open Grid Discord (https://discord.gg/RhKdTvAdf)",
+  "scripts": {
+    "setup": "node --env-file-if-exists=.env setup.mjs",
+    "setup:dry": "node setup.mjs --dry-run",
+    "start": "node --env-file-if-exists=.env bot.mjs",
+    "test": "node test.mjs"
+  },
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  }
+}
