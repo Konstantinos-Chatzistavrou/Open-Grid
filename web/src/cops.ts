@@ -1,21 +1,16 @@
-// Apache-2.0 — Disciplined Real-Life Tactical Police Interceptor Pursuit AI (OpenGrid).
+// Apache-2.0 — Realistic Player-Equal Tactical Police Interceptor Pursuit AI (OpenGrid).
 //
 // Features:
-//   1. Roadside GATSO speed cameras (fast 1.2 s dispatch) PLUS proactive patrol high-speed sightings
-//      so speeding in Night Street / Free Roam brings Police Interceptors onto your tail realistically.
-//   2. 4-Unit Black & White Interceptor Squad (built via policeCar.ts with real flashing red/blue lights):
-//      - Unit 04 (ESCORT): spawns behind at matching speed, holds disciplined escort/pull-over spacing & broadcasts PA orders.
-//      - Unit 07 (INTERCEPT): active at Heat 1+ ahead to roll out and box/slow cleanly with safe lateral clearance.
-//      - Unit 11 (BOX): joins at Heat 2+ on the opposite side for clean non-ramming box-in maneuvers.
-//      - Unit 15 (BACKUP): joins at Heat 3+ as a disciplined trail/intercept interceptor.
-//      - NEVER rams or PIT-wrecks the player; maintains >= 2.75 m lateral clearance when alongside and brakes cleanly behind.
-//   3. Strict 90% Top Speed Cap: every interceptor's top speed is ALWAYS strictly 90% of the player's current car top speed
-//      (further reduced by engine/aero damage when crashed), keeping corners and city streets intense while clean straights reward speed.
-//   4. Minimum-Curvature Optimal Racing Line + C2-Continuous Frenet Quintic Trajectory Planner (aiPlanner.ts): smooth cornering lines,
-//      traffic/rival/wreck overtaking with lateral hysteresis, roadblock avoidance, and strict player personal-space safety bubble.
-//   5. Exact-Parity Crash Damage & Durability (CoreDamageSim + VehicleDamageRig + SharedDamageVfx):
-//      police interceptors take the exact same impact math, GPU vertex dents, power/grip loss, broken headlights, hood steam/smoke,
-//      and disable/wreck thresholds as the player car!
+//   1. Rare roadside GATSO speed cameras (~20 s realistic dispatch delay) + proactive patrol sightings.
+//   2. 4-Unit Black & White Interceptor Squad running the EXACT SAME C++20 rs_core Pacejka tyre /
+//      4-wheel suspension / drivetrain / aero / rs::DamageModel physics + real dynamic Rapier CarBody
+//      as the player car (stepped at 400 Hz inside the physics loop — ZERO kinematic rails, ZERO teleporting!).
+//   3. Dynamic Roadblock Cruisers (real 1,690 kg dynamic Rapier rigid bodies with parked handbrake friction
+//      and exact-parity CoreDamageSim — slamming a roadblock genuinely blasts/spins/crushes the cruiser!).
+//   4. Minimum-Curvature Optimal Racing Line + C2-Continuous Frenet Quintic Trajectory Planner (aiPlanner.ts)
+//      feeding closed-loop pure-pursuit pedal/steering control (aiDriver.ts) — if cops overcook a corner
+//      or get PIT-maneuvered, they genuinely slide, spin out, slam walls/poles/traffic, dent, smoke, burn,
+//      and get disabled on the exact same rules as the player!
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Lane } from './ai';
@@ -26,7 +21,17 @@ import {
   type FrenetPlanResult,
   type OptimalRacingLine,
 } from './aiPlanner';
-import { GROUP_CAR, type PhysicsWorld } from './physics/world';
+import { CoreCar, type Damage } from './physics/core';
+import { CarBody, GROUP_CAR, GROUP_VIEW, type CarShape, type PhysicsWorld } from './physics/world';
+import {
+  AI_VEHICLE_ASSISTS,
+  computeVehicleControls,
+  createAiDriverState,
+  resetAiDriverState,
+  type AiDriverState,
+  type DriverControlResult,
+  type DriverTarget,
+} from './physics/aiDriver';
 import {
   buildPoliceInterceptor,
   updatePoliceLights,
@@ -56,10 +61,15 @@ const CAM_OVER_MARGIN = 18;    // km/h grace margin above posted limit before ca
 const CAM_COOLDOWN_S = 55;     // s cooldown per camera so it never spams
 const DISPATCH_DELAY_S = 20.0; // s realistic police response delay after speed camera alerts dispatch
 const SOUND_SPEED = 340;       // m/s for acoustic Doppler calculation
-const COP_MASS_KG = 1680;      // heavy-duty police interceptor mass (exact CoreDamageSim durability parity)
+const COP_MASS_KG = 1690;      // heavy-duty V8 police interceptor mass (matches Falcorn Hellhound SC)
 const PLAYER_SAFE_LAT = 2.75;  // m minimum lateral clearance alongside the player (strict non-ramming bubble)
-const GENTLE_TAP_COOLDOWN = 10.5; // s cooldown for tiny low-speed catch bump (<= 0.14 intensity)
 const FALLBACK_PLAYER_MAX_MS = 295 / 3.6;
+const COP_SHAPE: CarShape = {
+  boxSize: [1.96, 1.06, 4.72],
+  boxCentre: [0, 0.72, 0],
+  endLift: 0.14,
+  endLiftStart: 1.55,
+};
 
 export interface SpeedCamera {
   id: number;
@@ -143,24 +153,33 @@ interface PatrolUnit {
   role: UnitRole;
   world: THREE.Vector3;
   prevWorld: THREE.Vector3;
+  quat: THREE.Quaternion;
+  prevQuat: THREE.Quaternion;
   velX: number;
   velZ: number;
   yaw: number;
-  steerLean: number;
-  root: THREE.Object3D | null;
+  /** Parent group positioned at CG (matches dynamic CarBody pose 1:1). */
+  root: THREE.Group | null;
+  /** Built police interceptor model child offset by (0, -cgHeight, 0) inside root. */
+  model: THREE.Object3D | null;
+  cg: THREE.Vector3;
   lights: PoliceLightRig | null;
+  /** Real C++20 rs_core WASM vehicle + dynamic Rapier rigid body (100% equal to player!). */
+  core: CoreCar | null;
+  carBody: CarBody | null;
   body: RAPIER.RigidBody | null;
   collider: RAPIER.Collider | null;
+  driver: AiDriverState;
+  aimX: number;
+  aimZ: number;
+  targetSpeed: number;
   active: boolean;
-  damageSim: CoreDamageSim;
+  lastDamage: Damage | null;
+  damageTick: number;
   damageRig: VehicleDamageRig | null;
-  latV: number;
-  yawOff: number;
-  yawRate: number;
   wrecked: boolean;
   overtakeSide: -1 | 0 | 1;
   overtakeHoldT: number;
-  mistakeCd: number;
 }
 
 interface Roadblock {
@@ -170,10 +189,18 @@ interface Roadblock {
   group: THREE.Group;
   bodies: RAPIER.RigidBody[];
   colliders: RAPIER.Collider[];
+  /** World-space CG groups for the 2 dynamic roadblock cruisers (move/spin freely when slammed!). */
+  carCgRoots: THREE.Group[];
   carRoots: THREE.Object3D[];
   carWorlds: THREE.Vector3[];
+  carPrevWorlds: THREE.Vector3[];
+  carQuats: THREE.Quaternion[];
+  carPrevQuats: THREE.Quaternion[];
+  carPrevVel: THREE.Vector3[];
+  carHasPrevVel: boolean[];
   carYaws: number[];
   carLats: number[];
+  cgHeight: number;
   damageSims: CoreDamageSim[];
   damageRigs: VehicleDamageRig[];
   lights: PoliceLightRig[];
@@ -224,7 +251,6 @@ export class Cops {
   private evading = false;
   private t = 0;
   private blind = 0;
-  private gentleTapCd = 6.0;
   private pullOverRadioCd = 3.5;
   private pullOverOrderIdx = 0;
   private roadblockCd = 15.0;
@@ -238,7 +264,6 @@ export class Cops {
   private lastPlayerSpeedMs = 36;
   private lastCopTopSpeedMs = FALLBACK_PLAYER_MAX_MS * 0.90;
   private lastPullingAwayRadio = 0;
-  private lastInterceptRadio = -20;
   private hornPulse = 0;
   private hornCd = 0;
   private prevPlayerPos = new THREE.Vector3();
@@ -252,10 +277,27 @@ export class Cops {
     aggressive: false,
     hornPulse: 0,
   };
+  private policeWheelbaseM = 2.65;
+  private policeMaxSteerRad = (32 * Math.PI) / 180;
   private tmpQuat = new THREE.Quaternion();
+  private tmpInvQ = new THREE.Quaternion();
+  private tmpVec = new THREE.Vector3();
+  private tmpVec2 = new THREE.Vector3();
   private upAxis = new THREE.Vector3(0, 1, 0);
-  private tmpLin = { x: 0, y: 0, z: 0 };
-  private tmpAng = { x: 0, y: 0, z: 0 };
+  private rayOrigin = { x: 0, y: 0, z: 0 };
+  private groundRay = new RAPIER.Ray(this.rayOrigin, { x: 0, y: -1, z: 0 });
+  private ctrlTargetScratch: DriverTarget = {
+    aimX: 0,
+    aimZ: 0,
+    targetSpeed: 0,
+    wheelbaseM: 2.65,
+    maxSteerRad: (32 * Math.PI) / 180,
+    holdBrake: false,
+    wrecked: false,
+    maxThrottle: 1,
+    wallEscapeSign: 1,
+  };
+  private ctrlResScratch: DriverControlResult = { needsRecovery: false, forwardSpeed: 0, groundSpeed: 0 };
   private roomScratch = { left: 0, right: 0 };
   private obstaclesBuf: RoadObstacle[] = [];
   private optLine: OptimalRacingLine;
@@ -295,40 +337,109 @@ export class Cops {
       role,
       world: new THREE.Vector3(),
       prevWorld: new THREE.Vector3(),
+      quat: new THREE.Quaternion(),
+      prevQuat: new THREE.Quaternion(),
       velX: 0,
       velZ: 0,
       yaw: 0,
-      steerLean: 0,
       root: null,
+      model: null,
+      cg: new THREE.Vector3(0, 0.47, 0),
       lights: null,
+      core: null,
+      carBody: null,
       body: null,
       collider: null,
+      driver: createAiDriverState(),
+      aimX: 0,
+      aimZ: 0,
+      targetSpeed: 0,
       active: false,
-      damageSim: new CoreDamageSim(COP_MASS_KG),
+      lastDamage: null,
+      damageTick: 0,
       damageRig: null,
-      latV: 0,
-      yawOff: 0,
-      yawRate: 0,
       wrecked: false,
       overtakeSide: 0,
       overtakeHoldT: 0,
-      mistakeCd: 4.0 + Math.random() * 4.0,
     };
   }
 
   private resetUnitState(u: PatrolUnit) {
-    u.damageSim.reset();
+    u.core?.repair();
+    u.lastDamage = null;
     u.damageRig?.clear();
+    resetAiDriverState(u.driver);
     u.latDot = 0;
     u.latDdot = 0;
-    u.latV = 0;
-    u.yawOff = 0;
-    u.yawRate = 0;
-    u.steerLean = 0;
     u.wrecked = false;
     u.overtakeSide = 0;
     u.overtakeHoldT = 0;
-    u.mistakeCd = 4.0 + Math.random() * 4.0;
+  }
+
+  /** Sync live weather road water film (mm) to every Police Interceptor's rs_core tyre/aquaplaning model. */
+  setRoadWater(mm: number) {
+    for (const u of this.units) u.core?.setRoadWater(mm);
+  }
+
+  /** Sync live ISA atmosphere & track temperature to every Police Interceptor's rs_core engine & tyre thermal model. */
+  setAtmosphere(airC: number, trackC: number, altitudeM = 15, humidity = 0.5) {
+    for (const u of this.units) u.core?.setAtmosphere(airC, trackC, altitudeM, humidity);
+  }
+
+  /** Sync live street surface class & rain rate to every Police Interceptor's rs_core street-surface solver. */
+  setStreetSurface(roadClass = 1, rainMmPerHr = 0, enableMicro = true) {
+    for (const u of this.units) u.core?.setStreetSurface(roadClass, rainMmPerHr, enableMicro);
+  }
+
+  /** Feed nearby vehicles into every active Police Interceptor's C++20 3D aero wake solver (slipstream & dirty air parity). */
+  setAeroTraffic(
+    allCars: ReadonlyArray<{ px: number; py: number; pz: number; vx: number; vy: number; vz: number; fx: number; fy: number; fz: number }>,
+    simTimeS: number,
+  ) {
+    if (!this.active) return;
+    for (const u of this.units) {
+      if (!u.active || !u.core || !u.body?.isEnabled()) continue;
+      const nearby: typeof allCars[number][] = [];
+      for (let k = 0; k < allCars.length && nearby.length < 16; k++) {
+        const o = allCars[k];
+        const dx = o.px - u.world.x, dz = o.pz - u.world.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 2.25 && d2 < 3600) nearby.push(o);
+      }
+      u.core.setAeroTraffic(nearby, simTimeS);
+    }
+  }
+
+  /** Append active Police Interceptors to a shared 3D aero-wake list so player & AI cars can draft behind cruisers too! */
+  appendAeroSources(
+    out: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; fx: number; fy: number; fz: number }[],
+  ) {
+    if (!this.active) return;
+    for (const u of this.units) {
+      if (!u.active || !u.body?.isEnabled()) continue;
+      const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw);
+      out.push({
+        px: u.world.x, py: u.world.y, pz: u.world.z,
+        vx: u.velX, vy: 0, vz: u.velZ,
+        fx, fy: 0, fz,
+      });
+    }
+  }
+
+  /** Static ground height query ignoring all dynamic/kinematic vehicle bodies. */
+  private groundAt(x: number, z: number, top: number, len = 60): number | null {
+    if (!this.pw) return null;
+    this.rayOrigin.x = x;
+    this.rayOrigin.y = top;
+    this.rayOrigin.z = z;
+    const hit = this.pw.world.castRay(
+      this.groundRay,
+      len,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC,
+      GROUP_VIEW,
+    );
+    return hit ? top - hit.timeOfImpact : null;
   }
 
   /** Current police interceptor maximum top speed cap in km/h (strictly 90% of player car's top speed). */
@@ -435,8 +546,11 @@ export class Cops {
     this.buildCameraMeshes();
   }
 
-  /** Build 4 Black & White Police Interceptors + 2 Roadblock Interceptors with flashing lights, GPU dent rigs & Rapier colliders. */
-  setupVisuals(proto: THREE.Object3D, scene: THREE.Scene, pw: PhysicsWorld) {
+  /**
+   * Build 4 Black & White Police Interceptors (each powered by a real C++20 rs_core WASM CoreCar + dynamic Rapier CarBody!)
+   * + 2 dynamic Roadblock Interceptors (real 1,690 kg dynamic Rapier rigid bodies with parked handbrake friction & exact CoreDamageSim).
+   */
+  setupVisuals(proto: THREE.Object3D, scene: THREE.Scene, pw: PhysicsWorld, policePhys?: any) {
     this.proto = proto;
     this.scene = scene;
     this.pw = pw;
@@ -444,44 +558,83 @@ export class Cops {
 
     if (this.vfx) {
       this.vfx.smoke.sprite.removeFromParent();
+      this.vfx.fire.sprite.removeFromParent();
       this.vfx.sparks.sprite.removeFromParent();
     }
     this.vfx = new SharedDamageVfx(scene);
+
+    const physJson = policePhys ? JSON.stringify(policePhys) : '';
+    if (policePhys) {
+      this.policeWheelbaseM = Math.max(2.0, Number(policePhys?.chassis?.wheelbase_m) || 2.65);
+      this.policeMaxSteerRad = (Math.max(18, Number(policePhys?.front_axle?.max_steer_deg) || 32) * Math.PI) / 180;
+    }
 
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u.root) u.root.removeFromParent();
       const built = buildPoliceInterceptor(proto, u.unitNumber, true);
-      built.root.name = `cop_unit_${i}_${u.unitNumber}`;
-      built.root.visible = false;
+      built.root.name = `cop_model_${i}_${u.unitNumber}`;
       updatePoliceLights(built.lights, 0, false);
-      scene.add(built.root);
-      u.root = built.root;
-      u.lights = built.lights;
-      u.damageSim = new CoreDamageSim(COP_MASS_KG);
-      u.damageRig = new VehicleDamageRig(built.root);
-      this.resetUnitState(u);
 
-      if (!u.body) {
-        const body = pw.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -600, 0));
+      // Mount model under a CG-origin parent group so dynamic CarBody pose maps 1:1 with flush tires
+      const cgRoot = new THREE.Group();
+      cgRoot.name = `cop_unit_${i}_${u.unitNumber}`;
+      cgRoot.visible = false;
+
+      if (!u.carBody && physJson) {
+        const core = new CoreCar(physJson);
+        const cg = new THREE.Vector3(0, core.info.cgHeight, 0);
+        const carBody = new CarBody(pw, core, COP_SHAPE, cg);
+        carBody.usePatchRays = false; // 4 wheel rays/unit (exact C++20 Pacejka/suspension/damage, low CPU)
+        carBody.body.setTranslation({ x: 0, y: -600 - 10 * i, z: 0 }, true);
+        carBody.body.setEnabled(false);
+        u.core = core;
+        u.carBody = carBody;
+        u.body = carBody.body;
+        u.collider = carBody.collider;
+        u.cg.copy(cg);
+      } else if (!u.body) {
+        // Fallback dynamic rigid body if policePhys JSON was unavailable
+        const cg = new THREE.Vector3(0, 0.47, 0);
+        const body = pw.world.createRigidBody(
+          RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(0, -600 - 10 * i, 0)
+            .setAdditionalMassProperties(COP_MASS_KG, { x: 0, y: 0, z: 0 }, { x: 2100, y: 2350, z: 550 }, { x: 0, y: 0, z: 0, w: 1 })
+            .setCcdEnabled(true)
+            .setCanSleep(false),
+        );
         const collider = pw.world.createCollider(
-          RAPIER.ColliderDesc.cuboid(0.98, 0.48, 2.3)
-            .setTranslation(0, 0.62, 0)
+          RAPIER.ColliderDesc.cuboid(0.98, 0.48, 2.32)
+            .setTranslation(0, 0.15, 0)
+            .setDensity(0)
             .setFriction(0.35)
-            .setRestitution(0.05)
+            .setRestitution(0.08)
             .setCollisionGroups(GROUP_CAR),
           body,
         );
         body.setEnabled(false);
         u.body = body;
         u.collider = collider;
+        u.cg.copy(cg);
       }
-      if (i === 0) this.root = built.root;
+
+      built.root.position.set(0, -u.cg.y, 0);
+      cgRoot.add(built.root);
+      scene.add(cgRoot);
+      u.root = cgRoot;
+      u.model = built.root;
+      u.lights = built.lights;
+      u.damageRig = new VehicleDamageRig(built.root);
+      u.damageTick = i;
+      this.resetUnitState(u);
+      if (i === 0) this.root = cgRoot;
     }
 
-    // Build reusable tactical roadblock (2 angled Police Interceptors + cones + bypass chevrons + Rapier colliders + damage rigs)
+    // Build reusable tactical roadblock (2 REAL dynamic 1,690 kg Police Interceptors + cones + bypass chevrons)
     if (this.roadblock) {
       this.roadblock.group.removeFromParent();
+      for (const cgR of this.roadblock.carCgRoots) cgR.removeFromParent();
+      for (const b of this.roadblock.bodies) pw.world.removeRigidBody(b);
     }
     const rbGroup = new THREE.Group();
     rbGroup.name = 'cop_roadblock';
@@ -489,36 +642,63 @@ export class Cops {
     const rbLights: PoliceLightRig[] = [];
     const rbBodies: RAPIER.RigidBody[] = [];
     const rbColliders: RAPIER.Collider[] = [];
+    const rbCarCgRoots: THREE.Group[] = [];
     const rbCarRoots: THREE.Object3D[] = [];
     const rbCarWorlds: THREE.Vector3[] = [];
+    const rbCarPrevWorlds: THREE.Vector3[] = [];
+    const rbCarQuats: THREE.Quaternion[] = [];
+    const rbCarPrevQuats: THREE.Quaternion[] = [];
+    const rbCarPrevVel: THREE.Vector3[] = [];
+    const rbCarHasPrevVel: boolean[] = [];
     const rbCarYaws: number[] = [];
     const rbCarLats: number[] = [];
     const rbDamageSims: CoreDamageSim[] = [];
     const rbDamageRigs: VehicleDamageRig[] = [];
+    const rbCgHeight = 0.47;
 
     const coneGeo = new THREE.ConeGeometry(0.24, 0.72, 6);
     const coneMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
 
-    // Wide 4.6 m skill gap so attentive drivers can thread through cleanly
-    for (const lay of ROADBLOCK_LAYOUTS) {
+    // Wide 4.6 m skill gap so attentive drivers can thread through cleanly — OR smash right through real dynamic cruisers!
+    for (let k = 0; k < ROADBLOCK_LAYOUTS.length; k++) {
+      const lay = ROADBLOCK_LAYOUTS[k];
       const built = buildPoliceInterceptor(proto, lay.num, true);
-      built.root.position.set(lay.x, 0.02, lay.z);
-      built.root.rotation.y = lay.yaw;
       updatePoliceLights(built.lights, 0, false);
+
+      const cgRoot = new THREE.Group();
+      cgRoot.name = `cop_roadblock_car_${lay.num}`;
+      cgRoot.visible = false;
+      built.root.position.set(0, -rbCgHeight, 0);
+      cgRoot.add(built.root);
+      scene.add(cgRoot);
+
       rbLights.push(built.lights);
+      rbCarCgRoots.push(cgRoot);
       rbCarRoots.push(built.root);
       rbCarWorlds.push(new THREE.Vector3());
+      rbCarPrevWorlds.push(new THREE.Vector3());
+      rbCarQuats.push(new THREE.Quaternion());
+      rbCarPrevQuats.push(new THREE.Quaternion());
+      rbCarPrevVel.push(new THREE.Vector3());
+      rbCarHasPrevVel.push(false);
       rbCarYaws.push(lay.yaw);
       rbCarLats.push(lay.x);
       rbDamageSims.push(new CoreDamageSim(COP_MASS_KG));
       rbDamageRigs.push(new VehicleDamageRig(built.root));
-      rbGroup.add(built.root);
 
-      const body = pw.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -600, 0));
+      const body = pw.world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(0, -640 - k * 10, 0)
+          .setAdditionalMassProperties(COP_MASS_KG, { x: 0, y: 0, z: 0 }, { x: 2100, y: 2350, z: 550 }, { x: 0, y: 0, z: 0, w: 1 })
+          .setLinearDamping(1.35)
+          .setAngularDamping(2.1)
+          .setCcdEnabled(true),
+      );
       const collider = pw.world.createCollider(
-        RAPIER.ColliderDesc.cuboid(0.98, 0.55, 2.3)
-          .setTranslation(0, 0.65, 0)
-          .setFriction(0.4)
+        RAPIER.ColliderDesc.cuboid(0.98, 0.45, 2.3)
+          .setTranslation(0, 0.02, 0)
+          .setDensity(0)
+          .setFriction(0.72) // parked handbrake tire friction on asphalt
           .setRestitution(0.08)
           .setCollisionGroups(GROUP_CAR),
         body,
@@ -554,10 +734,17 @@ export class Cops {
       group: rbGroup,
       bodies: rbBodies,
       colliders: rbColliders,
+      carCgRoots: rbCarCgRoots,
       carRoots: rbCarRoots,
       carWorlds: rbCarWorlds,
+      carPrevWorlds: rbCarPrevWorlds,
+      carQuats: rbCarQuats,
+      carPrevQuats: rbCarPrevQuats,
+      carPrevVel: rbCarPrevVel,
+      carHasPrevVel: rbCarHasPrevVel,
       carYaws: rbCarYaws,
       carLats: rbCarLats,
+      cgHeight: rbCgHeight,
       damageSims: rbDamageSims,
       damageRigs: rbDamageRigs,
       lights: rbLights,
@@ -760,12 +947,10 @@ export class Cops {
     this.evadeTimer = 0;
     this.evading = false;
     this.blind = 0;
-    this.gentleTapCd = 6.0;
     this.pullOverRadioCd = 3.5;
     this.pullOverOrderIdx = 0;
     this.roadblockCd = this.heat >= 2 ? 22.0 : 28.0;
     this.lastPullingAwayRadio = 0;
-    this.lastInterceptRadio = -10;
     this.hornPulse = 0.65;
     this.hornCd = 4.0;
     this.hasPrevPlayer = false;
@@ -860,6 +1045,8 @@ export class Cops {
       if (u.root) u.root.visible = false;
       if (u.body) {
         u.body.setTranslation({ x: 0, y: -600, z: 0 }, true);
+        u.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        u.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         u.body.setEnabled(false);
       }
     }
@@ -875,12 +1062,17 @@ export class Cops {
     this.roadblock.detourPts = [];
     this.roadblock.chevrons.visible = false;
     this.roadblock.group.visible = false;
+    for (const cgR of this.roadblock.carCgRoots) cgR.visible = false;
     for (const sim of this.roadblock.damageSims) sim.reset();
     for (const rig of this.roadblock.damageRigs) rig.clear();
     for (const l of this.roadblock.lights) updatePoliceLights(l, 0, false);
-    for (const b of this.roadblock.bodies) {
-      b.setTranslation({ x: 0, y: -600, z: 0 }, true);
+    for (let k = 0; k < this.roadblock.bodies.length; k++) {
+      const b = this.roadblock.bodies[k];
+      b.setTranslation({ x: 0, y: -640 - k * 10, z: 0 }, true);
+      b.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      b.setAngvel({ x: 0, y: 0, z: 0 }, true);
       b.setEnabled(false);
+      this.roadblock.carHasPrevVel[k] = false;
     }
   }
 
@@ -955,16 +1147,28 @@ export class Cops {
       const l = ROADBLOCK_LAYOUTS[k];
       const wx = rb.world.x + l.x * cosY + l.z * sinY;
       const wz = rb.world.z - l.x * sinY + l.z * cosY;
+      const gy = this.groundAt(wx, wz, rb.world.y + 18, 40) ?? rb.world.y;
+      const cgY = gy + rb.cgHeight;
       const wyaw = blockYaw + l.yaw;
-      rb.carWorlds[k].set(wx, rb.world.y, wz);
+      q.setFromAxisAngle(up, wyaw);
+      rb.carWorlds[k].set(wx, cgY, wz);
+      rb.carPrevWorlds[k].set(wx, cgY, wz);
+      rb.carQuats[k].copy(q);
+      rb.carPrevQuats[k].copy(q);
+      rb.carPrevVel[k].set(0, 0, 0);
+      rb.carHasPrevVel[k] = false;
       rb.carYaws[k] = wyaw;
       rb.carLats[k] = (wx - roadCenter.x) * r.x + (wz - roadCenter.z) * r.z;
       rb.damageSims[k].reset();
       rb.damageRigs[k].clear();
-      q.setFromAxisAngle(up, wyaw);
+      rb.carCgRoots[k].position.set(wx, cgY, wz);
+      rb.carCgRoots[k].quaternion.copy(q);
+      rb.carCgRoots[k].visible = true;
       rb.bodies[k].setEnabled(true);
-      rb.bodies[k].setTranslation({ x: wx, y: rb.world.y, z: wz }, true);
+      rb.bodies[k].setTranslation({ x: wx, y: cgY, z: wz }, true);
       rb.bodies[k].setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+      rb.bodies[k].setLinvel({ x: 0, y: 0, z: 0 }, true);
+      rb.bodies[k].setAngvel({ x: 0, y: 0, z: 0 }, true);
     }
 
     const topThreeMustPunch = isRace && playerRank >= 1 && playerRank <= 3 && Math.abs(guessLat) < 1.5;
@@ -1096,138 +1300,148 @@ export class Cops {
   }
 
   /**
-   * After `pw.world.step()`: share player collisions with active police patrol units and roadblock cruisers.
-   * Mirrors `AiTraffic.afterStep`: player keeps half the solver velocity change, the police cruiser takes the
-   * other half as longitudinal/lateral shove + yaw spin + exact `CoreDamageSim` crash damage & GPU vertex dents!
+   * 400 Hz physics tick (called BEFORE `pw.world.step()` inside the physics loop):
+   *  - Steps every active Police Interceptor through its REAL C++20 rs_core CoreCar + dynamic Rapier CarBody!
+   *  - Reads real dynamic rigid-body pose & velocity of roadblock cruisers and feeds real delta-v impulses into CoreDamageSim!
+   *  - Eliminates all 30/60 Hz kinematic teleporting glitches and gives 100% Newton's-3rd-law & damage parity with the player!
    */
-  afterStep(
-    playerCollider: RAPIER.Collider,
-    playerBody: RAPIER.RigidBody,
-    preV: THREE.Vector3,
-    preW: THREE.Vector3,
-  ): boolean {
-    if (!this.active || !this.pw) return false;
-    const world = this.pw.world;
-    const p = playerBody.translation();
-    const stepDt = Math.max(1 / 400, Math.min(0.05, world.timestep || 1 / 400));
+  physicsTick(dt: number) {
+    if (!this.active && !this.roadblock?.active) return;
+    const safeDt = Math.max(1e-4, Math.min(0.05, dt));
 
-    // 1. Check active patrol units within 8 m
-    let hitUnit: PatrolUnit | null = null;
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u.active || !u.collider) continue;
-      const dx = p.x - u.world.x;
-      const dz = p.z - u.world.z;
-      if (dx * dx + dz * dz > 64) continue;
-      let touching = false;
-      world.contactPair(playerCollider, u.collider, (m) => {
-        if (m.numContacts() > 0) touching = true;
-      });
-      if (touching) {
-        hitUnit = u;
-        break;
+    // 1. Step active Police Interceptors via real C++20 rs_core + dynamic Rapier CarBody
+    if (this.active) {
+      for (let i = 0; i < this.units.length; i++) {
+        const u = this.units[i];
+        if (!u.active || !u.carBody || !u.body || !u.body.isEnabled()) continue;
+
+        const bp = u.body.translation();
+        const br = u.body.rotation();
+        const bv = u.body.linvel();
+        u.prevWorld.copy(u.world);
+        u.prevQuat.copy(u.quat);
+        u.world.set(bp.x, bp.y, bp.z);
+        u.quat.set(br.x, br.y, br.z, br.w);
+        u.velX = bv.x;
+        u.velZ = bv.z;
+        u.speed = Math.hypot(bv.x, bv.z);
+        u.yaw = Math.atan2(2 * (br.w * br.y + br.x * br.z), 1 - 2 * (br.y * br.y + br.x * br.x));
+
+        // Project real dynamic world pose onto route lane (planner sensor ONLY — never teleports!)
+        u.s = this.nearest(u.world, u.s);
+        const ci = this.lane.idx(u.s);
+        const center = this.lane.pts[ci];
+        const right = this.lane.right[ci];
+        u.lat = (u.world.x - center.x) * right.x + (u.world.z - center.z) * right.z;
+
+        // Poll real C++20 rs_core Damage at ~50 Hz
+        if (u.core && ++u.damageTick % 8 === 0) {
+          const d = u.core.damage();
+          u.lastDamage = d;
+          if (d.totaled && !u.wrecked) {
+            this.markUnitDisabled(u);
+            if (!this.active) return;
+          }
+        }
+
+        const ct = this.ctrlTargetScratch;
+        ct.aimX = u.aimX;
+        ct.aimZ = u.aimZ;
+        ct.targetSpeed = u.wrecked ? 0 : u.targetSpeed;
+        ct.wheelbaseM = this.policeWheelbaseM;
+        ct.maxSteerRad = this.policeMaxSteerRad;
+        ct.holdBrake = false;
+        ct.wrecked = u.wrecked;
+        ct.maxThrottle = 1.0;
+        ct.wallEscapeSign = u.lat > 0 ? 1 : -1;
+
+        const res = computeVehicleControls(u.carBody, u.driver, ct, safeDt, this.ctrlResScratch);
+        u.carBody.tick(u.driver.raw, AI_VEHICLE_ASSISTS);
+
+        // Only if rolled upside-down or completely wedged for > 4.5 s (and NOT totaled), gently upright keeping all damage!
+        if (res.needsRecovery && !u.wrecked) {
+          const room = this.lane.roomInto(u.s, this.roomScratch);
+          u.lat = Math.max(-room.left + 1.0, Math.min(room.right - 1.0, u.lat * 0.5));
+          u.speed = 0;
+          this.placeUnit(u, true);
+          resetAiDriverState(u.driver);
+        }
       }
     }
 
-    if (hitUnit) {
-      const u = hitUnit;
-      const lv = playerBody.linvel();
-      const av = playerBody.angvel();
-      const dvx = lv.x - preV.x;
-      const dvz = lv.z - preV.z;
-      const dv = Math.hypot(dvx, dvz);
-      if (dv < 0.02) return true;
-
-      // Split velocity change realistically (player keeps half, cruiser takes the other half)
-      this.tmpLin.x = (preV.x + lv.x) * 0.5;
-      this.tmpLin.y = lv.y;
-      this.tmpLin.z = (preV.z + lv.z) * 0.5;
-      this.tmpAng.x = (preW.x + av.x) * 0.5;
-      this.tmpAng.y = (preW.y + av.y) * 0.5;
-      this.tmpAng.z = (preW.z + av.z) * 0.5;
-      playerBody.setLinvel(this.tmpLin, true);
-      playerBody.setAngvel(this.tmpAng, true);
-
-      // Apply the cruiser's half in its own frame
-      const ci = this.lane.idx(u.s);
-      const right = this.lane.right[ci];
-      const sinY = Math.sin(u.yaw);
-      const cosY = Math.cos(u.yaw);
-      const fwdX = sinY;
-      const fwdZ = cosY;
-      const rx = -dvx * 0.5;
-      const rz = -dvz * 0.5;
-      const along = rx * fwdX + rz * fwdZ;
-      const across = rx * right.x + rz * right.z;
-      u.speed = Math.max(0, u.speed + along);
-      u.latV += across;
-
-      const wx = p.x - u.world.x;
-      const wz = p.z - u.world.z;
-      const lever = Math.max(-1, Math.min(1, (wx * fwdX + wz * fwdZ) / 2.2));
-      u.yawRate += across * lever * 0.55;
-
-      // Model-space impact point (+Z = front, +X = left)
-      const lz = Math.max(-2.3, Math.min(2.3, wx * fwdX + wz * fwdZ));
-      const lx = Math.max(-0.98, Math.min(0.98, wx * cosY - wz * sinY));
-      const ly = 0.55;
-      const hitRes = u.damageSim.addImpact(dv * 0.5, lx, ly, lz, stepDt, 1);
-      if (hitRes) {
-        if (u.root && u.damageRig) {
-          u.root.updateMatrixWorld(true);
-          u.damageRig.applyHit(u.damageSim, hitRes, u.root, this.vfx);
-        }
-        if (hitRes.justTotaled || (u.damageSim.totaled && !u.wrecked)) {
-          this.markUnitDisabled(u);
-        }
-      }
-      return true;
-    }
-
-    // 2. Check active roadblock cruisers within 8 m
+    // 2. Track dynamic Roadblock Cruisers: read real Rapier body poses & feed real impact delta-v into CoreDamageSim!
     const rb = this.roadblock;
     if (rb?.active) {
-      for (let k = 0; k < rb.colliders.length; k++) {
-        const w = rb.carWorlds[k];
-        const dx = p.x - w.x;
-        const dz = p.z - w.z;
-        if (dx * dx + dz * dz > 64) continue;
-        let touching = false;
-        world.contactPair(playerCollider, rb.colliders[k], (m) => {
-          if (m.numContacts() > 0) touching = true;
-        });
-        if (!touching) continue;
+      for (let k = 0; k < rb.bodies.length; k++) {
+        const body = rb.bodies[k];
+        if (!body.isEnabled()) continue;
+        const bp = body.translation();
+        const br = body.rotation();
+        const bv = body.linvel();
+        rb.carPrevWorlds[k].copy(rb.carWorlds[k]);
+        rb.carPrevQuats[k].copy(rb.carQuats[k]);
+        rb.carWorlds[k].set(bp.x, bp.y, bp.z);
+        rb.carQuats[k].set(br.x, br.y, br.z, br.w);
+        rb.carYaws[k] = Math.atan2(2 * (br.w * br.y + br.x * br.z), 1 - 2 * (br.y * br.y + br.x * br.x));
 
-        const lv = playerBody.linvel();
-        const av = playerBody.angvel();
-        const dvx = lv.x - preV.x;
-        const dvz = lv.z - preV.z;
-        const dv = Math.hypot(dvx, dvz);
-        if (dv < 0.02) return true;
-
-        this.tmpLin.x = (preV.x + lv.x) * 0.5;
-        this.tmpLin.y = lv.y;
-        this.tmpLin.z = (preV.z + lv.z) * 0.5;
-        this.tmpAng.x = (preW.x + av.x) * 0.5;
-        this.tmpAng.y = (preW.y + av.y) * 0.5;
-        this.tmpAng.z = (preW.z + av.z) * 0.5;
-        playerBody.setLinvel(this.tmpLin, true);
-        playerBody.setAngvel(this.tmpAng, true);
-
-        const wyaw = rb.carYaws[k];
-        const sinY = Math.sin(wyaw);
-        const cosY = Math.cos(wyaw);
-        const lz = Math.max(-2.3, Math.min(2.3, dx * sinY + dz * cosY));
-        const lx = Math.max(-0.98, Math.min(0.98, dx * cosY - dz * sinY));
-        const hitRes = rb.damageSims[k].addImpact(dv * 0.5, lx, 0.55, lz, stepDt, 1);
-        if (hitRes && rb.carRoots[k] && rb.damageRigs[k]) {
-          rb.carRoots[k].updateMatrixWorld(true);
-          rb.damageRigs[k].applyHit(rb.damageSims[k], hitRes, rb.carRoots[k], this.vfx);
+        if (rb.carHasPrevVel[k]) {
+          const pv = rb.carPrevVel[k];
+          const dvx = bv.x - pv.x;
+          const dvz = bv.z - pv.z;
+          const dv = Math.hypot(dvx, dvz);
+          if (dv > 0.65) {
+            // Convert impulse direction into local model frame (+Z front, +X left) to dent the struck panel accurately
+            this.tmpInvQ.set(br.x, br.y, br.z, br.w).invert();
+            this.tmpVec.set(-dvx, 0, -dvz).normalize().applyQuaternion(this.tmpInvQ);
+            const lx = THREE.MathUtils.clamp(this.tmpVec.x * 0.98, -0.98, 0.98);
+            const lz = THREE.MathUtils.clamp(this.tmpVec.z * 2.3, -2.3, 2.3);
+            const hitRes = rb.damageSims[k].addImpact(dv, lx, 0.55, lz, safeDt, 1);
+            if (hitRes && rb.carRoots[k] && rb.damageRigs[k]) {
+              rb.carCgRoots[k].position.copy(rb.carWorlds[k]);
+              rb.carCgRoots[k].quaternion.copy(rb.carQuats[k]);
+              rb.carCgRoots[k].updateMatrixWorld(true);
+              rb.damageRigs[k].applyHit(rb.damageSims[k], hitRes, rb.carRoots[k], this.vfx);
+            }
+          }
         }
-        return true;
+        rb.carPrevVel[k].set(bv.x, bv.y, bv.z);
+        rb.carHasPrevVel[k] = true;
       }
     }
+  }
 
+  /**
+   * Smoothly interpolate Police Interceptors & dynamic Roadblock Cruisers at render frame rate (`alpha` in 0..1).
+   */
+  renderSync(alpha: number) {
+    if (this.active) {
+      for (const u of this.units) {
+        if (!u.active || !u.root) continue;
+        u.root.position.lerpVectors(u.prevWorld, u.world, alpha);
+        u.root.quaternion.slerpQuaternions(u.prevQuat, u.quat, alpha);
+        u.root.visible = true;
+      }
+    }
+    const rb = this.roadblock;
+    if (rb?.active) {
+      for (let k = 0; k < rb.carCgRoots.length; k++) {
+        rb.carCgRoots[k].position.lerpVectors(rb.carPrevWorlds[k], rb.carWorlds[k], alpha);
+        rb.carCgRoots[k].quaternion.slerpQuaternions(rb.carPrevQuats[k], rb.carQuats[k], alpha);
+        rb.carCgRoots[k].visible = true;
+      }
+    }
+  }
+
+  /**
+   * No-op retained for call-site compatibility: Police Interceptors and Roadblock Cruisers are now REAL dynamic
+   * Rapier rigid bodies, so Rapier solves 100% real Newton's-3rd-law collisions with the player, AI, traffic & walls!
+   */
+  afterStep(
+    _playerCollider: RAPIER.Collider,
+    _playerBody: RAPIER.RigidBody,
+    _preV: THREE.Vector3,
+    _preW: THREE.Vector3,
+  ): boolean {
     return false;
   }
 
@@ -1293,7 +1507,6 @@ export class Cops {
     }
 
     this.t += safeDt;
-    this.gentleTapCd = Math.max(0, this.gentleTapCd - safeDt);
     this.pullOverRadioCd = Math.max(0, this.pullOverRadioCd - safeDt);
     this.roadblockCd -= safeDt;
     this.hornCd = Math.max(0, this.hornCd - safeDt);
@@ -1323,9 +1536,6 @@ export class Cops {
     const playerLat = (playerPos.x - pCenter.x) * pRight.x + (playerPos.z - pCenter.z) * pRight.z;
     const playerSpeedMs = kmh / 3.6;
 
-    // Realistic base interceptor acceleration (8.5..10.5 m/s²) and corner grip (mu = 1.12), scaled by damage per unit
-    const baseAccel = Math.min(10.5, 8.5 + (this.heat - 1) * 0.5);
-
     let minDist = Infinity;
     let closestUnit: PatrolUnit | null = null;
     let closeUnitCount = 0;
@@ -1335,51 +1545,18 @@ export class Cops {
       const u = this.units[uIdx];
       if (!u.active) continue;
 
-      // Step exact CoreDamageSim timers (overheat smoulder, fire, headlight flicker)
-      u.damageSim.step(safeDt);
-      if (u.damageSim.totaled && !u.wrecked) {
-        this.markUnitDisabled(u);
-        if (!this.active) return;
+      // Sync exact C++20 rs_core damage -> GPU vertex dents, sparks, hood smoke, engine fire, headlight failure
+      if (u.lastDamage && u.root && u.model && u.damageRig) {
+        u.root.updateMatrixWorld(true);
+        u.damageRig.syncCoreDamage(u.lastDamage, safeDt, u.cg, u.model, u.root, this.vfx);
+        if (u.lastDamage.totaled && !u.wrecked) {
+          this.markUnitDisabled(u);
+          if (!this.active) return;
+        }
       }
 
-      const room = this.lane.roomInto(u.s, this.roomScratch);
-
-      // ---- Disabled / Wrecked Police Cruiser: coasts/skids to a smoking stop on the street ----
       if (u.wrecked) {
-        u.latDot = 0;
-        u.latDdot = 0;
-        u.speed = Math.max(0, u.speed - 4.2 * safeDt);
-        let dl = 0;
-        if (u.latV !== 0) {
-          dl = u.latV * safeDt;
-          u.latV -= Math.sign(u.latV) * Math.min(Math.abs(u.latV), 7.0 * safeDt);
-          const minEdge = -room.left - 0.6;
-          const maxEdge = room.right + 0.6;
-          if (u.lat + dl > maxEdge) {
-            dl = maxEdge - u.lat;
-            u.latV = 0;
-            u.speed *= 0.72;
-          } else if (u.lat + dl < minEdge) {
-            dl = minEdge - u.lat;
-            u.latV = 0;
-            u.speed *= 0.72;
-          }
-        }
-        if (u.yawRate !== 0) {
-          u.yawOff += u.yawRate * safeDt;
-          u.yawRate *= Math.exp(-2.2 * safeDt);
-          if (Math.abs(u.yawRate) < 0.002) u.yawRate = 0;
-        }
-        u.steerLean *= Math.exp(-5.0 * safeDt);
-        u.lat += dl;
-        u.s = this.lane.wrap(u.s + u.speed * safeDt);
-        u.prevWorld.copy(u.world);
-        this.lane.at(u.s, u.lat, u.world);
-        u.velX = (u.world.x - u.prevWorld.x) / safeDt;
-        u.velZ = (u.world.z - u.prevWorld.z) / safeDt;
-        if (u.root && u.damageRig) {
-          u.damageRig.updateSmoke(safeDt, u.damageSim, u.root, this.vfx);
-        }
+        u.targetSpeed = 0;
         continue;
       }
 
@@ -1391,54 +1568,19 @@ export class Cops {
         this.lastKnownS = playerS;
         this.lastKnownLat = playerLat;
       }
-      // Target is live playerS while visually locked, otherwise last known position (no omniscient route tracking & NO teleporting ahead!)
+      // Target is live playerS while visually locked, otherwise last known position (no omniscient tracking & NO teleporting!)
       const chaseS = this.visualLocked && !this.evading ? playerS : this.lastKnownS;
       const chaseLat = this.visualLocked && !this.evading ? playerLat : this.lastKnownLat;
       const gapAhead = signedDelta(chaseS, u.s); // > 0 target ahead; < 0 cop ahead
-
-      // Realistic pursuit mistakes: pushing hard into tight corners can cause cops to overcook, slide wide, or crash out!
-      u.mistakeCd = Math.max(0, u.mistakeCd - safeDt);
-      const localCurv = this.optLine.curvAt(u.s + 10);
-      if (
-        !this.evading &&
-        u.mistakeCd <= 0 &&
-        u.speed > 26 &&
-        Math.abs(u.latV) < 0.4 &&
-        localCurv > 0.011
-      ) {
-        const pushRisk = Math.min(1, (u.speed - 25) / 30) * Math.min(1, (localCurv - 0.010) / 0.014);
-        if (Math.random() < pushRisk * 0.42 * safeDt) {
-          u.mistakeCd = 8.5 + Math.random() * 6.0;
-          const slideDir = Math.random() < 0.5 ? 1 : -1;
-          u.latV = slideDir * (6.2 + Math.random() * 5.2);
-          u.yawRate = slideDir * (1.8 + Math.random() * 1.9);
-          u.speed *= 0.86;
-          this.hooks.onRadio?.(
-            u.callsign,
-            `Unit ${u.unitNumber} lost traction pushing the corner! Trying to recover!`,
-            false,
-            'unit_disabled',
-          );
-        }
-      }
 
       const curRoom = this.lane.roomInto(u.s, this.roomScratch);
       const roomLeft = Math.max(1.2, curRoom.left);
       const roomRight = Math.max(1.2, curRoom.right);
 
-      // Per-unit damage-scaled performance (strictly <= 90% of player car's top speed!)
-      const powerScale = u.damageSim.powerScale;
-      const gripScale = u.damageSim.gripScale;
-      const dragScale = u.damageSim.dragScale;
-      const unitTopSpeed = Math.min(
-        copTopSpeed,
-        copTopSpeed * Math.sqrt(Math.max(0.25, powerScale) / Math.max(1, dragScale)),
-      );
-      const maxAccel = baseAccel * powerScale;
-      const maxBrake = 12.2 * gripScale;
-      const cornerMu = 1.12 * gripScale;
-
-      // Multi-point upcoming corner speed lookahead along minimum-curvature racing line
+      // Multi-point upcoming corner speed lookahead (real Pacejka tyres in rs_core enforce the actual grip limit!)
+      const unitTopSpeed = copTopSpeed;
+      const maxBrake = 11.2;
+      const cornerMu = 1.06;
       let cornerLimit = unitTopSpeed;
       const lookDists = [0, 14, 30, 50, 70];
       for (let lk = 0; lk < lookDists.length; lk++) {
@@ -1451,7 +1593,7 @@ export class Cops {
         }
       }
 
-      // Role-based disciplined tactical longitudinal offset (NO aggressive rear-quarter ramming!)
+      // Role-based tactical longitudinal offset
       const wantOffsetS =
         u.role === 'escort'
           ? -6.0
@@ -1464,24 +1606,19 @@ export class Cops {
 
       let targetSpeed: number;
       if (this.evading || !this.visualLocked) {
-        // Searching around last known position: slow down near LKP instead of magically racing down the route
         const distToLkp = Math.abs(signedDelta(this.lastKnownS, u.s));
         targetSpeed = distToLkp < 35
           ? Math.min(unitTopSpeed * 0.42, cornerLimit)
           : Math.min(unitTopSpeed * 0.86, cornerLimit);
       } else if (gapAhead < -22) {
-        // Ahead of the player: maintain steady intercept pace so player can see lights & maneuver cleanly
         const aheadDist = -gapAhead;
         const holdFactor = aheadDist > 85 ? 0.44 : 0.70;
         targetSpeed = Math.min(unitTopSpeed * 0.75, Math.max(15, playerSpeedMs * holdFactor));
       } else if (d > 8) {
-        // Behind target escort slot: accelerate up to strict 90% cap
         targetSpeed = unitTopSpeed;
       } else if (d > -6) {
-        // Alongside / disciplined escort & box-in window: match speed smoothly without surging into bumper
         targetSpeed = Math.min(unitTopSpeed, Math.max(0, playerSpeedMs + d * 0.75));
       } else {
-        // Ahead of player during box-in: ease pace gently to encourage player to slow & pull over
         targetSpeed = Math.max(0, playerSpeedMs - 2.6);
       }
 
@@ -1494,7 +1631,6 @@ export class Cops {
       const lineLookAhead = Math.min(34, 12 + u.speed * 0.45);
       const optLineLat = this.optLine.latAt(u.s + lineLookAhead);
 
-      // Disciplined escort / box-in lateral offset (ALWAYS >= 2.75 m clearance alongside player!)
       let tacticalLat = optLineLat;
       const nearPlayerLong = this.visualLocked && gapAhead > -28 && gapAhead < 48;
       if (!this.evading && nearPlayerLong) {
@@ -1504,20 +1640,15 @@ export class Cops {
         const canLeft = leftTarget >= -roomLeft;
         let escortLat: number;
         if (u.role === 'escort' || u.role === 'backup') {
-          // Lead escort pulls slightly to the clearer side (never directly riding into bumper)
           escortLat = (u.side > 0 ? canRight : !canLeft) ? rightTarget : leftTarget;
         } else {
-          // Intercept / box unit takes the opposite lane with >= 2.75 m safe clearance
           escortLat = (u.side < 0 ? canLeft : !canRight) ? leftTarget : rightTarget;
         }
-        // Blend optimal racing line when > 20 m away; prioritize disciplined escort lane when close
         const proxBlend = Math.max(0, Math.min(1, 1 - Math.abs(gapAhead) / 45));
         tacticalLat = optLineLat * (1 - proxBlend * 0.75) + escortLat * (proxBlend * 0.75);
       }
-      const desiredLat = Math.max(-roomLeft, Math.min(roomRight, tacticalLat + u.damageSim.steerPull));
+      const desiredLat = Math.max(-roomLeft, Math.min(roomRight, tacticalLat));
 
-      // Populate reused FrenetObstacle scratch buffer (zero allocations):
-      // player (strict non-ramming bubble >= 2.75 m), other active/wrecked units, roadblocks, and AI traffic/rivals
       const fObs = this.frenetObsBuf;
       let obsCount = 0;
       const pushFrenetObs = (
@@ -1544,12 +1675,10 @@ export class Cops {
 
       const obsLookAhead = Math.max(42, 22 + u.speed * 1.9);
 
-      // 1. Player car (strict non-ramming bubble)
       if (gapAhead > -12 && gapAhead < obsLookAhead) {
         pushFrenetObs(gapAhead, playerLat, playerSpeedMs, PLAYER_SAFE_LAT, false, true);
       }
 
-      // 2. Other active/wrecked police cruisers
       for (let j = 0; j < this.units.length; j++) {
         if (j === uIdx) continue;
         const ou = this.units[j];
@@ -1560,7 +1689,6 @@ export class Cops {
         }
       }
 
-      // 3. Active roadblock cruisers
       if (this.roadblock?.active) {
         const rbDs = signedDelta(this.roadblock.s, u.s);
         if (rbDs > -14 && rbDs < obsLookAhead + 18) {
@@ -1570,7 +1698,6 @@ export class Cops {
         }
       }
 
-      // 4. AI racers / civilian street traffic
       if (trafficObstacles) {
         for (let k = 0; k < trafficObstacles.length; k++) {
           const to = trafficObstacles[k];
@@ -1590,14 +1717,11 @@ export class Cops {
         if (u.overtakeHoldT <= 0) u.overtakeSide = 0;
       }
 
-      const spun = Math.abs(u.yawOff) > 0.6;
-      const sliding = Math.abs(u.latV) > 0.4 || spun;
-
       const plan = this.frenet.plan(
         {
           d0: u.lat,
-          dDot0: sliding ? 0 : u.latDot,
-          dDdot0: sliding ? 0 : u.latDdot,
+          dDot0: u.latDot,
+          dDdot0: u.latDdot,
           egoV: u.speed,
           desiredLat,
           minLat: -roomLeft,
@@ -1618,108 +1742,27 @@ export class Cops {
         }
         u.overtakeHoldT = 1.4;
       }
+      u.latDot = plan.nextDot;
+      u.latDdot = plan.nextDdot;
 
-      // Smooth longitudinal braking cap from Frenet planner when blocked ahead
       if (Number.isFinite(plan.blockedSpeedCap)) {
         targetSpeed = Math.min(targetSpeed, plan.blockedSpeedCap);
       }
 
-      // STRICT ANTI-REAR-END BRAKING behind the player car so police NEVER ram your rear bumper!
       if (gapAhead > 0 && gapAhead < 22 && Math.abs(u.lat - playerLat) < 2.65) {
         const followSafe = Math.max(0, playerSpeedMs + (gapAhead - 6.8) * 0.95);
         targetSpeed = Math.min(targetSpeed, followSafe);
       }
 
       targetSpeed = Math.min(targetSpeed, cornerLimit, unitTopSpeed);
+      u.targetSpeed = targetSpeed;
 
-      // Spun-out recovery: brake briefly to gather the cruiser up
-      if (spun) targetSpeed = 0;
-
-      // Longitudinal velocity update (smooth acceleration with aero drag falloff, strictly capped at unitTopSpeed <= 90% player max!)
-      const speedFrac = Math.min(0.98, u.speed / Math.max(1, unitTopSpeed));
-      const availAccel = maxAccel * (1 - 0.35 * speedFrac * speedFrac);
-      const dvSpeed = targetSpeed - u.speed;
-      if (dvSpeed > 0) u.speed += Math.min(dvSpeed, availAccel * safeDt);
-      else u.speed += Math.max(dvSpeed, -maxBrake * safeDt);
-      u.speed = Math.max(0, Math.min(unitTopSpeed, u.speed));
-
-      // C2-continuous Frenet lateral movement + crash slide physics (mirrors AiTraffic with wall-impact CoreDamageSim!)
-      let dl: number;
-      if (sliding) {
-        dl = 0;
-        u.latDot *= Math.exp(-6 * safeDt);
-        u.latDdot = 0;
-      } else {
-        dl = plan.nextLat - u.lat;
-        u.latDot = plan.nextDot;
-        u.latDdot = plan.nextDdot;
-        if (u.speed < 0.5) {
-          const sFac = u.speed / 0.5;
-          dl *= sFac;
-          u.latDot *= sFac;
-          u.latDdot *= sFac;
-        }
-      }
-
-      // Smooth visual heading lean driven by C2-continuous Frenet lateral velocity (u.latDot)
-      const targetLean = u.speed > 1.0 && !sliding
-        ? Math.max(-0.26, Math.min(0.26, Math.atan2(u.latDot, Math.max(4, u.speed))))
-        : 0;
-      u.steerLean += (targetLean - u.steerLean) * Math.min(1, safeDt * 8);
-
-      // Sideways crash slide scrubbed by tyres; wall/curb collision applies exact CoreDamageSim damage!
-      if (u.latV !== 0) {
-        dl += u.latV * safeDt;
-        u.latV -= Math.sign(u.latV) * Math.min(Math.abs(u.latV), 7.0 * safeDt);
-        const minEdge = -roomLeft - 0.6;
-        const maxEdge = roomRight + 0.6;
-        const hitRight = u.lat + dl > maxEdge;
-        const hitLeft = u.lat + dl < minEdge;
-        if (hitRight || hitLeft) {
-          const hitDv = Math.abs(u.latV);
-          dl = (hitRight ? maxEdge : minEdge) - u.lat;
-          u.latV = 0;
-          u.latDot = 0;
-          u.latDdot = 0;
-          u.speed *= 0.72;
-          // Model space: +X is left, -X is right
-          const lx = hitRight ? -0.95 : 0.95;
-          const wallHit = u.damageSim.addImpact(hitDv, lx, 0.55, 0.35, safeDt, 2);
-          if (wallHit) {
-            if (u.root && u.damageRig) {
-              u.root.updateMatrixWorld(true);
-              u.damageRig.applyHit(u.damageSim, wallHit, u.root, this.vfx);
-            }
-            if (wallHit.justTotaled || (u.damageSim.totaled && !u.wrecked)) {
-              this.markUnitDisabled(u);
-              if (!this.active) return;
-            }
-          }
-        }
-      }
-
-      if (u.yawRate !== 0 || u.yawOff !== 0) {
-        u.yawOff += u.yawRate * safeDt;
-        u.yawRate *= Math.exp(-2.2 * safeDt);
-        u.yawOff -= u.yawOff * Math.min(1, (spun ? 0.9 : 2.4) * safeDt);
-        if (Math.abs(u.yawOff) < 0.002 && Math.abs(u.yawRate) < 0.002) {
-          u.yawOff = 0;
-          u.yawRate = 0;
-        }
-      }
-
-      u.lat += dl;
-      u.s = this.lane.wrap(u.s + u.speed * safeDt);
-
-      u.prevWorld.copy(u.world);
-      this.lane.at(u.s, u.lat, u.world);
-      u.velX = (u.world.x - u.prevWorld.x) / safeDt;
-      u.velZ = (u.world.z - u.prevWorld.z) / safeDt;
-
-      // Emit hood steam/smoke when engine/cooling is damaged
-      if (u.root && u.damageRig) {
-        u.damageRig.updateSmoke(safeDt, u.damageSim, u.root, this.vfx);
-      }
+      // Pure-pursuit world aim point fed into the 400 Hz rs_core CarBody driver controller!
+      const steerLook = Math.max(7.0, Math.min(28, 6.5 + u.speed * 0.44));
+      const aimLat = Math.max(-roomLeft + 0.4, Math.min(roomRight - 0.4, plan.targetLat));
+      this.lane.at(this.lane.wrap(u.s + steerLook), aimLat, this.tmpVec2);
+      u.aimX = this.tmpVec2.x;
+      u.aimZ = this.tmpVec2.z;
 
       const dist3 = Math.hypot(u.world.x - playerPos.x, u.world.z - playerPos.z);
       if (dist3 < minDist) {
@@ -1731,13 +1774,6 @@ export class Cops {
       // Close-range airhorn / PA attention pulse when closing within 24 m
       if (!this.evading && dist3 < 24 && u.speed > playerSpeedMs + 2.5) {
         this.triggerHorn();
-      }
-
-      // Very gentle low-speed catch-tap ONLY if the cruiser physically catches right beside you while you slow down (< 70 km/h, < 3.8 m)
-      if (!this.evading && dist3 < 3.8 && kmh < 70 && kmh > 6 && this.gentleTapCd <= 0) {
-        const pushDir = u.lat < playerLat ? 1 : -1;
-        this.gentleTapCd = GENTLE_TAP_COOLDOWN;
-        this.hooks.onPitNudge?.(pushDir, 0.12);
       }
     }
 
@@ -1771,10 +1807,12 @@ export class Cops {
         this.applyWreckedLights(u.lights, this.t);
       } else {
         updatePoliceLights(u.lights, this.t, true);
-        if (u.damageRig && u.damageSim.headlightsBroken) {
-          const hf = u.damageRig.headlightFactor(u.damageSim);
-          u.lights.wigWagL.color.multiplyScalar(hf);
-          u.lights.wigWagR.color.multiplyScalar(hf);
+        if (u.damageRig) {
+          const hf = u.damageRig.coreHeadlightFactor();
+          if (hf < 1) {
+            u.lights.wigWagL.color.multiplyScalar(hf);
+            u.lights.wigWagR.color.multiplyScalar(hf);
+          }
         }
       }
     }
@@ -1889,7 +1927,6 @@ export class Cops {
     this.speed = closestUnit.speed;
     this.world.copy(closestUnit.world);
     this.minDist = Number.isFinite(minDist) ? minDist : 999;
-    this.placeUnits(playerPos);
 
     // Compute acoustic Doppler ratio & stereo pan for closest operational unit
     const dx = closestUnit.world.x - playerPos.x;
@@ -2014,34 +2051,56 @@ export class Cops {
       if (u.root) u.root.visible = false;
       if (u.body) {
         u.body.setTranslation({ x: 0, y: -600, z: 0 }, true);
+        u.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        u.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         u.body.setEnabled(false);
       }
       return;
     }
-    this.lane.at(u.s, u.lat, u.world);
-    if (teleport) u.prevWorld.copy(u.world);
+    if (!teleport) return;
+    this.lane.at(u.s, u.lat, this.tmpVec);
+    const gy = this.groundAt(this.tmpVec.x, this.tmpVec.z, this.tmpVec.y + 20, 45) ?? this.tmpVec.y;
+    const cgY = gy + u.cg.y + 0.04;
     const i = this.lane.idx(u.s);
     const r = this.lane.right[i];
-    const roadYaw = Math.atan2(r.z, -r.x);
-    const yaw = roadYaw - u.steerLean - u.yawOff;
+    const yaw = Math.atan2(r.z, -r.x);
     u.yaw = yaw;
-    if (u.root) {
-      u.root.position.set(u.world.x, u.world.y + 0.02, u.world.z);
-      u.root.rotation.y = yaw;
-      u.root.visible = true;
-    }
-    if (u.body) {
-      this.tmpQuat.setFromAxisAngle(this.upAxis, yaw);
-      u.body.setEnabled(true);
-      const pos = { x: u.world.x, y: u.world.y, z: u.world.z };
-      const rot = { x: this.tmpQuat.x, y: this.tmpQuat.y, z: this.tmpQuat.z, w: this.tmpQuat.w };
-      if (teleport) {
-        u.body.setTranslation(pos, true);
-        u.body.setRotation(rot, true);
-      } else {
-        u.body.setNextKinematicTranslation(pos);
-        u.body.setNextKinematicRotation(rot);
+    this.tmpQuat.setFromAxisAngle(this.upAxis, yaw);
+
+    // Initialize lookahead aim point so frame 0 steering points cleanly down the street
+    this.lane.at(this.lane.wrap(u.s + 14), u.lat, this.tmpVec2);
+    u.aimX = this.tmpVec2.x;
+    u.aimZ = this.tmpVec2.z;
+    u.targetSpeed = u.speed;
+
+    if (u.carBody) {
+      u.body!.setEnabled(true);
+      this.tmpVec.y = cgY;
+      u.carBody.place(this.tmpVec, yaw, u.speed);
+      if (u.speed < 0.2) u.carBody.settle(32);
+      const bp = u.body!.translation();
+      const br = u.body!.rotation();
+      u.world.set(bp.x, bp.y, bp.z);
+      u.quat.set(br.x, br.y, br.z, br.w);
+    } else {
+      u.world.set(this.tmpVec.x, cgY, this.tmpVec.z);
+      u.quat.copy(this.tmpQuat);
+      if (u.body) {
+        u.body.setEnabled(true);
+        u.body.setTranslation({ x: u.world.x, y: u.world.y, z: u.world.z }, true);
+        u.body.setRotation({ x: u.quat.x, y: u.quat.y, z: u.quat.z, w: u.quat.w }, true);
+        u.body.setLinvel({ x: Math.sin(yaw) * u.speed, y: 0, z: Math.cos(yaw) * u.speed }, true);
+        u.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
       }
+    }
+    u.prevWorld.copy(u.world);
+    u.prevQuat.copy(u.quat);
+    u.velX = Math.sin(yaw) * u.speed;
+    u.velZ = Math.cos(yaw) * u.speed;
+    if (u.root) {
+      u.root.position.copy(u.world);
+      u.root.quaternion.copy(u.quat);
+      u.root.visible = true;
     }
   }
 

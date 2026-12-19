@@ -1,9 +1,9 @@
-// AI rivals: cars that race the player round the city route. Kinematic Rapier bodies
-// (kinematicPositionBased) driven by Apache-2.0 Minimum-Curvature Optimal Racing Line,
-// C2-Continuous Frenet Quintic Polynomial Trajectory Planner, physics-based adjustable
-// difficulty (+ Adaptive mode), slipstream drafting, single-move inside corner defense,
-// roadblock/wreck avoidance, and exact-parity CoreDamageSim + GPU VehicleDamageRig
-// crash physics & visuals matching the player's car 1:1.
+// AI rivals: cars that race the player round the city route using the EXACT SAME C++20 rs_core
+// Pacejka tyre / 4-wheel suspension / drivetrain / aero / rs::DamageModel physics + real dynamic
+// Rapier CarBody as the player car! Driven by Apache-2.0 Minimum-Curvature Optimal Racing Line,
+// C2-Continuous Frenet Quintic Polynomial Trajectory Planner, Open Grid Neural Driver policy,
+// and closed-loop pure-pursuit pedal/steering control (aiDriver.ts) — zero kinematic rails,
+// zero teleporting, 1:1 Newton's-3rd-law collisions and 1:1 crash damage parity.
 //
 // Modes: 'off' (parked out of sight: free roam and online are just you), 'race' (on the grid,
 // held until go(), then racing), 'cruise' (Free Roam street traffic + spontaneous drag rivals).
@@ -11,16 +11,26 @@
 // black with lights off (night lighting test).
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { GROUP_CAR, GROUP_VIEW, type PhysicsWorld } from './physics/world';
+import { CoreCar, OUT, type Damage } from './physics/core';
+import { CarBody, GROUP_VIEW, type PhysicsWorld } from './physics/world';
+import {
+  AI_VEHICLE_ASSISTS,
+  carShapeFromVisualBox,
+  computeVehicleControls,
+  createAiDriverState,
+  resetAiDriverState,
+  type AiDriverState,
+  type DriverControlResult,
+  type DriverTarget,
+} from './physics/aiDriver';
 import { materialsOf } from './scene/city';
-import { mergeSpinningWheels, mergeStaticMeshes } from './scene/merge';
+import { mergeStaticMeshes } from './scene/merge';
 import { applyPlate } from './scene/plate';
 import { botName } from './username';
 import { createContactShadow, setupCarMaterials, type CarVisualConfig } from './scene/car';
 import { assetUrl, loadGLTF } from './scene/loaders';
 import { drawEarly } from './scene/nyc/breach';
-import { CoreDamageSim, SharedDamageVfx, VehicleDamageRig, type RoadObstacle } from './vehicleDamage';
-import { damageSetupFromCar } from './coreDamageSim';
+import { SharedDamageVfx, VehicleDamageRig, type RoadObstacle } from './vehicleDamage';
 import {
   AdaptiveDifficulty,
   computeMinCurvatureLine,
@@ -57,7 +67,7 @@ export const RIVALS = [
   { skill: 0.81, line:  2.2, push: 0.1, aggression: 0.30, brakingSkill: 0.76, overtakeBoldness: 0.48, apexBias: 0.74 },
 ].map((r, i) => ({ ...r, name: botName(i) }));
 
-const X = new THREE.Vector3(1, 0, 0), UP = new THREE.Vector3(0, 1, 0);
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
 
 /** What the default car can do (from its physics JSON): limits for the speed profiles. */
 export interface CarLimits { mu: number; muX: number; power: number; mass: number; dragArea: number }
@@ -224,13 +234,19 @@ interface AiCar {
   root: THREE.Group;
   model: THREE.Object3D;
   shadow: THREE.Object3D | null;
+  /** Exact same C++20 rs_core WASM vehicle + dynamic Rapier rigid body as the player car! */
+  core: CoreCar;
+  carBody: CarBody;
   body: RAPIER.RigidBody;
-  wheels: { node: THREE.Object3D; rest: THREE.Quaternion }[];
+  collider: RAPIER.Collider;
+  cg: THREE.Vector3;
+  wheelbaseM: number;
+  maxSteerRad: number;
+  driver: AiDriverState;
+  wheels: { node: THREE.Object3D; rest: THREE.Quaternion; restPos: THREE.Vector3; spin: number; off: boolean }[];
   light: THREE.SpotLight | null;
   /** small parts drawn only near the camera (interior, brake discs, calipers, exhaust, plate, underbody) and whether they are shown */
   detail: THREE.Object3D[]; detailOn: boolean;
-  /** merged wheel meshes (merge.ts mergeSpinningWheels): userData.spin = wheel angle */
-  spinners: THREE.Mesh[];
   /** arc length, speed, lateral offset (+ = right of the line), lateral target, preferred line */
   s: number; v: number; lat: number; latTarget: number; line: number;
   /** smooth C2 Frenet lateral kinematics & 25 Hz quintic plan buffer */
@@ -241,12 +257,12 @@ interface AiCar {
   frenetStartDdot: number;
   frenetOut: FrenetPlanResult;
   vprof: number[]; aGrip: number;
-  spin: number; y: number; yTick: number;
+  y: number;
   parked: boolean;
-  /** crash state: sideways slide (m/s, + = right), yaw off the lane heading and its rate (rad, rad/s), synced damage 0..1, out of the race */
+  /** real dynamic slip / yaw / damage telemetry mirrored directly from rs_core */
   latV: number; yawOff: number; yawRate: number; dmg: number; wrecked: boolean;
-  /** exact-parity CoreDamageSim + GPU vertex-shader VehicleDamageRig */
-  damageSim: CoreDamageSim;
+  lastDamage: Damage | null;
+  damageTick: number;
   damageRig: VehicleDamageRig;
   /** driver personality */
   push: number;
@@ -265,7 +281,6 @@ interface AiCar {
   mistakeSign: -1 | 0 | 1;
   mistakeCd: number;
   lineDriftPhase: number;
-  collider: RAPIER.Collider;
   prevPos: THREE.Vector3; prevQuat: THREE.Quaternion;
   pos: THREE.Vector3; quat: THREE.Quaternion;
 }
@@ -320,17 +335,26 @@ export class AiTraffic {
   private playerS = 0;
   private grid: { s: number; lat: number }[] = [];
   private roomScratch = { left: 0, right: 0 };
-  private roomScratch2 = { left: 0, right: 0 };
-  private tmpLin = { x: 0, y: 0, z: 0 };
-  private tmpAng = { x: 0, y: 0, z: 0 };
-  private tmpV = new THREE.Vector3();
-  private tmpLocal = new THREE.Vector3();
-  private tmpInvQ = new THREE.Quaternion();
-  private tmpFwdA = new THREE.Vector3();
+  private aimScratch = new THREE.Vector3();
+  private ctrlTargetScratch: DriverTarget = {
+    aimX: 0,
+    aimZ: 0,
+    targetSpeed: 0,
+    wheelbaseM: 2.65,
+    maxSteerRad: 32 * Math.PI / 180,
+    holdBrake: false,
+    wrecked: false,
+    maxThrottle: 1,
+    wallEscapeSign: 1,
+  };
+  private ctrlResScratch: DriverControlResult = { needsRecovery: false, forwardSpeed: 0, groundSpeed: 0 };
+  private wheelInv = new THREE.Matrix4();
+  private wheelCentre = new THREE.Vector3();
+  private qa = new THREE.Quaternion();
+  private qb = new THREE.Quaternion();
   private obstaclesScratch: RoadObstacle[] = [];
   private simTime = 0;
   private lastUpdateMs = 0;
-  private dt = 1 / 400;
 
   private constructor(private pw: PhysicsWorld, samples: RouteSample[], closed = true) {
     this.lane = new Lane(samples, closed);
@@ -382,8 +406,11 @@ export class AiTraffic {
     if (!count) return ai;
     ai.damageVfx = new SharedDamageVfx(scene);
     const lim = limitsOf(phys);
-    // Same mass, wheel hubs and chassis material as the core gives this car (rs_create), so a rival crumples like the player's car
-    const dmgSetup = damageSetupFromCar(phys);
+    const physJson = JSON.stringify(phys);
+    const wheelbaseM = Math.max(2.0, Number(phys?.chassis?.wheelbase_m) || 2.65);
+    const maxSteerRad = (Math.max(18, Number(phys?.front_axle?.max_steer_deg) || 32) * Math.PI) / 180;
+    const cg = new THREE.Vector3(...cfg.cg_in_model_m);
+    const shape = carShapeFromVisualBox(cfg.collision_box);
     // Prefer dedicated per-car LOD1 (Stage 2, <=25k-60k tris, Meshopt+KTX2), falling back to lod_model / model.
     const gltf = await loadGLTF(assetUrl(cfg.lod1_model ?? cfg.lod_model ?? cfg.model));
     const blackMat = new THREE.MeshStandardMaterial({ name: 'ai_black', color: 0x000000, roughness: 0.6, metalness: 0 });
@@ -392,17 +419,20 @@ export class AiTraffic {
       name: 'ai_black_paint', color: 0x000000, roughness: 0.6, metalness: 0, specularIntensity: 0.2, clearcoat: 0.15, clearcoatRoughness: 0.05,
     });
     const cb = cfg.collision_box;
+    const wn = cfg.wheel_nodes;
+    const wheelOrder = [wn.fl, wn.fr, wn.rl, wn.rr];
     for (let i = 0; i < count; i++) {
       const rival = RIVALS[i % RIVALS.length];
       const model = gltf.scene.clone(true);
       const wheels: AiCar['wheels'] = [];
-      for (const name of Object.values(cfg.wheel_nodes)) {
+      for (const name of wheelOrder) {
         const node = model.getObjectByName(name);
-        if (node) wheels.push({ node, rest: node.quaternion.clone() });
+        if (node) {
+          wheels.push({ node, rest: node.quaternion.clone(), restPos: node.position.clone(), spin: 0, off: false });
+        }
       }
-      // The body follows the lane on the ground, the wheels stay at their modelled hubs: drop the
-      // model so the hub sits at the rolling radius (the modelled tyre is 0.345 m).
-      if (wheels.length) model.position.y = WHEEL_R - wheels[0].node.position.y;
+      // Match CarVisual CG origin exactly: root = dynamic Rapier CG, model offset by -cg so wheels touch road 1:1 with player!
+      model.position.copy(cg).negate();
       if (!black) setupCarMaterials(model, cfg, PAINTS[i % PAINTS.length], false);
       else {
         model.traverse((o) => {
@@ -417,11 +447,8 @@ export class AiTraffic {
       }
       if (new URLSearchParams(location.search).get('merge') !== '0') mergeStaticMeshes(model, wheels.map((w) => w.node));
       applyPlate(model, rival.name);   // #BOT1 on the plate
-      // Construct VehicleDamageRig BEFORE mergeSpinningWheels so wheel_* nodes are skipped by SKIP_DENT_RE
-      // and merged spinning wheel meshes keep their GPU spin positionNode intact!
-      const damageSim = new CoreDamageSim(dmgSetup.massKg, dmgSetup.options);
+      // Construct VehicleDamageRig (skips wheel_* nodes via SKIP_DENT_RE)
       const damageRig = new VehicleDamageRig(model);
-      const spinners = wheels.length === 4 && new URLSearchParams(location.search).get('merge') !== '0' ? mergeSpinningWheels(model, wheels.map((w) => w.node)) : [];
       const detail: THREE.Object3D[] = [];
       const casters: THREE.Mesh[] = [];
       model.traverse((o) => {
@@ -436,25 +463,29 @@ export class AiTraffic {
       root.add(model);
       drawEarly(model);
       let shadow: THREE.Object3D | null = null;
-      if (!black) root.add(shadow = createContactShadow(cb.size_m[0] * 1.22, cb.size_m[2] * 1.16, cb.centre_in_model_m[2]));
+      if (!black) {
+        shadow = createContactShadow(cb.size_m[0] * 1.22, cb.size_m[2] * 1.16, cb.centre_in_model_m[2]);
+        shadow.position.y = 0.016;
+        model.add(shadow);
+      }
       scene.add(root);
-      // Clustered Forward+ unshadowed SpotLight headlight beam per rival: culled in the WGSL compute pass with a tight
-      // cone bounding sphere and skipped completely on CPU when intensity is 0 (free roam / wrecked).
+      // Clustered Forward+ unshadowed SpotLight headlight beam per rival
       let light: THREE.SpotLight | null = null;
       if (!black) {
         light = new THREE.SpotLight(0xfff3e0, AI_BEAM, 42, 0.42, 0.5, 2);
-        light.position.set(0, BEAM_Y, cb.size_m[2] / 2 + 0.15);
-        light.target.position.set(0, -0.8, cb.size_m[2] / 2 + BEAM_AHEAD);
+        light.position.set(0, BEAM_Y - cg.y, cb.size_m[2] / 2 + 0.15 - cg.z);
+        light.target.position.set(0, -0.8 - cg.y, cb.size_m[2] / 2 + BEAM_AHEAD - cg.z);
         root.add(light, light.target);
       }
-      const body = pw.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
-      // Box from 0.15 m (nothing wedges under it) to 1.0 m: BELOW the top of the player's hull (1.2 m).
-      const [sx, , sz] = cb.size_m, [cx, , cz] = cb.centre_in_model_m;
-      const top = 1.0, bottom = 0.15;
-      const collider = pw.world.createCollider(RAPIER.ColliderDesc.cuboid(sx / 2, (top - bottom) / 2, sz / 2).setTranslation(cx, (top + bottom) / 2, cz)
-        .setFriction(0.3).setRestitution(0).setCollisionGroups(GROUP_CAR), body);
+      // REAL C++20 rs_core WASM physics + dynamic Rapier rigid body (100% equal to the player!)
+      const core = new CoreCar(physJson);
+      const carBody = new CarBody(pw, core, shape, cg);
+      carBody.usePatchRays = false; // 4 wheel rays/car (exact same Pacejka/suspension/damage math, 3x cheaper raycasts)
       const car: AiCar = {
-        name: rival.name, root, model, shadow, body, wheels: spinners.length ? [] : wheels, spinners, light, detail, detailOn: true,
+        name: rival.name, root, model, shadow,
+        core, carBody, body: carBody.body, collider: carBody.collider,
+        cg: cg.clone(), wheelbaseM, maxSteerRad, driver: createAiDriverState(),
+        wheels, light, detail, detailOn: true,
         s: 0, v: 0, lat: rival.line, latTarget: rival.line, line: rival.line,
         latDot: 0, latDdot: 0, frenetTimer: FRENET_REPLAN_DT, frenetStartDot: 0, frenetStartDdot: 0,
         frenetOut: {
@@ -466,10 +497,10 @@ export class AiTraffic {
           chosenSide: 0,
           blockedSpeedCap: Infinity,
         },
-        vprof: [], aGrip: rival.skill * 0.6 * lim.muX * G,   // driven wheels carry ~60 % of the weight
-        spin: 0, y: 0, yTick: 0, parked: false,
+        vprof: [], aGrip: rival.skill * 0.6 * lim.muX * G,
+        y: 0, parked: false,
         latV: 0, yawOff: 0, yawRate: 0, dmg: 0, wrecked: false,
-        damageSim, damageRig,
+        lastDamage: null, damageTick: i, damageRig,
         push: rival.push,
         aggression: rival.aggression,
         brakingSkill: rival.brakingSkill,
@@ -485,7 +516,6 @@ export class AiTraffic {
         mistakeSign: 0,
         mistakeCd: 0,
         lineDriftPhase: i * 1.37 + 0.4,
-        collider,
         prevPos: new THREE.Vector3(), prevQuat: new THREE.Quaternion(), pos: new THREE.Vector3(), quat: new THREE.Quaternion(),
       };
       (car as AiCar & { lim: CarLimits }).lim = lim;
@@ -494,6 +524,40 @@ export class AiTraffic {
     ai.rebuildSpeedProfiles();
     ai.setMode('off');
     return ai;
+  }
+
+  /** Sync live weather road water film (mm) to every AI car's rs_core tyre/aquaplaning model (1:1 with player!). */
+  setRoadWater(mm: number) {
+    for (const c of this.cars) c.core.setRoadWater(mm);
+  }
+
+  /** Sync live ISA atmosphere & track temperature to every AI car's rs_core engine & tyre thermal model. */
+  setAtmosphere(airC: number, trackC: number, altitudeM = 15, humidity = 0.5) {
+    for (const c of this.cars) c.core.setAtmosphere(airC, trackC, altitudeM, humidity);
+  }
+
+  /** Sync live street surface class & rain rate to every AI car's rs_core street-surface solver. */
+  setStreetSurface(roadClass = 1, rainMmPerHr = 0, enableMicro = true) {
+    for (const c of this.cars) c.core.setStreetSurface(roadClass, rainMmPerHr, enableMicro);
+  }
+
+  /** Feed nearby vehicles (player, other AI rivals, police cruisers) into every AI car's C++20 3D aero wake solver. */
+  setAeroTraffic(
+    allCars: ReadonlyArray<{ px: number; py: number; pz: number; vx: number; vy: number; vz: number; fx: number; fy: number; fz: number }>,
+    simTimeS: number,
+  ) {
+    if (this.mode === 'off') return;
+    for (const c of this.cars) {
+      if (!c.body.isEnabled()) continue;
+      const nearby: typeof allCars[number][] = [];
+      for (let k = 0; k < allCars.length && nearby.length < 16; k++) {
+        const o = allCars[k];
+        const dx = o.px - c.pos.x, dz = o.pz - c.pos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 2.25 && d2 < 3600) nearby.push(o);
+      }
+      c.core.setAeroTraffic(nearby, simTimeS);
+    }
   }
 
   /** Rebind traffic & rivals to a new city's route during seamless city switching. */
@@ -510,7 +574,6 @@ export class AiTraffic {
       c.s = 0;
       c.v = 0;
       c.y = 0;
-      c.yTick = 0;
       c.latDot = 0;
       c.latDdot = 0;
       c.frenetTimer = FRENET_REPLAN_DT;
@@ -520,8 +583,11 @@ export class AiTraffic {
       c.frenetOut.blockedSpeedCap = Infinity;
       c.dmg = 0;
       c.wrecked = false;
-      c.damageSim.reset();
+      c.lastDamage = null;
+      c.core.repair();
       c.damageRig.clear();
+      resetAiDriverState(c.driver);
+      for (const w of c.wheels) { w.off = false; w.node.visible = true; }
       c.state = 'race';
       c.overtakeSide = 0;
       c.overtakeHoldT = 0;
@@ -561,9 +627,13 @@ export class AiTraffic {
       const active = i < keep || i === this.dragCarIdx;
       c.model.visible = active;
       if (c.shadow) c.shadow.visible = active;
-      if (c.light) c.light.intensity = active ? AI_BEAM * c.damageRig.headlightFactor(c.damageSim) : 0;
+      if (c.light) c.light.intensity = active ? AI_BEAM * c.damageRig.coreHeadlightFactor() : 0;
       c.body.setEnabled(active);
-      if (!active) c.body.setTranslation({ x: 0, y: -500, z: 0 }, true);
+      if (!active) {
+        c.body.setTranslation({ x: 0, y: -500 - 10 * i, z: 0 }, true);
+        c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
     }
   }
 
@@ -573,12 +643,15 @@ export class AiTraffic {
     this.held = mode === 'race';
     this.dragCarIdx = -1;
     this.dragHeld = false;
-    this.reset();
     const on = mode !== 'off';
+    for (const c of this.cars) {
+      c.body.setEnabled(on);
+    }
+    this.reset();
     for (const c of this.cars) {
       c.model.visible = on;
       if (c.shadow) c.shadow.visible = on;
-      if (c.light) c.light.intensity = on ? AI_BEAM * c.damageRig.headlightFactor(c.damageSim) : 0;
+      if (c.light) c.light.intensity = on ? AI_BEAM * c.damageRig.coreHeadlightFactor() : 0;
       c.body.setEnabled(on);
     }
   }
@@ -590,10 +663,41 @@ export class AiTraffic {
     this.dragCarIdx = idx;
     this.dragHeld = held;
     const c = this.cars[idx];
-    if (c && held) c.v = 0;
+    if (c && held) {
+      c.v = 0;
+      c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      c.core.resetMotion(0, 2);
+    }
   }
   releaseDrag() { this.dragHeld = false; }
   endDrag() { this.dragCarIdx = -1; this.dragHeld = false; }
+
+  /** Compute road yaw (rad, +Z forward) at arc length s. */
+  private roadYawAt(s: number, lat: number): number {
+    const s0 = this.lane.closed ? s : Math.max(2.5, Math.min(this.lane.length - 2.5, s));
+    const f = this.lane.at(s0 + 2.5, lat, this.of).sub(this.lane.at(s0 - 2.5, lat, this.b)).setY(0).normalize();
+    return Math.atan2(f.x, f.z);
+  }
+
+  /** Place a dynamic CarBody cleanly onto static ground at `(s, lat)` with exact CG height + suspension settle. */
+  private placeDynamicCar(c: AiCar, groundPos: THREE.Vector3, yaw: number, speed = 0, settle = true) {
+    const cgY = groundPos.y + c.core.info.cgHeight + 0.04;
+    c.pos.set(groundPos.x, cgY, groundPos.z);
+    c.quat.setFromAxisAngle(UP, yaw);
+    c.y = groundPos.y;
+    c.carBody.place(c.pos, yaw, speed);
+    if (settle && speed < 0.2) {
+      c.carBody.settle(48);
+    }
+    const t = c.body.translation(), r = c.body.rotation();
+    c.pos.set(t.x, t.y, t.z);
+    c.quat.set(r.x, r.y, r.z, r.w);
+    c.prevPos.copy(c.pos);
+    c.prevQuat.copy(c.quat);
+    c.root.position.copy(c.pos);
+    c.root.quaternion.copy(c.quat);
+  }
 
   /** Back to the grid (race), cruising offsets (cruise), or out of sight (off). */
   reset() {
@@ -611,16 +715,20 @@ export class AiTraffic {
       }
     }
     const cruiseOffsets = [20, 95, 220, 380, -70];
+    const tmpGround = new THREE.Vector3();
     for (const [i, c] of this.cars.entries()) {
-      c.v = 0; c.parked = false; c.spin = 0;
+      c.v = 0; c.parked = false;
       c.latV = c.yawOff = c.yawRate = c.dmg = 0; c.wrecked = false;
       c.latDot = c.latDdot = 0;
       c.frenetStartDot = c.frenetStartDdot = 0;
       c.frenetTimer = FRENET_REPLAN_DT;
       c.frenetOut.chosenSide = 0;
       c.frenetOut.blockedSpeedCap = Infinity;
-      c.damageSim.reset();
+      c.lastDamage = null;
+      c.core.repair();
       c.damageRig.clear();
+      resetAiDriverState(c.driver);
+      for (const w of c.wheels) { w.off = false; w.spin = 0; w.node.visible = true; w.node.position.copy(w.restPos); w.node.quaternion.copy(w.rest); }
       c.state = 'race';
       c.overtakeSide = 0;
       c.overtakeHoldT = 0;
@@ -634,27 +742,29 @@ export class AiTraffic {
         const g = this.grid[i] ?? { s: 40 + 10 * i, lat: c.line };
         c.s = this.lane.wrap(g.s); c.lat = c.latTarget = g.lat;
         c.frenetOut.targetLat = c.frenetOut.nextLat = g.lat;
-        this.lane.at(c.s, c.lat, c.pos);
-        c.y = this.ground(c.pos.x, c.pos.z, c.pos.y + 30) ?? c.pos.y;
-        c.pos.y = c.y;
-        this.orient(c, 0);
+        this.lane.at(c.s, c.lat, tmpGround);
+        tmpGround.y = this.ground(tmpGround.x, tmpGround.z, tmpGround.y + 30) ?? tmpGround.y;
+        const yaw = this.roadYawAt(c.s, c.lat);
+        this.placeDynamicCar(c, tmpGround, yaw, 0, true);
       } else if (this.mode === 'cruise') {
         const sOff = cruiseOffsets[i % cruiseOffsets.length] ?? 40 * (i + 1);
         c.s = this.lane.wrap(this.playerS + sOff);
         c.lat = c.latTarget = i % 2 === 0 ? 1.8 : -1.8;
         c.frenetOut.targetLat = c.frenetOut.nextLat = c.lat;
         c.v = i === 0 ? 0 : 12 + (i % 3) * 2.5; // car #0 waits near the first light for instant drag challenge
-        this.lane.at(c.s, c.lat, c.pos);
-        c.y = this.ground(c.pos.x, c.pos.z, c.pos.y + 30) ?? c.pos.y;
-        c.pos.y = c.y;
-        this.orient(c, 0);
+        this.lane.at(c.s, c.lat, tmpGround);
+        tmpGround.y = this.ground(tmpGround.x, tmpGround.z, tmpGround.y + 30) ?? tmpGround.y;
+        const yaw = this.roadYawAt(c.s, c.lat);
+        this.placeDynamicCar(c, tmpGround, yaw, c.v, c.v < 0.2);
       } else {
         c.pos.set(0, -500 - 10 * i, 0); c.quat.identity();
+        c.prevPos.copy(c.pos); c.prevQuat.copy(c.quat);
+        c.body.setTranslation(c.pos, true);
+        c.body.setRotation(c.quat, true);
+        c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        c.root.position.copy(c.pos); c.root.quaternion.copy(c.quat);
       }
-      c.prevPos.copy(c.pos); c.prevQuat.copy(c.quat);
-      c.body.setTranslation(c.pos, true);
-      c.body.setRotation(c.quat, true);
-      c.root.position.copy(c.pos); c.root.quaternion.copy(c.quat);
     }
   }
 
@@ -666,19 +776,19 @@ export class AiTraffic {
     c.latDot = c.latDdot = c.frenetStartDot = c.frenetStartDdot = 0;
     c.frenetTimer = FRENET_REPLAN_DT;
     c.frenetOut.blockedSpeedCap = Infinity;
+    resetAiDriverState(c.driver);
+    const groundPos = new THREE.Vector3();
+    let yaw: number;
     if (pose) {
-      c.pos.copy(pose.pos);
-      c.quat.setFromAxisAngle(UP, pose.yaw);
-      c.pos.y = this.ground(c.pos.x, c.pos.z, c.pos.y + 3) ?? c.pos.y;
+      groundPos.copy(pose.pos);
+      groundPos.y = this.ground(groundPos.x, groundPos.z, groundPos.y + 3) ?? groundPos.y;
+      yaw = pose.yaw;
     } else {
-      this.lane.at(c.s, c.lat, c.pos);
-      c.pos.y = this.ground(c.pos.x, c.pos.z, c.pos.y + 30) ?? c.pos.y;
-      this.orient(c, 0);
+      this.lane.at(c.s, c.lat, groundPos);
+      groundPos.y = this.ground(groundPos.x, groundPos.z, groundPos.y + 30) ?? groundPos.y;
+      yaw = this.roadYawAt(c.s, c.lat);
     }
-    c.y = c.pos.y;
-    c.prevPos.copy(c.pos); c.prevQuat.copy(c.quat);
-    c.body.setTranslation(c.pos, true);
-    c.body.setRotation(c.quat, true);
+    this.placeDynamicCar(c, groundPos, yaw, 0, true);
   }
 
   /**
@@ -700,15 +810,6 @@ export class AiTraffic {
     const hit = this.pw.world.castRay(this.ray, len, true,
       RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, GROUP_VIEW);
     return hit ? top - hit.timeOfImpact : null;
-  }
-
-  /** Heading along the lane, plus the angle of any sideways move. */
-  private orient(c: AiCar, latRate: number) {
-    // flat on the road: heading only (yaw), never pitch or roll. Own vectors: f, x and up must not share storage.
-    const s0 = this.lane.closed ? c.s : Math.max(2.5, Math.min(this.lane.length - 2.5, c.s));
-    const f = this.lane.at(s0 + 2.5, c.lat, this.of).sub(this.lane.at(s0 - 2.5, c.lat, this.b)).setY(0).normalize();
-    if (c.v > 0.5 && latRate) f.applyAxisAngle(UP, -Math.atan2(latRate, c.v));
-    c.quat.setFromAxisAngle(UP, Math.atan2(f.x, f.z) - c.yawOff);
   }
 
   /** Arc length of a point near the lane: projection on the 2 m segment around a hint. */
@@ -761,30 +862,6 @@ export class AiTraffic {
     }
     this.obstaclesScratch.length = count;
     return this.obstaclesScratch;
-  }
-
-  /** Apply an exact-parity crash impact via CoreDamageSim + GPU VehicleDamageRig. */
-  private applyDamageImpact(c: AiCar, dv: number, lx: number, ly: number, lz: number, dt: number, sourceId: number) {
-    const hit = c.damageSim.addImpact(dv, lx, ly, lz, dt, sourceId);
-    if (!hit) return;
-    c.dmg = c.damageSim.severity;
-    c.wrecked = c.damageSim.totaled;
-    c.root.position.copy(c.pos);
-    c.root.quaternion.copy(c.quat);
-    c.root.updateMatrixWorld();
-    c.damageRig.applyHit(c.damageSim, hit, c.root, this.damageVfx);
-    if (hit.justTotaled) this.onWreck(c.name);
-  }
-
-  /** Project a world-space contact source onto the AI car's model-space body hull (+Z front, +X left). */
-  private localContactPoint(c: AiCar, wx: number, wy: number, wz: number, out: THREE.Vector3) {
-    this.tmpInvQ.copy(c.quat).invert();
-    out.set(wx - c.pos.x, wy - c.pos.y, wz - c.pos.z).applyQuaternion(this.tmpInvQ);
-    const scale = Math.max(Math.abs(out.x) / 0.95, Math.abs(out.z) / 2.25, 1);
-    out.x /= scale;
-    out.z /= scale;
-    out.y = Math.max(0.35, Math.min(1.05, 0.55 + out.y * 0.25));
-    return out;
   }
 
   /**
@@ -1085,9 +1162,9 @@ export class AiTraffic {
   /** One physics tick (before world.step()). player = the player's chassis position. */
   tick(dt: number, player: { x: number; y: number; z: number }, extraObstacles?: readonly RoadObstacle[]) {
     if (this.mode === 'off') return;
-    this.dt = dt;
-    this.simTime += dt;
-    this.playerV = this.player.lengthSq() === 0 ? 0 : Math.hypot(player.x - this.player.x, player.z - this.player.z) / dt;
+    const safeDt = Math.max(1e-4, Math.min(0.05, dt));
+    this.simTime += safeDt;
+    this.playerV = this.player.lengthSq() === 0 ? 0 : Math.hypot(player.x - this.player.x, player.z - this.player.z) / safeDt;
     this.player.set(player.x, player.y, player.z);
     this.playerS = this.sOf(player, this.playerS);
     const playerLat = this.latOf(this.player, this.playerS);
@@ -1103,7 +1180,6 @@ export class AiTraffic {
         leads[lc++] = this.arcDelta(rc.s, this.playerS);
       }
       if (lc > 0) {
-        // Insertion sort tiny array (<= 5 rivals) with zero allocations
         for (let a = 1; a < lc; a++) {
           const v = leads[a];
           let b = a - 1;
@@ -1115,7 +1191,7 @@ export class AiTraffic {
         }
         const mid = lc >> 1;
         const playerLeadM = lc % 2 === 1 ? leads[mid] : 0.5 * (leads[mid - 1] + leads[mid]);
-        if (this.adaptive.sample(dt, playerLeadM)) {
+        if (this.adaptive.sample(safeDt, playerLeadM)) {
           this.diffProfile = difficultyProfile(this.adaptive.effectivePct);
           this.rebuildSpeedProfiles();
         }
@@ -1124,18 +1200,49 @@ export class AiTraffic {
 
     for (let carIdx = 0; carIdx < nCars; carIdx++) {
       const c = this.cars[carIdx];
-      c.prevPos.copy(c.pos); c.prevQuat.copy(c.quat);
+      if (!c.body.isEnabled()) continue;
 
-      // Step exact-parity damage simulation (headlight flicker countdown, overheat smoulder -> fire)
-      c.damageSim.step(dt);
-      c.dmg = c.damageSim.severity;
-      c.wrecked = c.damageSim.totaled;
+      // Read REAL dynamic Rapier rigid body state from the previous world.step()!
+      const bp = c.body.translation();
+      const br = c.body.rotation();
+      const bv = c.body.linvel();
+      const bw = c.body.angvel();
+      c.prevPos.copy(c.pos);
+      c.prevQuat.copy(c.quat);
+      c.pos.set(bp.x, bp.y, bp.z);
+      c.quat.set(br.x, br.y, br.z, br.w);
+      c.y = bp.y - c.core.info.cgHeight;
 
-      // Headlight beam intensity: fades near player & past 90 m, AND multiplies by exact-parity headlightFactor (2 s flicker -> dead)
+      // Project real dynamic position onto route lane (sensor/planner only — NEVER teleports the car!)
+      c.s = this.sOf(c.pos, c.s);
+      c.lat = this.latOf(c.pos, c.s);
+      const laneIdx = this.lane.idx(c.s);
+      const laneRight = this.lane.right[laneIdx];
+      c.v = Math.hypot(bv.x, bv.z);
+      c.latV = bv.x * laneRight.x + bv.z * laneRight.z;
+      c.yawRate = bw.y;
+      const roadYaw = Math.atan2(laneRight.z, -laneRight.x);
+      const carYaw = Math.atan2(2 * (br.w * br.y + br.x * br.z), 1 - 2 * (br.y * br.y + br.x * br.x));
+      let dyaw = roadYaw - carYaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      c.yawOff = dyaw;
+
+      // Poll real C++20 rs_core Damage at ~50 Hz (zero discrepancy with player!)
+      if (++c.damageTick % 8 === 0) {
+        const d = c.core.damage();
+        c.lastDamage = d;
+        c.dmg = d.severity;
+        const wasWrecked = c.wrecked;
+        c.wrecked = d.totaled;
+        if (d.totaled && !wasWrecked) this.onWreck(c.name);
+      }
+
+      // Headlight beam intensity: fades near player & past 90 m, AND multiplies by exact-parity coreHeadlightFactor
       if (c.light) {
         const dp2 = (c.pos.x - player.x) ** 2 + (c.pos.z - player.z) ** 2;
-        const hlFactor = c.damageRig.headlightFactor(c.damageSim);
-        if ((c.wrecked && c.damageSim.headlightFlickerT <= 0) || dp2 > 90 * 90 || hlFactor <= 0) {
+        const hlFactor = c.damageRig.coreHeadlightFactor();
+        if (dp2 > 90 * 90 || hlFactor <= 0) {
           c.light.intensity = 0;
         } else {
           const fw = this.a.set(0, 0, 1).applyQuaternion(c.quat);
@@ -1147,35 +1254,19 @@ export class AiTraffic {
       }
 
       const isDragOpponent = this.mode === 'cruise' && carIdx === this.dragCarIdx;
-      const still = c.v < 0.05 && Math.abs(c.latV) < 0.05 && Math.abs(c.yawRate) < 0.02;
-      if (this.held || (isDragOpponent && this.dragHeld) || ((c.parked || c.wrecked) && still)) {
-        c.body.setNextKinematicTranslation(c.pos);
-        c.body.setNextKinematicRotation(c.quat);
-        continue;
-      }
+      const holdBrake = this.held || (isDragOpponent && this.dragHeld) || c.parked;
+      const driven = !holdBrake && !c.wrecked;
 
-      const i = this.lane.idx(c.s);
-      const driven = !c.parked && !c.wrecked;
-      const spun = Math.abs(c.yawOff) > 0.6;
-
-      // Exact-parity damage scaling on cornering grip & top speed (powerScale -> 0.25 limp-home floor, gripScale -> 0.55)
-      const gripScale = c.damageSim.gripScale;
-      const powerScale = c.damageSim.powerScale;
-      const dragScale = c.damageSim.dragScale;
-      const paceDamageMul = Math.sqrt(gripScale) * (0.4 + 0.6 * powerScale);
-
-      let target = driven && !spun ? c.vprof[(i + 1) % this.lane.n] * paceDamageMul : 0;
+      let targetSpeed = driven ? c.vprof[(laneIdx + 1) % this.lane.n] : 0;
       const isCruise = this.mode === 'cruise' && !isDragOpponent;
       if (isCruise) {
-        // Free Roam cruising traffic: chill 45-65 km/h street speed, pausing briefly when the player pulls up side-by-side
         const cruiseV = 13.5 + (carIdx % 3) * 2.4;
         const distPlayer = Math.hypot(c.pos.x - player.x, c.pos.z - player.z);
         const sideBySide = distPlayer < 14 && this.playerV < 6.5;
-        target = driven && !spun ? (sideBySide ? 0 : Math.min(target, cruiseV)) : 0;
-      } else if (this.mode === 'race' && driven && !spun) {
-        // Realistic human pressure mistakes on lower difficulties (never catastrophic, never rubber-banded)
-        if (c.mistakeTimer > 0) c.mistakeTimer = Math.max(0, c.mistakeTimer - dt);
-        if (c.mistakeCd > 0) c.mistakeCd = Math.max(0, c.mistakeCd - dt);
+        targetSpeed = driven ? (sideBySide ? 0 : Math.min(targetSpeed, cruiseV)) : 0;
+      } else if (this.mode === 'race' && driven) {
+        if (c.mistakeTimer > 0) c.mistakeTimer = Math.max(0, c.mistakeTimer - safeDt);
+        if (c.mistakeCd > 0) c.mistakeCd = Math.max(0, c.mistakeCd - safeDt);
         if (
           this.diffProfile.mistakeRate > 0
           && c.mistakeTimer <= 0
@@ -1183,29 +1274,27 @@ export class AiTraffic {
           && this.player.lengthSq() > 0.01
         ) {
           const pGap = Math.abs(this.arcDelta(c.s, this.playerS));
-          if (pGap < 14 && this.lane.curv[i] > 0.008 && Math.random() < this.diffProfile.mistakeRate * dt) {
+          if (pGap < 14 && this.lane.curv[laneIdx] > 0.008 && Math.random() < this.diffProfile.mistakeRate * safeDt) {
             c.mistakeTimer = 0.7;
             c.mistakeCd = 6.0;
             const sCurv = this.lane.signedCurv(c.s, -4, 22);
-            c.mistakeSign = sCurv >= 0 ? -1 : 1; // run slightly wide toward outside of the turn
+            c.mistakeSign = sCurv >= 0 ? -1 : 1;
           }
         }
         if (c.mistakeTimer > 0) {
-          target *= 0.94;
+          targetSpeed *= 0.94;
         }
       }
 
       const room = this.lane.roomInto(c.s, this.roomScratch);
-      let draftBonus = false;
       this.neuralBoost.speedMul = 1;
       this.neuralBoost.accelMul = 1;
       this.neuralBoost.latNudge = 0;
-      if (driven && !spun) {
-        draftBonus = this.planFrenetLane(c, carIdx, i, dt, target, room, isCruise, playerLat, extraObstacles);
-        if (!isCruise) target *= this.neuralBoost.speedMul;
-        // Clean longitudinal speed cap when directly boxed in behind a slower vehicle or hard block
+      if (driven) {
+        this.planFrenetLane(c, carIdx, laneIdx, safeDt, targetSpeed, room, isCruise, playerLat, extraObstacles);
+        if (!isCruise) targetSpeed *= this.neuralBoost.speedMul;
         if (c.frenetOut.blockedSpeedCap < Infinity) {
-          target = Math.min(target, c.frenetOut.blockedSpeedCap);
+          targetSpeed = Math.min(targetSpeed, c.frenetOut.blockedSpeedCap);
         }
       } else {
         c.latTarget = Math.max(-room.left, Math.min(room.right, c.lat));
@@ -1214,157 +1303,33 @@ export class AiTraffic {
         c.frenetOut.blockedSpeedCap = Infinity;
       }
 
-      // Longitudinal dynamics: exact-parity powerScale, gripScale, dragScale + diffProfile.accelUtil + 3.5% straight-line draft tow
-      const lim = (c as AiCar & { lim: CarLimits }).lim;
-      const drag = (0.5 * 1.2 * lim.dragArea * dragScale * c.v * c.v) / lim.mass;
-      const effPower = lim.power * powerScale * (draftBonus ? 1.035 : 1.0) * (isCruise ? 1.0 : this.neuralBoost.accelMul);
-      const effGrip = c.aGrip * gripScale;
-      const accelUtil = isCruise ? 1.0 : this.diffProfile.accelUtil;
-      const acc = Math.max(0.2 * powerScale, (Math.min(effGrip, effPower / (lim.mass * Math.max(3, c.v))) - drag) * accelUtil);
-      const brakeDecel = driven ? Math.max(11.2, lim.muX * G) * gripScale : 3.5;
-      c.v = target > c.v ? Math.min(target, c.v + acc * dt) : Math.max(target, c.v - brakeDecel * dt);
+      // Pure-pursuit world aim point along the Frenet-planned lane at speed-adaptive lookahead
+      const lookAhead = Math.max(6.5, Math.min(26, 6.0 + c.v * 0.42));
+      const aimLat = Math.max(-room.left + 0.4, Math.min(room.right - 0.4, c.latTarget));
+      this.lane.at(this.lane.wrap(c.s + lookAhead), aimLat, this.aimScratch);
 
-      // Lateral dynamics: silky-smooth C2 Frenet velocity integration + subtle asymmetric front-wheel steerPull bias
-      const sliding = Math.abs(c.latV) > 0.4 || spun || !driven;
-      if (sliding) {
-        c.latDot = c.latDdot = c.frenetStartDot = c.frenetStartDdot = 0;
-        c.frenetTimer = FRENET_REPLAN_DT;
-      }
-      const lowSpeedScale = Math.min(1, c.v / 1.0);
-      let dl = sliding ? 0 : c.latDot * Math.sqrt(gripScale) * lowSpeedScale * dt;
-      if (!sliding) {
-        if (dl > 0 && c.lat + dl > room.right) {
-          dl = Math.max(0, room.right - c.lat);
-          if (c.latDot > 0) c.latDot = 0;
-        } else if (dl < 0 && c.lat + dl < -room.left) {
-          dl = Math.min(0, -room.left - c.lat);
-          if (c.latDot < 0) c.latDot = 0;
-        }
-      }
-      if (driven && !spun && c.v > 2 && c.damageSim.steerPull !== 0) {
-        dl += c.damageSim.steerPull * Math.min(1, c.v / 18) * 1.1 * dt;
-      }
-      const steerRate = dl / dt;   // heading leans into intentional lane changes, not crash slides
+      const ct = this.ctrlTargetScratch;
+      ct.aimX = this.aimScratch.x;
+      ct.aimZ = this.aimScratch.z;
+      ct.targetSpeed = targetSpeed;
+      ct.wheelbaseM = c.wheelbaseM;
+      ct.maxSteerRad = c.maxSteerRad;
+      ct.holdBrake = holdBrake;
+      ct.wrecked = c.wrecked;
+      ct.maxThrottle = isCruise ? 0.65 : Math.max(0.55, Math.min(1.0, this.diffProfile.accelUtil));
+      ct.wallEscapeSign = c.lat > 0 ? 1 : -1; // steer away from whichever road edge is closer
 
-      // Crash slide & wall/curb impacts (exact-parity CoreDamageSim + VehicleDamageRig)
-      if (c.latV !== 0) {
-        dl += c.latV * dt;
-        c.latV -= Math.sign(c.latV) * Math.min(Math.abs(c.latV), 7 * dt);
-      }
-      const nextLat = c.lat + dl;
-      const edge = nextLat > room.right + 0.6 ? room.right + 0.6 : nextLat < -room.left - 0.6 ? -room.left - 0.6 : null;
-      if (edge !== null) {
-        const wallSpeed = Math.abs(c.latV);
-        if (wallSpeed > 0.5) {
-          // Model space: +X = left, -X = right. Hitting right wall (edge > 0) dents right side (-X).
-          const sideX = edge > 0 ? -0.95 : 0.95;
-          this.applyDamageImpact(c, wallSpeed, sideX, 0.5, 0.3, dt, 2);
-          c.v *= 0.72;
-        }
-        dl = edge - c.lat;
-        c.latV = 0;
-        c.latDot = c.latDdot = 0;
-      }
+      const res = computeVehicleControls(c.carBody, c.driver, ct, safeDt, this.ctrlResScratch);
+      c.carBody.tick(c.driver.raw, AI_VEHICLE_ASSISTS);
 
-      if (c.yawRate !== 0 || c.yawOff !== 0) {
-        c.yawOff += c.yawRate * dt;
-        c.yawRate *= Math.exp(-2.2 * dt);
-        if (driven || c.v < 1) c.yawOff -= c.yawOff * Math.min(1, (spun ? 0.9 : 2.4) * dt);
-        if (Math.abs(c.yawOff) < 0.002 && Math.abs(c.yawRate) < 0.002) c.yawOff = c.yawRate = 0;
-      }
-
-      c.lat += dl;
-      c.s = this.lane.wrap(c.s + c.v * dt);
-      c.spin += (c.v * dt) / WHEEL_R;
-      this.lane.at(c.s, c.lat, c.pos);
-      if (++c.yTick % 8 === 0) {
-        const y = this.ground(c.pos.x, c.pos.z, c.y + 2.5, 5) ?? this.ground(c.pos.x, c.pos.z, c.y + 25, 50);
-        if (y !== null) c.y = y;
-      }
-      c.pos.y = c.y;
-      this.orient(c, steerRate);
-      c.body.setNextKinematicTranslation(c.pos);
-      c.body.setNextKinematicRotation(c.quat);
-    }
-
-    // --- AI-to-AI collisions: clean separation, momentum exchange & exact-parity damage ---
-    if (!this.held && nCars > 1) {
-      for (let i = 0; i < nCars; i++) {
-        const a = this.cars[i];
-        if (!a.body.isEnabled() || a.pos.y < -100) continue;
-        for (let j = i + 1; j < nCars; j++) {
-          const b = this.cars[j];
-          if (!b.body.isEnabled() || b.pos.y < -100) continue;
-          const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-          if (dx * dx + dz * dz > 26) continue; // > 5.1 m apart: cannot overlap (4.4^2 + 1.95^2 = 23.16)
-          const fwdA = this.tmpFwdA.set(0, 0, 1).applyQuaternion(a.quat);
-          const df = dx * fwdA.x + dz * fwdA.z;
-          const dl = -dx * fwdA.z + dz * fwdA.x; // right = (-fwd.z, 0, fwd.x)
-          if (Math.abs(df) >= 4.4 || Math.abs(dl) >= 1.95) continue;
-
-          const ovF = 4.4 - Math.abs(df);
-          const ovL = 1.95 - Math.abs(dl);
-          const midX = (a.pos.x + b.pos.x) * 0.5;
-          const midY = (a.pos.y + b.pos.y) * 0.5 + 0.55;
-          const midZ = (a.pos.z + b.pos.z) * 0.5;
-
-          let dvHit = 0;
-          if (ovF < ovL) {
-            // Front-to-rear contact
-            const sgnF = df >= 0 ? 1 : -1; // +1 means b is ahead of a
-            const pushS = ovF * 0.52;
-            if (!a.parked) a.s = this.lane.wrap(a.s - sgnF * pushS);
-            if (!b.parked) b.s = this.lane.wrap(b.s + sgnF * pushS);
-            const closing = sgnF > 0 ? a.v - b.v : b.v - a.v;
-            if (closing > 0) {
-              dvHit = closing * 0.62;
-              if (sgnF > 0) {
-                a.v = Math.max(0, a.v - dvHit);
-                b.v = Math.max(0, b.v + dvHit);
-              } else {
-                b.v = Math.max(0, b.v - dvHit);
-                a.v = Math.max(0, a.v + dvHit);
-              }
-              const offCenter = Math.max(-1, Math.min(1, dl / 1.5));
-              if (Math.abs(offCenter) > 0.25) {
-                a.yawRate -= offCenter * dvHit * 0.14;
-                b.yawRate += offCenter * dvHit * 0.18;
-              }
-            }
-          } else {
-            // Side-to-side contact
-            const sgnL = dl >= 0 ? 1 : -1; // +1 means b is to the right of a
-            const pushL = ovL * 0.52;
-            const roomA = this.lane.roomInto(a.s, this.roomScratch);
-            const roomB = this.lane.roomInto(b.s, this.roomScratch2);
-            if (!a.parked) a.lat = Math.max(-roomA.left - 0.5, Math.min(roomA.right + 0.5, a.lat - sgnL * pushL));
-            if (!b.parked) b.lat = Math.max(-roomB.left - 0.5, Math.min(roomB.right + 0.5, b.lat + sgnL * pushL));
-            const relLat = (a.latV - b.latV) * sgnL;
-            const relFwd = Math.abs(a.v - b.v);
-            dvHit = Math.max(0, relLat) * 0.65 + relFwd * 0.14;
-            const shove = Math.max(1.2, Math.min(7.5, dvHit + 0.8));
-            if (!a.parked) { a.latV -= sgnL * shove * 0.5; a.latDot = a.latDdot = 0; }
-            if (!b.parked) { b.latV += sgnL * shove * 0.5; b.latDot = b.latDdot = 0; }
-            const lever = Math.max(-1, Math.min(1, df / 2.2));
-            a.yawRate -= sgnL * lever * shove * 0.18;
-            b.yawRate += sgnL * lever * shove * 0.18;
-            a.v *= 0.96;
-            b.v *= 0.96;
-          }
-
-          // Re-sync separated world transforms & kinematic bodies
-          this.lane.at(a.s, a.lat, a.pos); a.pos.y = a.y;
-          this.lane.at(b.s, b.lat, b.pos); b.pos.y = b.y;
-          a.body.setNextKinematicTranslation(a.pos);
-          b.body.setNextKinematicTranslation(b.pos);
-
-          if (dvHit > 0.15) {
-            const locA = this.localContactPoint(a, midX, midY, midZ, this.tmpLocal);
-            this.applyDamageImpact(a, dvHit, locA.x, locA.y, locA.z, dt, 100 + j);
-            const locB = this.localContactPoint(b, midX, midY, midZ, this.tmpLocal);
-            this.applyDamageImpact(b, dvHit, locB.x, locB.y, locB.z, dt, 100 + i);
-          }
-        }
+      // Only if rolled upside-down or completely wedged for > 4.5s (and NOT totaled), gently right onto road keeping all damage!
+      if (res.needsRecovery && !c.wrecked) {
+        const recoverPos = this.a;
+        this.lane.at(c.s, Math.max(-room.left + 1.0, Math.min(room.right - 1.0, c.lat * 0.5)), recoverPos);
+        recoverPos.y = this.ground(recoverPos.x, recoverPos.z, recoverPos.y + 15) ?? recoverPos.y;
+        const rYaw = this.roadYawAt(c.s, 0);
+        this.placeDynamicCar(c, recoverPos, rYaw, 0, true);
+        resetAiDriverState(c.driver);
       }
     }
   }
@@ -1373,46 +1338,11 @@ export class AiTraffic {
   onWreck: (name: string) => void = () => {};
 
   /**
-   * After world.step(): share the player's collisions with rivals. The rival's body is kinematic, so the solver
-   * treated it as an immovable wall and gave the player the whole velocity change. Two cars of about the same mass
-   * split it: the player gets half of it back, the rival takes the other half (opposite direction) as a shove along
-   * its lane, a slide across it, a yaw kick, and exact-parity CoreDamageSim + GPU VehicleDamageRig damage.
-   * Returns true when a rival was touched this tick.
+   * No-op retained for call-site compatibility: AI rivals are now REAL dynamic Rapier CarBody rigid bodies,
+   * so Rapier natively solves 1:1 Newton's-3rd-law collisions with the player, walls, cops, traffic, and each other!
    */
-  afterStep(playerCollider: RAPIER.Collider, playerBody: RAPIER.RigidBody, preV: THREE.Vector3, preW: THREE.Vector3): boolean {
-    if (this.mode === 'off') return false;
-    const p = playerBody.translation();
-    let hit: AiCar | null = null;
-    for (let i = 0; i < this.cars.length; i++) {
-      const c = this.cars[i];
-      const dx = p.x - c.pos.x, dz = p.z - c.pos.z;
-      if (dx * dx + dz * dz > 64) continue;   // > 8 m apart: cannot touch
-      let touching = false;
-      this.pw.world.contactPair(playerCollider, c.collider, (m) => { if (m.numContacts() > 0) touching = true; });
-      if (touching) { hit = c; break; }
-    }
-    if (!hit) return false;
-    const c = hit, lv = playerBody.linvel(), av = playerBody.angvel();
-    const dvx = lv.x - preV.x, dvz = lv.z - preV.z, dv = Math.hypot(dvx, dvz);
-    if (dv < 0.02) return true;   // resting against it
-    this.tmpLin.x = (preV.x + lv.x) / 2; this.tmpLin.y = lv.y; this.tmpLin.z = (preV.z + lv.z) / 2;
-    this.tmpAng.x = (preW.x + av.x) / 2; this.tmpAng.y = (preW.y + av.y) / 2; this.tmpAng.z = (preW.z + av.z) / 2;
-    playerBody.setLinvel(this.tmpLin, true);
-    playerBody.setAngvel(this.tmpAng, true);
-    // the rival's half, in its own frame (forward along its heading, right across it)
-    const i = this.lane.idx(c.s), right = this.lane.right[i];
-    const fwd = this.tmpV.set(0, 0, 1).applyQuaternion(c.quat);
-    const rx = -dvx / 2, rz = -dvz / 2;
-    const along = rx * fwd.x + rz * fwd.z, across = rx * right.x + rz * right.z;
-    c.v = Math.max(0, c.v + along);
-    c.latV += across;
-    // where the player is along the rival's length: a shove behind its middle swings the tail out
-    const lever = Math.max(-1, Math.min(1, ((p.x - c.pos.x) * fwd.x + (p.z - c.pos.z) * fwd.z) / 2.2));
-    c.yawRate += across * lever * 0.55;
-    // Exact-parity crash damage from model-space impact point
-    const loc = this.localContactPoint(c, p.x, p.y, p.z, this.tmpLocal);
-    this.applyDamageImpact(c, dv / 2, loc.x, loc.y, loc.z, this.dt, 1);
-    return true;
+  afterStep(_playerCollider: RAPIER.Collider, _playerBody: RAPIER.RigidBody, _preV: THREE.Vector3, _preW: THREE.Vector3): boolean {
+    return false;
   }
 
   private latOf(p: { x: number; z: number }, s: number) {
@@ -1420,7 +1350,7 @@ export class AiTraffic {
     return (p.x - c.x) * this.lane.right[i].x + (p.z - c.z) * this.lane.right[i].z;
   }
 
-  /** Draw between the last two ticks (alpha as for the player's car) and step damage smoke/spark VFX. */
+  /** Draw between the last two ticks (alpha as for the player's car), animate real 4-wheel suspension/steering, and sync C++ damage VFX. */
   update(alpha: number, camera: THREE.Camera, frameDt?: number) {
     if (this.mode === 'off') return;
     let fdt: number;
@@ -1433,6 +1363,7 @@ export class AiTraffic {
     }
 
     for (const c of this.cars) {
+      if (!c.body.isEnabled()) continue;
       c.root.position.lerpVectors(c.prevPos, c.pos, alpha);
       c.root.quaternion.slerpQuaternions(c.prevQuat, c.quat, alpha);
       // hide the model in the fog (lights stay: changing the light set recompiles materials)
@@ -1440,11 +1371,21 @@ export class AiTraffic {
       const vis = d2 < 210 * 210;
       c.model.visible = vis;
       if (!vis) continue;
-      if (c.damageSim.severity >= 0.4) {
+
+      // Sync exact C++20 rs_core damage -> GPU vertex dents, sparks, hood smoke, engine fire, and detached wheels!
+      const d = c.lastDamage;
+      if (d) {
         c.root.updateMatrixWorld();
-        c.damageRig.updateSmoke(fdt, c.damageSim, c.root, this.damageVfx);
+        c.damageRig.syncCoreDamage(d, fdt, c.cg, c.model, c.root, this.damageVfx);
+        for (let wi = 0; wi < c.wheels.length && wi < 4; wi++) {
+          if (d.wheelDetached[wi] && !c.wheels[wi].off) {
+            c.wheels[wi].off = true;
+            c.wheels[wi].node.visible = false;
+          }
+        }
       }
-      // Only cars inside headlight shadow range (< 44 m) cast shadows: saves dozens of shadow draw calls with zero visual loss!
+
+      // Only cars inside headlight shadow range (< 44 m) cast shadows
       const castSh = d2 < 44 * 44;
       if (c.shadow) c.shadow.visible = d2 < 95 * 95;
       if ((c as AiCar & { shOn?: boolean }).shOn !== castSh) {
@@ -1458,8 +1399,30 @@ export class AiTraffic {
       }
       const near = d2 < (c.detailOn ? DETAIL_M + 4 : DETAIL_M) ** 2;   // hysteresis: no flicker at the edge
       if (near !== c.detailOn) { c.detailOn = near; for (const o of c.detail) o.visible = near; }
-      for (const w of c.wheels) w.node.quaternion.setFromAxisAngle(X, c.spin).multiply(w.rest);
-      for (const m of c.spinners) m.userData.spin = c.spin;
+
+      // Real 4-wheel steering, spin, and suspension heave directly from rs_core output (exact same math as CarVisual!)
+      const out = c.carBody.out;
+      const outValid = out[OUT.wheel(0)] !== 0 || out[OUT.wheel(0) + 1] !== 0 || out[OUT.wheel(0) + 2] !== 0;
+      if (outValid && c.wheels.length) {
+        this.wheelInv.compose(c.pos, c.quat, ONE).invert();
+        for (let wi = 0; wi < c.wheels.length && wi < 4; wi++) {
+          const w = c.wheels[wi];
+          if (w.off) continue;
+          const o = OUT.wheel(wi);
+          this.wheelCentre.set(out[o], out[o + 1], out[o + 2]).applyMatrix4(this.wheelInv).add(c.cg);
+          w.node.position.set(
+            w.restPos.x,
+            THREE.MathUtils.clamp(this.wheelCentre.y, w.restPos.y - 0.075, w.restPos.y + 0.062),
+            w.restPos.z,
+          );
+          const steer = THREE.MathUtils.clamp(out[o + 3], -0.62, 0.62);
+          const omega = out[o + 10];
+          w.spin = (w.spin + omega * fdt) % (Math.PI * 2);
+          this.qa.setFromAxisAngle(Y, steer);
+          this.qb.setFromAxisAngle(X, w.spin);
+          w.node.quaternion.copy(this.qa).multiply(this.qb).multiply(w.rest);
+        }
+      }
     }
     this.damageVfx?.update(fdt);
   }

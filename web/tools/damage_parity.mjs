@@ -12,13 +12,13 @@
 // Needs Node 22.18+ (it imports the .ts file directly, which has no imports of its own). Does not need npm install.
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import createRsCore from '../src/physics/rs_core.js';
 
 const arg = (name, d) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : d; };
 const N = Number(arg('scenarios', 400));
 const SEED = Number(arg('seed', 1));
-const implPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), arg('impl', '../src/coreDamageSim.ts'));
+const implPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), arg('impl', '../src/coreDamageSim.ts'));
 const { CoreDamageSim, damageSetupFromCar, inferChassisMaterial } = await import(pathToFileURL(implPath).href);
 
 const M = await createRsCore({ wasmBinary: fs.readFileSync(new URL('../src/physics/rs_core.wasm', import.meta.url)) });

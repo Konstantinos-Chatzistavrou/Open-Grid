@@ -178,7 +178,6 @@ export interface MenuHooks {
   garageWalk?(on: boolean): void;
   garageWalkHold?(action: string, down: boolean): void;
   garageWalkJoy?(x: number, y: number): void;
-  garageWalkView?(mode: 'third' | 'first'): void;
   garageWalkCrouch?(on: boolean): void;
   garageWalkFocus?(): void;
   garageWalkGesture?(name: 'wave' | 'agree' | 'inspect'): void;
@@ -336,7 +335,6 @@ export class Menu {
   voiceMode: 'ptt' | 'open' = 'ptt';
   voiceMutedPeers = new Set<string>();
   garageWalkActive = false;
-  garageWalkViewMode: 'third' | 'first' = 'third';
   garageWalkCrouchOn = false;
   garageWalkSeated = false;
   garageAvatarDrawerOpen = false;
@@ -1142,8 +1140,7 @@ export class Menu {
         </div>
         <div class="g-walk-tools">
           <button class="chip ${this.garageAvatarDrawerOpen ? 'on' : ''}" data-act="g-av-open" title="Customize your photorealistic racing driver avatar">👤 Avatar</button>
-          ${!this.garageWalkSeated ? `<button class="chip ${this.garageWalkViewMode === 'third' ? 'on' : ''}" data-act="g-walk-view" title="Toggle 3rd-Person / 1st-Person">${this.garageWalkViewMode === 'third' ? '🎥 3rd' : '👁 1st'}</button>
-          <button class="chip ${this.garageWalkCrouchOn ? 'on' : ''}" data-act="g-walk-crouch" title="Crouch to inspect wheels &amp; brakes">${this.garageWalkCrouchOn ? '⬆ Stand' : '⬇ Crouch'}</button>
+          ${!this.garageWalkSeated ? `<button class="chip ${this.garageWalkCrouchOn ? 'on' : ''}" data-act="g-walk-crouch" title="Crouch to inspect wheels &amp; brakes">${this.garageWalkCrouchOn ? '⬆ Stand' : '⬇ Crouch'}</button>
           <button class="chip" data-act="g-walk-gesture" data-v="wave" title="Additive Wave emote">👋 Wave</button>
           <button class="chip" data-act="g-walk-gesture" data-v="inspect" title="Toggle Inspect pose">🔍 Inspect</button>` : ''}
           <button class="chip" data-act="g-walk" title="Return to Garage Orbit Camera">✕ Exit</button>
@@ -2279,11 +2276,6 @@ export class Menu {
           this.garageAvatarDrawerOpen = false;
         }
         this.hooks.garageWalk?.(this.garageWalkActive);
-        this.render();
-        break;
-      case 'g-walk-view':
-        this.garageWalkViewMode = this.garageWalkViewMode === 'third' ? 'first' : 'third';
-        this.hooks.garageWalkView?.(this.garageWalkViewMode);
         this.render();
         break;
       case 'g-walk-crouch':

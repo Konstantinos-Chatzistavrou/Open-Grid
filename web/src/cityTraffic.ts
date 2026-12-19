@@ -9,7 +9,8 @@ import { pubUrl } from './assetBase';
 import { TrafficSim } from './trafficSim';
 import type { RoadGraph } from './roadGraph';
 import type { PhysicsWorld } from './physics/world';
-import { TrafficCollision } from './trafficCollision';
+import { TrafficCollision, type TrafficVfxHooks } from './trafficCollision';
+import { SharedDamageVfx } from './vehicleDamage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
 /** 4 verified CC-BY 4.0 sports traffic archetypes + Comrade1280 CC-BY 4.0 everyday passenger & civic vehicle packs. */
@@ -272,6 +273,8 @@ export class CityTraffic {
   private readonly lightMat: THREE.MeshBasicNodeMaterial;
   private readonly heightAt: (x: number, z: number) => number;
   private readonly slots: number;
+  private readonly vfx: SharedDamageVfx | null;
+  private readonly vfxPos = new THREE.Vector3();
   private readonly prev = { x: 0, z: 0, set: false };
   private started = false;
   private readonly colors: THREE.Color[] = PAINT.map((h) => new THREE.Color(h));
@@ -284,7 +287,23 @@ export class CityTraffic {
   constructor(scene: THREE.Scene, opt: CityTrafficOptions) {
     this.sim = new TrafficSim(opt.graph, { count: 0, seed: opt.seed ?? 1, leftHand: opt.leftHand });
     this.heightAt = opt.heightAt ?? (() => 0);
-    this.collision = opt.physics ? new TrafficCollision(opt.physics, this.sim, this.heightAt) : null;
+    this.vfx = opt.physics ? new SharedDamageVfx(scene) : null;
+    const vfxHooks: TrafficVfxHooks | null = this.vfx
+      ? {
+          emitSparks: (x, y, z, energyKj) => {
+            this.vfxPos.set(x, y, z);
+            this.vfx!.emitSparks(this.vfxPos, 5 + energyKj * 0.35, Math.min(1.4, 0.6 + energyKj * 0.03));
+          },
+          emitSmoke: (x, y, z, dark, fire) => {
+            this.vfxPos.set(x, y, z);
+            this.vfx!.emitHoodSmoke(this.vfxPos, dark);
+            if (fire > 0) this.vfx!.emitHoodFire(this.vfxPos, 0.5 + fire * 0.65);
+          },
+          update: (dt) => this.vfx!.update(dt),
+          clear: () => this.vfx!.clear(),
+        }
+      : null;
+    this.collision = opt.physics ? new TrafficCollision(opt.physics, this.sim, this.heightAt, vfxHooks) : null;
     this.slots = instanceSlots(opt.maxCars);
     this.bodyMat = new THREE.MeshPhysicalNodeMaterial({
       vertexColors: true,
@@ -360,8 +379,8 @@ export class CityTraffic {
     const player = { x: playerX, y: -playerZ, vx, vy };
     if (!this.started && this.sim.count > 0) { this.started = true; this.sim.reset(player); }   // the first frame with traffic fills the street at once
     this.sim.update(dt, player);
+    this.collision?.sync(playerX, playerZ, dt);
     this.write(playerX, playerZ);
-    this.collision?.sync(playerX, playerZ);
     this.lastUpdateMs = performance.now() - t0 || 1e-3;
   }
 
@@ -375,19 +394,32 @@ export class CityTraffic {
 
     for (let i = 0; i < n; i++) {
       const a = A[i];
-      const x = a.x, z = -a.y, c = Math.cos(a.h), s = Math.sin(a.h);
-      const half = a.length * PITCH_SPAN * 0.5;
-      // forward in three.js is (cos h, -sin h) in (x, z)
-      const hf = this.heightAt(x + c * half, z - s * half), hr = this.heightAt(x - c * half, z + s * half);
-      const pitch = Math.atan2(hf - hr, a.length * PITCH_SPAN);
-      this.pos.set(x, (hf + hr) / 2, z);
-      this.eul.set(0, a.h, pitch);
-      this.quat.setFromEuler(this.eul);
+      const dyn = this.collision?.poseOf(a) ?? null;
+      let x: number, z: number;
+      if (dyn) {
+        x = dyn.x;
+        z = dyn.z;
+        this.pos.set(dyn.x, dyn.y, dyn.z);
+        this.quat.set(dyn.qx, dyn.qy, dyn.qz, dyn.qw);
+      } else {
+        x = a.x;
+        z = -a.y;
+        const c = Math.cos(a.h), s = Math.sin(a.h);
+        const half = a.length * PITCH_SPAN * 0.5;
+        // forward in three.js is (cos h, -sin h) in (x, z)
+        const hf = this.heightAt(x + c * half, z - s * half), hr = this.heightAt(x - c * half, z + s * half);
+        const pitch = Math.atan2(hf - hr, a.length * PITCH_SPAN);
+        this.pos.set(x, (hf + hr) / 2, z);
+        this.eul.set(0, a.h, pitch);
+        this.quat.setFromEuler(this.eul);
+      }
       this.scl.set(a.length / BASE_LENGTH, a.kind === 2 ? 1.22 : 1, a.width / BASE_WIDTH);
       this.m4.compose(this.pos, this.quat, this.scl);
       this.m4.toArray(lm, i * 16);
 
       const p = this.colors[a.color % this.colors.length];
+      // Visibly char/darken heavily damaged or totaled civilian vehicles
+      const charMul = dyn ? Math.max(0.32, 1 - dyn.severity * 0.65) : 1;
       const dx = x - playerX, dz = z - playerZ;
       if (hifiCounts && dx * dx + dz * dz <= HIFI_TRAFFIC_DIST_SQ) {
         const bucket = (a.color + a.kind * 3) % hifiN;
@@ -395,10 +427,10 @@ export class CityTraffic {
         const hm = this.hifiBodies[bucket];
         this.m4.toArray(hm.instanceMatrix.array as Float32Array, slot * 16);
         const hcol = hm.instanceColor!.array as Float32Array;
-        hcol[slot * 3] = p.r; hcol[slot * 3 + 1] = p.g; hcol[slot * 3 + 2] = p.b;
+        hcol[slot * 3] = p.r * charMul; hcol[slot * 3 + 1] = p.g * charMul; hcol[slot * 3 + 2] = p.b * charMul;
       } else {
         this.m4.toArray(bm, farCount * 16);
-        col[farCount * 3] = p.r; col[farCount * 3 + 1] = p.g; col[farCount * 3 + 2] = p.b;
+        col[farCount * 3] = p.r * charMul; col[farCount * 3 + 1] = p.g * charMul; col[farCount * 3 + 2] = p.b * charMul;
         farCount++;
       }
     }
@@ -463,6 +495,11 @@ export class CityTraffic {
     this.disposed = true;
     scene.remove(this.group);
     this.collision?.dispose();
+    if (this.vfx) {
+      this.vfx.smoke.sprite.removeFromParent();
+      this.vfx.fire.sprite.removeFromParent();
+      this.vfx.sparks.sprite.removeFromParent();
+    }
     this.body.geometry.dispose();
     this.body.dispose();
     for (const hm of this.hifiBodies) hm.dispose();
