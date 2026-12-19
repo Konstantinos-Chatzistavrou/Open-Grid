@@ -136,12 +136,28 @@
       "sizeKB": 1043.7
     },
     {
+      "id": "sketchfab_bucket_seat",
+      "name": "BUCKET SEAT",
+      "licence": "CC-BY-4.0",
+      "author": "leandrodelsanto",
+      "glb": "/assets/kit/models/sketchfab_bucket_seat/model.glb",
+      "sizeKB": 669.0
+    },
+    {
       "id": "sketchfab_bus_shelter",
       "name": "Modern Bus Stop Shelter",
       "licence": "CC-BY-4.0",
       "author": "Ottto3d",
       "glb": "/assets/kit/models/sketchfab_bus_shelter/model.glb",
       "sizeKB": 479.6
+    },
+    {
+      "id": "sketchfab_cockpit_wheel",
+      "name": "Race Steering wheel - Lamborghini Essenza SCV12",
+      "licence": "CC-BY-4.0",
+      "author": "SDC PERFORMANCE\u2122\ufe0f",
+      "glb": "/assets/kit/models/sketchfab_cockpit_wheel/model.glb",
+      "sizeKB": 238.6
     },
     {
       "id": "sketchfab_cop_cruiser",
@@ -184,6 +200,22 @@
       "sizeKB": 1498.2
     },
     {
+      "id": "sketchfab_gas_station",
+      "name": "Gas station",
+      "licence": "CC-BY-4.0",
+      "author": "Elbolillo",
+      "glb": "/assets/kit/models/sketchfab_gas_station/model.glb",
+      "sizeKB": 2512.1
+    },
+    {
+      "id": "sketchfab_nathan_animated",
+      "name": "Nathan Animated 003 - Walking 3D Man",
+      "licence": "CC-BY-4.0",
+      "author": "Renderpeople",
+      "glb": "/assets/kit/models/sketchfab_nathan_animated/model.glb",
+      "sizeKB": 670.5
+    },
+    {
       "id": "sketchfab_palm_nextspring",
       "name": "Realistic Palm Tree 2 Free",
       "licence": "CC-BY-4.0",
@@ -200,12 +232,36 @@
       "sizeKB": 647.0
     },
     {
+      "id": "sketchfab_rural_house_a",
+      "name": "old house",
+      "licence": "CC-BY-4.0",
+      "author": "vivikeram",
+      "glb": "/assets/kit/models/sketchfab_rural_house_a/model.glb",
+      "sizeKB": 103.9
+    },
+    {
+      "id": "sketchfab_rural_house_b",
+      "name": "Forest House",
+      "licence": "CC-BY-4.0",
+      "author": "Wesai",
+      "glb": "/assets/kit/models/sketchfab_rural_house_b/model.glb",
+      "sizeKB": 64.8
+    },
+    {
       "id": "sketchfab_traffic_civic",
       "name": "Generic civil service vehicles pack",
       "licence": "CC-BY-4.0",
       "author": "Comrade1280",
       "glb": "/assets/kit/models/sketchfab_traffic_civic/model.glb",
       "sizeKB": 4233.4
+    },
+    {
+      "id": "sketchfab_traffic_cones",
+      "name": "Traffic Cones",
+      "licence": "CC-BY-4.0",
+      "author": "NotAnotherApocalypticCo.",
+      "glb": "/assets/kit/models/sketchfab_traffic_cones/model.glb",
+      "sizeKB": 579.5
     },
     {
       "id": "sketchfab_traffic_passenger",
@@ -222,6 +278,14 @@
       "author": "Next Spring",
       "glb": "/assets/kit/models/sketchfab_tree_nextspring/model.glb",
       "sizeKB": 520.3
+    },
+    {
+      "id": "sketchfab_water_tower",
+      "name": "Water Tower",
+      "licence": "CC-BY-4.0",
+      "author": "Mehdi Shahsavan",
+      "glb": "/assets/kit/models/sketchfab_water_tower/model.glb",
+      "sizeKB": 634.6
     }
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "uid": "e03b1d2dfdc0416bb8324d15573ea60c",
+  "name": "Traffic Cones",
+  "author": "NotAnotherApocalypticCo.",
+  "viewerUrl": "https://sketchfab.com/3d-models/traffic-cones-e03b1d2dfdc0416bb8324d15573ea60c",
+  "license": {
+    "uri": "https://api.sketchfab.com/v3/licenses/322a749bcfa841b29dff1e8a1bb74b0b",
+    "label": "CC Attribution",
+    "fullName": "Creative Commons Attribution",
+    "requirements": "Author must be credited. Commercial use is allowed.",
+    "url": "http://creativecommons.org/licenses/by/4.0/",
+    "slug": "by"
+  },
+  "faceCount": 18966,
+  "vertexCount": 10115,
+  "isDownloadable": true,
+  "verifiedDate": "2026-12-19"
+}

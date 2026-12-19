@@ -1,0 +1,13 @@
+{
+  "name": "old house",
+  "url": "https://sketchfab.com/3d-models/old-house-4a9061472f914eafaf0bf34016bd546d",
+  "author": "vivikeram",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (4a9061472f914eafaf0bf34016bd546d); raw glb sha256=23626a8626a72597...; evidence in evidence/sketchfab_api.json."
+}

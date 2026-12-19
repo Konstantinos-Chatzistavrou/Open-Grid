@@ -174,11 +174,16 @@ interface ExtendedTemplates {
   factoryWindow?: BakedModel | null;
   bench?: BakedModel | null;
   busShelter?: BakedModel | null;
+  trafficCone?: BakedModel | null;
   barrier?: BakedModel | null;
   coveredCar?: BakedModel | null;
   fence?: BakedModel | null;
   facadeSkrivanova?: BakedModel | null;
   facadeStankova?: BakedModel | null;
+  waterTower?: BakedModel | null;
+  ruralHouseA?: BakedModel | null;
+  ruralHouseB?: BakedModel | null;
+  gasStation?: BakedModel | null;
 }
 
 let coreP: Promise<CoreTemplates | null> | null = null;
@@ -223,18 +228,28 @@ function loadExtendedTemplates(): Promise<ExtendedTemplates | null> {
       safe('sketchfab_bus_shelter'),
       safe('sketchfab_facade_skrivanova'),
       safe('sketchfab_facade_stankova'),
-    ]).then(([apt, fac, seat, bar, car, fence, bus, skri, stan]) => ({
+      safe('sketchfab_traffic_cones'),
+      safe('sketchfab_water_tower'),
+      safe('sketchfab_rural_house_a'),
+      safe('sketchfab_rural_house_b'),
+      safe('sketchfab_gas_station'),
+    ]).then(([apt, fac, seat, bar, car, fence, bus, skri, stan, cone, wt, rhA, rhB, gas]) => ({
       aptDoor: apt ? extractBakedModel(apt.scene, 'apt_door', { targetHeight: 3.1, rotY: Math.PI / 2 }) : null,
       aptWindow: apt ? extractBakedModel(apt.scene, 'apt_window', { targetHeight: 2.9, rotY: Math.PI / 2 }) : null,
       factoryGarage: fac ? extractBakedModel(fac.scene, 'factory_garage', { targetHeight: 3.2, rotY: Math.PI / 2 }) : null,
       factoryWindow: fac ? extractBakedModel(fac.scene, 'factory_window', { targetHeight: 1.85, rotY: Math.PI / 2 }) : null,
       bench: seat ? extractBakedModel(seat.scene, undefined, { targetWidth: 1.85 }) : null,
       busShelter: bus ? extractBakedModel(bus.scene, undefined, { targetHeight: 2.75 }) : null,
+      trafficCone: cone ? extractBakedModel(cone.scene, 'Traffic_Cone_1_1.001', { targetHeight: 0.72 }) : null,
       barrier: bar ? extractBakedModel(bar.scene, undefined, { targetHeight: 0.92, rotY: Math.PI / 2 }) : null,
       coveredCar: car ? extractBakedModel(car.scene, undefined, { targetHeight: 1.48 }) : null,
       fence: fence ? extractBakedModel(fence.scene, undefined, { targetHeight: 2.35, rotY: Math.PI / 2 }) : null,
       facadeSkrivanova: skri ? extractBakedModel(skri.scene, undefined, { targetHeight: 11.5, rotY: Math.PI / 2 }) : null,
       facadeStankova: stan ? extractBakedModel(stan.scene, undefined, { targetHeight: 11.5, rotY: Math.PI / 2 }) : null,
+      waterTower: wt ? extractBakedModel(wt.scene, undefined, { targetHeight: 7.2 }) : null,
+      ruralHouseA: rhA ? extractBakedModel(rhA.scene, undefined, { targetHeight: 1.0 }) : null,
+      ruralHouseB: rhB ? extractBakedModel(rhB.scene, undefined, { targetHeight: 1.0 }) : null,
+      gasStation: gas ? extractBakedModel(gas.scene, undefined, { targetHeight: 5.8 }) : null,
     }));
   }
   return extP;
@@ -262,12 +277,19 @@ export class HiFiStreetDressing {
     waste?: THREE.InstancedMesh;
     bench?: THREE.InstancedMesh;
     bus?: THREE.InstancedMesh;
+    cone?: THREE.InstancedMesh;
   } = {};
   private heightAt: ((x: number, y: number) => number) | null = null;
 
   constructor(
     parent: THREE.Object3D,
-    targets: { hydrant?: THREE.InstancedMesh; waste?: THREE.InstancedMesh; bench?: THREE.InstancedMesh; bus?: THREE.InstancedMesh },
+    targets: {
+      hydrant?: THREE.InstancedMesh;
+      waste?: THREE.InstancedMesh;
+      bench?: THREE.InstancedMesh;
+      bus?: THREE.InstancedMesh;
+      cone?: THREE.InstancedMesh;
+    },
   ) {
     this.root.name = 'nyc_hifi_dressing';
     this.root.matrixAutoUpdate = false;
@@ -330,6 +352,10 @@ export class HiFiStreetDressing {
       this.upgradeTargets.bus.geometry = tpl.busShelter.parts[0].geometry;
       this.upgradeTargets.bus.material = tpl.busShelter.parts[0].material;
     }
+    if (tpl.trafficCone?.parts[0] && this.upgradeTargets.cone) {
+      this.upgradeTargets.cone.geometry = tpl.trafficCone.parts[0].geometry;
+      this.upgradeTargets.cone.material = tpl.trafficCone.parts[0].material;
+    }
 
     const add = (name: string, m: BakedModel | null | undefined, cap: number) => {
       if (!m) return;
@@ -344,6 +370,10 @@ export class HiFiStreetDressing {
     add('fence', tpl.fence, 800);
     add('facadeSkrivanova', tpl.facadeSkrivanova, 260);
     add('facadeStankova', tpl.facadeStankova, 260);
+    add('waterTower', tpl.waterTower, 450);
+    add('ruralHouseA', tpl.ruralHouseA, 600);
+    add('ruralHouseB', tpl.ruralHouseB, 600);
+    add('gasStation', tpl.gasStation, 48);
 
     this.extReady = true;
     for (const [key, entry] of this.pendingTiles) this.populateExtended(key, entry.boxes, entry.z);
@@ -490,21 +520,48 @@ export class HiFiStreetDressing {
     const fences: number[][] = [];
     const skriFacades: number[][] = [];
     const stanFacades: number[][] = [];
+    const waterTowers: number[][] = [];
+    const ruralA: number[][] = [];
+    const ruralB: number[][] = [];
+    const gasStations: number[][] = [];
 
     const zAt = (x: number, y: number) => (this.heightAt ? this.heightAt(x, y) : tileZ);
 
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
       const height = b.z1 - b.z0;
-      if (height < 5.5 || b.hx < 2.6 || b.hy < 2.6) continue;
+      if (height < 3.2 || b.hx < 2.2 || b.hy < 2.2) continue;
 
       const h0 = hash2(b.cx, b.cy, 11);
       const h1 = hash2(b.cx, b.cy, 12);
-      const h2 = hash2(b.cx, b.cy, 13);
-      const h3 = hash2(b.cx, b.cy, 14);
       const cos = Math.cos(b.yaw);
       const sin = Math.sin(b.yaw);
       const baseZ = zAt(b.cx, b.cy);
+
+      // Wrap small rural/village low-rise boxes (e.g. Crete hillside houses/villas)
+      // with real textured 3D CC-BY 4.0 stone/pitched-roof village houses so plain boxes disappear cleanly!
+      if (height <= 14.5 && b.hx <= 16.0 && b.hy <= 16.0 && boxes.length <= 80) {
+        const s = Math.max(height * 1.24, Math.max(b.hx, b.hy) * 1.55);
+        if (h0 < 0.52) ruralA.push([b.cx, b.cy, baseZ - 0.15, b.yaw, s]);
+        else ruralB.push([b.cx, b.cy, baseZ - 0.15, b.yaw, s]);
+        continue;
+      }
+
+      // Iconic NYC/urban rooftop wooden water tower on ~18% of mid-rise city roofs (14..48 m)
+      if (height >= 14 && height <= 48 && b.hx >= 5.5 && b.hy >= 5.5 && h0 < 0.18) {
+        const rx = b.cx + (h1 - 0.5) * b.hx * 0.6;
+        const ry = b.cy + (h0 - 0.5) * b.hy * 0.6;
+        waterTowers.push([rx, ry, baseZ + height, b.yaw, 1]);
+      }
+
+      // Occasional roadside CC-BY 4.0 gas station tucked beside wide low-rise corner lots
+      if (height >= 4.0 && height <= 9.5 && b.hx >= 7.0 && b.hy >= 7.0 && h1 > 0.96 && gasStations.length < 1) {
+        const gx = b.cx + cos * (b.hx + 5.5);
+        const gy = b.cy + sin * (b.hx + 5.5);
+        gasStations.push([gx, gy, zAt(gx, gy), b.yaw, 1]);
+      }
+
+      if (height < 5.5 || b.hx < 2.6 || b.hy < 2.6) continue;
 
       // Dress BOTH opposite street-facing walls with balanced 3D architectural relief (keeps iGPU tris ~1.3M @ 45+ fps)
       const alongY = b.hx >= b.hy;
@@ -584,6 +641,12 @@ export class HiFiStreetDressing {
     put('fence', fences);
     put('facadeSkrivanova', skriFacades);
     put('facadeStankova', stanFacades);
+    const putS = (name: string, rows: number[][]) =>
+      this.extPools[name]?.add(key, rows, (r, m, mo) => writeMatrix(m, mo, r[0], r[1], r[2], r[3], r[4], r[4], r[4]));
+    putS('waterTower', waterTowers);
+    putS('ruralHouseA', ruralA);
+    putS('ruralHouseB', ruralB);
+    putS('gasStation', gasStations);
   }
 
   removeTile(key: string) {

@@ -1,0 +1,18 @@
+{
+  "uid": "5646e6a3c8834022a0e289465f0bbc5d",
+  "name": "Forest House",
+  "author": "Wesai",
+  "viewerUrl": "https://sketchfab.com/3d-models/forest-house-5646e6a3c8834022a0e289465f0bbc5d",
+  "license": {
+    "uri": "https://api.sketchfab.com/v3/licenses/322a749bcfa841b29dff1e8a1bb74b0b",
+    "label": "CC Attribution",
+    "fullName": "Creative Commons Attribution",
+    "requirements": "Author must be credited. Commercial use is allowed.",
+    "url": "http://creativecommons.org/licenses/by/4.0/",
+    "slug": "by"
+  },
+  "faceCount": 4882,
+  "vertexCount": 4014,
+  "isDownloadable": true,
+  "verifiedDate": "2026-12-19"
+}

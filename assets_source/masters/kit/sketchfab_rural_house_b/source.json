@@ -1,0 +1,13 @@
+{
+  "name": "Forest House",
+  "url": "https://sketchfab.com/3d-models/forest-house-5646e6a3c8834022a0e289465f0bbc5d",
+  "author": "Wesai",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (5646e6a3c8834022a0e289465f0bbc5d); raw glb sha256=99e573be09a516a1...; evidence in evidence/sketchfab_api.json."
+}

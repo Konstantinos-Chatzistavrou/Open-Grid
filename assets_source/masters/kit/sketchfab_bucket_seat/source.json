@@ -1,0 +1,13 @@
+{
+  "name": "BUCKET SEAT",
+  "url": "https://sketchfab.com/3d-models/bucket-seat-1e3f1a2310374c3fabd4287de880d1d8",
+  "author": "leandrodelsanto",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (1e3f1a2310374c3fabd4287de880d1d8); raw glb sha256=e777fe58499cf2fb...; evidence in evidence/sketchfab_api.json."
+}
