@@ -801,12 +801,16 @@ async function main() {
   const ensureCopsVisuals = () => {
     if (copsVisualsLoaded) return;
     copsVisualsLoaded = true;
-    void loadGLTF(pubUrl('/assets/cars/v5/falcorn_hellhound_hero.glb')).then((g) => {
+    void loadGLTF(pubUrl('/assets/kit/models/sketchfab_cop_cruiser/model.glb')).then((g) => {
       cops.setupVisuals(g.scene, scene, pw);
     }).catch(() => {
-      void loadGLTF(pubUrl('/assets/cars/v3/vela_gt_traffic.glb')).then((g) => {
+      void loadGLTF(pubUrl('/assets/cars/v5/falcorn_hellhound_hero.glb')).then((g) => {
         cops.setupVisuals(g.scene, scene, pw);
-      }).catch(() => { /* pursuit & roadblock logic still runs even without cruiser mesh */ });
+      }).catch(() => {
+        void loadGLTF(pubUrl('/assets/cars/v3/vela_gt_traffic.glb')).then((g) => {
+          cops.setupVisuals(g.scene, scene, pw);
+        }).catch(() => { /* pursuit & roadblock logic still runs even without cruiser mesh */ });
+      });
     });
   };
   let playerS = 0, copSpawned = false, cachedVmaxKey = '', cachedPlayerMaxKmh = 295;

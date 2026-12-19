@@ -7,6 +7,8 @@
 //      open hood -> roll empty crane in -> hook & pull old engine out -> swap at side bay ->
 //      roll new engine in -> drop into bay & fire up -> retract crane & close hood.
 import * as THREE from 'three/webgpu';
+import { loadGLTF } from '../loaders';
+import { pubUrl } from '../../assetBase';
 import type { SwapId } from '../../nightRunners';
 
 const LIFT_MAX_M = 1.28;
@@ -396,6 +398,29 @@ export class GarageWorkshop {
     this.underGlowLight.position.set(0, 0.42, 0.15);
     liftGroup.add(this.underGlowLight);
     this.group.add(liftGroup);
+
+    // Secondary CC-BY 4.0 photorealistic hydraulic 2-post car lift in the side service bay (Henry Vu)
+    void loadGLTF(pubUrl('/assets/kit/models/sketchfab_garage_lift/model.glb'))
+      .then((gltf) => {
+        const lift = gltf.scene;
+        lift.name = 'garage_ccby_hydraulic_lift';
+        lift.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(lift);
+        const sz = new THREE.Vector3();
+        const ctr = new THREE.Vector3();
+        bb.getSize(sz);
+        bb.getCenter(ctr);
+        const sc = sz.y > 0.1 ? 2.85 / sz.y : 1;
+        lift.scale.setScalar(sc);
+        lift.position.set(-5.6 - ctr.x * sc, -bb.min.y * sc, -3.4 - ctr.z * sc);
+        lift.rotation.y = Math.PI * 0.5;
+        lift.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+        });
+        this.group.add(lift);
+      })
+      .catch(() => {});
 
     // ---- 2. Mobile 2-Ton Hydraulic Shop Engine Hoist / Crane ("Cherry Picker") ----------------------------------
     this.craneRoot.name = 'garage_engine_crane';

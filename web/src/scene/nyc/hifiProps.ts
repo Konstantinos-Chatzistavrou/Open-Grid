@@ -173,9 +173,12 @@ interface ExtendedTemplates {
   factoryGarage?: BakedModel | null;
   factoryWindow?: BakedModel | null;
   bench?: BakedModel | null;
+  busShelter?: BakedModel | null;
   barrier?: BakedModel | null;
   coveredCar?: BakedModel | null;
   fence?: BakedModel | null;
+  facadeSkrivanova?: BakedModel | null;
+  facadeStankova?: BakedModel | null;
 }
 
 let coreP: Promise<CoreTemplates | null> | null = null;
@@ -217,15 +220,21 @@ function loadExtendedTemplates(): Promise<ExtendedTemplates | null> {
       safe('concrete_road_barrier'),
       safe('covered_car'),
       safe('modular_chainlink_fence'),
-    ]).then(([apt, fac, seat, bar, car, fence]) => ({
+      safe('sketchfab_bus_shelter'),
+      safe('sketchfab_facade_skrivanova'),
+      safe('sketchfab_facade_stankova'),
+    ]).then(([apt, fac, seat, bar, car, fence, bus, skri, stan]) => ({
       aptDoor: apt ? extractBakedModel(apt.scene, 'apt_door', { targetHeight: 3.1, rotY: Math.PI / 2 }) : null,
       aptWindow: apt ? extractBakedModel(apt.scene, 'apt_window', { targetHeight: 2.9, rotY: Math.PI / 2 }) : null,
       factoryGarage: fac ? extractBakedModel(fac.scene, 'factory_garage', { targetHeight: 3.2, rotY: Math.PI / 2 }) : null,
       factoryWindow: fac ? extractBakedModel(fac.scene, 'factory_window', { targetHeight: 1.85, rotY: Math.PI / 2 }) : null,
       bench: seat ? extractBakedModel(seat.scene, undefined, { targetWidth: 1.85 }) : null,
+      busShelter: bus ? extractBakedModel(bus.scene, undefined, { targetHeight: 2.75 }) : null,
       barrier: bar ? extractBakedModel(bar.scene, undefined, { targetHeight: 0.92, rotY: Math.PI / 2 }) : null,
       coveredCar: car ? extractBakedModel(car.scene, undefined, { targetHeight: 1.48 }) : null,
       fence: fence ? extractBakedModel(fence.scene, undefined, { targetHeight: 2.35, rotY: Math.PI / 2 }) : null,
+      facadeSkrivanova: skri ? extractBakedModel(skri.scene, undefined, { targetHeight: 11.5, rotY: Math.PI / 2 }) : null,
+      facadeStankova: stan ? extractBakedModel(stan.scene, undefined, { targetHeight: 11.5, rotY: Math.PI / 2 }) : null,
     }));
   }
   return extP;
@@ -252,12 +261,13 @@ export class HiFiStreetDressing {
     hydrant?: THREE.InstancedMesh;
     waste?: THREE.InstancedMesh;
     bench?: THREE.InstancedMesh;
+    bus?: THREE.InstancedMesh;
   } = {};
   private heightAt: ((x: number, y: number) => number) | null = null;
 
   constructor(
     parent: THREE.Object3D,
-    targets: { hydrant?: THREE.InstancedMesh; waste?: THREE.InstancedMesh; bench?: THREE.InstancedMesh },
+    targets: { hydrant?: THREE.InstancedMesh; waste?: THREE.InstancedMesh; bench?: THREE.InstancedMesh; bus?: THREE.InstancedMesh },
   ) {
     this.root.name = 'nyc_hifi_dressing';
     this.root.matrixAutoUpdate = false;
@@ -311,10 +321,14 @@ export class HiFiStreetDressing {
   }
 
   private initExtended(tpl: ExtendedTemplates) {
-    // Upgrade procedural box sidewalk benches to real 3D photogrammetry timber+steel benches
+    // Upgrade procedural box sidewalk benches and bus stops to real 3D photogrammetry / CC-BY 4.0 models
     if (tpl.bench?.parts[0] && this.upgradeTargets.bench) {
       this.upgradeTargets.bench.geometry = tpl.bench.parts[0].geometry;
       this.upgradeTargets.bench.material = tpl.bench.parts[0].material;
+    }
+    if (tpl.busShelter?.parts[0] && this.upgradeTargets.bus) {
+      this.upgradeTargets.bus.geometry = tpl.busShelter.parts[0].geometry;
+      this.upgradeTargets.bus.material = tpl.busShelter.parts[0].material;
     }
 
     const add = (name: string, m: BakedModel | null | undefined, cap: number) => {
@@ -328,6 +342,8 @@ export class HiFiStreetDressing {
     add('barrier', tpl.barrier, 900);
     add('coveredCar', tpl.coveredCar, 500);
     add('fence', tpl.fence, 800);
+    add('facadeSkrivanova', tpl.facadeSkrivanova, 260);
+    add('facadeStankova', tpl.facadeStankova, 260);
 
     this.extReady = true;
     for (const [key, entry] of this.pendingTiles) this.populateExtended(key, entry.boxes, entry.z);
@@ -472,6 +488,8 @@ export class HiFiStreetDressing {
     const barriers: number[][] = [];
     const coveredCars: number[][] = [];
     const fences: number[][] = [];
+    const skriFacades: number[][] = [];
+    const stanFacades: number[][] = [];
 
     const zAt = (x: number, y: number) => (this.heightAt ? this.heightAt(x, y) : tileZ);
 
@@ -546,6 +564,12 @@ export class HiFiStreetDressing {
           const cy = b.cy + ny * (halfOut + 1.45) + ty * ((fh3 - 0.5) * 2.0);
           coveredCars.push([cx, cy, zAt(cx, cy), wallYaw + Math.PI / 2]);
         }
+
+        // Real CC-BY 4.0 photogrammetry European street facades (3dhdscan) on ~8% of wide mid-rise buildings
+        if (height >= 11 && height <= 32 && halfSpan >= 7.5 && fh1 > 0.92) {
+          if (fh2 < 0.5) skriFacades.push([wx, wy, baseZ, wallYaw]);
+          else stanFacades.push([wx, wy, baseZ, wallYaw]);
+        }
       }
     }
 
@@ -558,6 +582,8 @@ export class HiFiStreetDressing {
     put('barrier', barriers);
     put('coveredCar', coveredCars);
     put('fence', fences);
+    put('facadeSkrivanova', skriFacades);
+    put('facadeStankova', stanFacades);
   }
 
   removeTile(key: string) {
