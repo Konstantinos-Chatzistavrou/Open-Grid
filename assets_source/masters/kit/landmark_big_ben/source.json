@@ -1,0 +1,13 @@
+{
+  "name": "Clock Tower (Big Ben)",
+  "url": "https://sketchfab.com/3d-models/clock-tower-big-ben-9a1c691fac774bcca4e2ba565c4c9d9b",
+  "author": "ManySince910",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (9a1c691fac774bcca4e2ba565c4c9d9b); raw glb sha256=727448eac6dae844...; evidence in evidence/sketchfab_api.json."
+}

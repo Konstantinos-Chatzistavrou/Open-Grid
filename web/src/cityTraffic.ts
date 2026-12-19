@@ -32,9 +32,11 @@ const PASSENGER_BODIES = [
   'Coupe Body',
 ];
 const CIVIC_VEHICLES = ['taxi', 'postvan', 'ambulance', 'police_sedan'];
+const LONDON_BUS_URL = '/assets/kit/models/traffic_london_bus/model.glb';
 const HIFI_TRAFFIC_DIST_SQ = 125 * 125;
 
 let trafficGeosP: Promise<(THREE.BufferGeometry | null)[]> | null = null;
+let londonBusGeoP: Promise<THREE.BufferGeometry | null> | null = null;
 
 function classifyTrafficVertColor(mat: THREE.Material | undefined): [number, number, number] {
   const name = (mat?.name || '').toLowerCase();
@@ -232,11 +234,22 @@ function geometry(a: ShapeArrays): THREE.BufferGeometry {
   return g;
 }
 
+function loadLondonBusArchetype(): Promise<THREE.BufferGeometry | null> {
+  if (!londonBusGeoP) {
+    londonBusGeoP = loadGLTF(pubUrl(LONDON_BUS_URL))
+      .then((g) => bakeTrafficCarGeometry(g.scene, undefined, true))
+      .catch(() => null);
+  }
+  return londonBusGeoP;
+}
+
 export interface CityTrafficOptions {
   graph: RoadGraph;
   /** most cars that will ever be asked for (the top tier): sizes the instance buffers */
   maxCars: number;
   leftHand: boolean;
+  /** active city id (enables city-specific vehicles such as London double-decker buses) */
+  cityId?: string;
   seed?: number;
   /** ground height under a three.js position (x, z); flat when omitted */
   heightAt?: (x: number, z: number) => number;
@@ -293,9 +306,11 @@ export class CityTraffic {
     this.group.add(this.body, this.lights);
     scene.add(this.group);
 
-    // Async load 4 real CC-BY 4.0 car meshes (22-34 KB each) so near/mid city traffic uses real automotive geometry
-    void loadTrafficArchetypes().then((geos) => {
+    // Async load real CC-BY 4.0 everyday & civic traffic vehicles (+ London double-decker bus when in London!)
+    const extraP = opt.cityId === 'london' ? loadLondonBusArchetype() : Promise.resolve(null);
+    void Promise.all([loadTrafficArchetypes(), extraP]).then(([baseGeos, londonBus]) => {
       if (this.disposed) return;
+      const geos = londonBus ? [...baseGeos, londonBus, londonBus] : baseGeos;
       for (let i = 0; i < geos.length; i++) {
         const g = geos[i];
         if (!g) continue;
