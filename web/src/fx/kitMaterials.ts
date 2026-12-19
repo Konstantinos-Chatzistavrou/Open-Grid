@@ -10,6 +10,8 @@ import { pubUrl } from '../assetBase';
 export type KitMaterialRole =
   | 'dry_asphalt'
   | 'worn_asphalt'
+  | 'asphalt_granular'
+  | 'asphalt_cracked'
   | 'concrete_kerb'
   | 'painted_kerb'
   | 'paving_stones'
@@ -19,12 +21,15 @@ export type KitMaterialRole =
   | 'brick'
   | 'roof_tiles'
   | 'rusty_metal'
-  | 'painted_metal';
+  | 'painted_metal'
+  | 'park_grass'
+  | 'cliff_rock'
+  | 'road_gravel';
 
 export interface KitMaterialEntry {
   id: string;
   role: KitMaterialRole;
-  category: 'road' | 'wall';
+  category: 'road' | 'wall' | 'nature';
   name: string;
   tile_m: [number, number];
   web_size: number;
@@ -56,6 +61,15 @@ let activeMaterials: KitMaterialMap = {};
 
 export function kitMaterialsOn(params: URLSearchParams): boolean {
   return params.get('kitmat') !== '0';
+}
+
+/** Controlled Stage 4 A/B road surface toggle: `?roadkit=baseline` reverts to Poly Haven `clean_asphalt`/`asphalt_02`. */
+export function useAmbientCgRoads(): boolean {
+  try {
+    return new URLSearchParams(location.search).get('roadkit') !== 'baseline';
+  } catch {
+    return true;
+  }
 }
 
 export function setKitMaterialsEnabled(on: boolean): void {

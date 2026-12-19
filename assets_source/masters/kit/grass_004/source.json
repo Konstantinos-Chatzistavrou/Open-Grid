@@ -1,0 +1,16 @@
+{
+  "name": "Grass 004",
+  "url": "https://ambientcg.com/a/Grass004",
+  "author": "Lennart Demes (ambientCG)",
+  "licence": "CC0-1.0",
+  "licence_url": "https://ambientcg.com/license",
+  "downloaded": "2026-12-19",
+  "files": [
+    "Grass004_2K-JPG.zip"
+  ],
+  "notes": "ambientCG PBR material (2K-JPG, 38.1 MB zip) via official v2 API; licence verified CC0 1.0 on 2026-12-19 (evidence/). Master stored on GitHub release kit-masters-v2 (gitignored).",
+  "sha256": {
+    "Grass004_2K-JPG.zip": "d7d3f08e8bb1e59aed0c3dbb85ea0b46d5308481f89b6a3fd62c0ec9e862245b"
+  },
+  "master_release": "kit-masters-v2"
+}

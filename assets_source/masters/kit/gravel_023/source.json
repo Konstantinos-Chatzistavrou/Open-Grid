@@ -1,0 +1,16 @@
+{
+  "name": "Gravel 023",
+  "url": "https://ambientcg.com/a/Gravel023",
+  "author": "Lennart Demes (ambientCG)",
+  "licence": "CC0-1.0",
+  "licence_url": "https://ambientcg.com/license",
+  "downloaded": "2026-12-19",
+  "files": [
+    "Gravel023_2K-JPG.zip"
+  ],
+  "notes": "ambientCG PBR material (2K-JPG, 29.9 MB zip) via official v2 API; licence verified CC0 1.0 on 2026-12-19 (evidence/). Master stored on GitHub release kit-masters-v2 (gitignored).",
+  "sha256": {
+    "Gravel023_2K-JPG.zip": "a6dd0aea7bcda95d6373c823734eda0cfa066e34c0eea9e1e07023926021bab5"
+  },
+  "master_release": "kit-masters-v2"
+}

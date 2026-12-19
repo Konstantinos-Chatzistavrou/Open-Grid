@@ -1,0 +1,180 @@
+{
+ "assetId": "Asphalt016",
+ "releaseDate": "2020-12-06 00:00:00",
+ "earlyReleaseDate": "2020-12-06 00:00:00",
+ "dataType": "Material",
+ "creationMethod": "PBRProcedural",
+ "category": null,
+ "downloadCount": 41170,
+ "downloadCountMonth": 3516,
+ "downloadCountWeek": 1113,
+ "popularityScore": 3.9793430513586,
+ "tags": [
+  "16",
+  "asphalt",
+  "damaged",
+  "road",
+  "street"
+ ],
+ "dataTypeName": "Material",
+ "dataTypeDescription": "A photo texture with PBR maps.",
+ "creationMethodName": "Height field photogrammetry",
+ "creationMethodDescription": "Displacement generated using photogrammetry.",
+ "displayName": "Asphalt 016",
+ "customDisplayName": "",
+ "description": "This asset was initially called Asphalt 019 due to a naming error.",
+ "displayCategory": "Asphalt",
+ "shortLink": "https://ambientcg.com/a/Asphalt016",
+ "dimensionX": 0,
+ "dimensionY": 0,
+ "dimensionZ": 0,
+ "createdUsing": [],
+ "basedOnThis": [],
+ "variations": [],
+ "nextVariationAssetId": null,
+ "previousVariationAssetId": null,
+ "nextAssetId": null,
+ "previousAssetId": null,
+ "downloadFolders": {
+  "default": {
+   "title": "default",
+   "downloadFiletypeCategories": {
+    "zip": {
+     "title": "zip",
+     "downloads": [
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_1K-JPG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_1K-JPG.zip",
+       "fileName": "Asphalt016_1K-JPG.zip",
+       "size": 8381858,
+       "filetype": "zip",
+       "attribute": "1K-JPG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_2K-JPG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_2K-JPG.zip",
+       "fileName": "Asphalt016_2K-JPG.zip",
+       "size": 29623448,
+       "filetype": "zip",
+       "attribute": "2K-JPG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_4K-JPG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_4K-JPG.zip",
+       "fileName": "Asphalt016_4K-JPG.zip",
+       "size": 107156609,
+       "filetype": "zip",
+       "attribute": "4K-JPG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_8K-JPG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_8K-JPG.zip",
+       "fileName": "Asphalt016_8K-JPG.zip",
+       "size": 375707367,
+       "filetype": "zip",
+       "attribute": "8K-JPG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_1K-PNG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_1K-PNG.zip",
+       "fileName": "Asphalt016_1K-PNG.zip",
+       "size": 17585956,
+       "filetype": "zip",
+       "attribute": "1K-PNG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_2K-PNG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_2K-PNG.zip",
+       "fileName": "Asphalt016_2K-PNG.zip",
+       "size": 66388505,
+       "filetype": "zip",
+       "attribute": "2K-PNG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_4K-PNG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_4K-PNG.zip",
+       "fileName": "Asphalt016_4K-PNG.zip",
+       "size": 255687355,
+       "filetype": "zip",
+       "attribute": "4K-PNG",
+       "zipContent": []
+      },
+      {
+       "fullDownloadPath": "https://ambientcg.com/get?file=Asphalt016_8K-PNG.zip",
+       "downloadLink": "https://ambientcg.com/get?file=Asphalt016_8K-PNG.zip",
+       "fileName": "Asphalt016_8K-PNG.zip",
+       "size": 960254089,
+       "filetype": "zip",
+       "attribute": "8K-PNG",
+       "zipContent": []
+      }
+     ]
+    }
+   }
+  }
+ },
+ "previewLinks": [
+  {
+   "url": "https://releases.pbr.one/main/material-shading.html#normal_type=directx&color_url=https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_Color.jpg?38320&displacement_url=https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_Displacement.jpg?65756&normal_url=https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_NormalDX.jpg?94786&roughness_url=https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_Roughness.jpg?17468",
+   "name": {
+    "id": 4,
+    "slug": "pbr-one-material-shading",
+    "title": "3D Preview",
+    "description": "description"
+   },
+   "displayName": "",
+   "iconName": ""
+  },
+  {
+   "url": "https://releases.pbr.one/main/texture-tiling.html#texture_url=https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_Color.jpg?52857,https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_Displacement.jpg?68961,https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_NormalDX.jpg?68012,https://f003.backblazeb2.com/file/ambientCG-Web/media/surface-preview/Asphalt016/Asphalt016_SQ_Roughness.jpg?84752&texture_name=Color,Displacement,Normal,Roughness",
+   "name": {
+    "id": 3,
+    "slug": "pbr-one-material-maps",
+    "title": "Tiling Preview",
+    "description": "description"
+   },
+   "displayName": "",
+   "iconName": ""
+  }
+ ],
+ "previewType": "Default",
+ "maps": [
+  "color",
+  "displacement",
+  "normal",
+  "roughness"
+ ],
+ "hasUsd": false,
+ "previewImage": {
+  "64-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/64-PNG/Asphalt016.png",
+  "128-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/128-PNG/Asphalt016.png",
+  "256-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-PNG/Asphalt016.png",
+  "512-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/512-PNG/Asphalt016.png",
+  "1024-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/1024-PNG/Asphalt016.png",
+  "2048-PNG": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/2048-PNG/Asphalt016.png",
+  "64-JPG-FFFFFF": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/64-JPG-FFFFFF/Asphalt016.jpg",
+  "128-JPG-FFFFFF": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/128-JPG-FFFFFF/Asphalt016.jpg",
+  "256-JPG-FFFFFF": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-JPG-FFFFFF/Asphalt016.jpg",
+  "512-JPG-FFFFFF": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/512-JPG-FFFFFF/Asphalt016.jpg",
+  "1024-JPG-FFFFFF": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/1024-JPG-FFFFFF/Asphalt016.jpg",
+  "2048-JPG-FFFFFF": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/2048-JPG-FFFFFF/Asphalt016.jpg",
+  "64-JPG-242424": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/64-JPG-242424/Asphalt016.jpg",
+  "128-JPG-242424": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/128-JPG-242424/Asphalt016.jpg",
+  "256-JPG-242424": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-JPG-242424/Asphalt016.jpg",
+  "512-JPG-242424": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/512-JPG-242424/Asphalt016.jpg",
+  "1024-JPG-242424": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/1024-JPG-242424/Asphalt016.jpg",
+  "2048-JPG-242424": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/2048-JPG-242424/Asphalt016.jpg",
+  "64-WEBP": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/64-WEBP/Asphalt016.webp",
+  "128-WEBP": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/128-WEBP/Asphalt016.webp",
+  "256-WEBP": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/256-WEBP/Asphalt016.webp",
+  "512-WEBP": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/512-WEBP/Asphalt016.webp",
+  "1024-WEBP": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/1024-WEBP/Asphalt016.webp",
+  "2048-WEBP": "https://acg-media.struffelproductions.com/file/ambientCG-Web/media/thumbnail/2048-WEBP/Asphalt016.webp"
+ }
+}
