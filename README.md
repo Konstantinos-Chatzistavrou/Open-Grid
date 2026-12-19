@@ -56,19 +56,17 @@
   </a>
 </p>
 
-<p align="center">
-  <em>Captured live in Chrome WebGPU (<code>v0.2.0</code>) — real-time wet-asphalt planar reflections, dual-layer metallic flake paint, live GPS head unit, and minimal zero-overlap HUD. See <a href="CHANGELOG.md">CHANGELOG.md</a> for everything new in <code>v0.2.0</code>.</em>
-</p>
+*Captured live in Chrome WebGPU (`v0.2.0`) — real-time wet-asphalt planar reflections, dual-layer metallic flake paint, live GPS head unit, and minimal zero-overlap HUD. See [CHANGELOG.md](CHANGELOG.md) for everything new in `v0.2.0`.*
 
 ## Visual Showcase (`v0.2.0` WebGPU)
 
 | 1:1 Tokyo Shibuya — Midnight Rain & Neon | 1:1 New York Midtown — Midday Sunlight |
 |---|---|
-| <img src="docs/media/showcase_tokyo_night.jpg" alt="1:1 Tokyo Shibuya rain-wet neon street racing with JDM rotary coupe" width="100%" /> | <img src="docs/media/showcase_nyc_day.jpg" alt="1:1 New York Midtown midday sunlight with Valenza Icona SP3" width="100%" /> |
+| ![1:1 Tokyo Shibuya rain-wet neon street racing with JDM rotary coupe](docs/media/showcase_tokyo_night.jpg) | ![1:1 New York Midtown midday sunlight with Valenza Icona SP3](docs/media/showcase_nyc_day.jpg) |
 | **Crete Imbros Pass — Golden Hour Mountain Pass** | **True Modular Garage — Doors, Hood & Engine Bay** |
-| <img src="docs/media/showcase_crete_golden.jpg" alt="Crete Imbros Pass golden-hour Mediterranean mountain pass" width="100%" /> | <img src="docs/media/showcase_garage_modular.jpg" alt="Modular garage with real opening door, hydraulic hood struts, engine bay and rear hatch" width="100%" /> |
+| ![Crete Imbros Pass golden-hour Mediterranean mountain pass](docs/media/showcase_crete_golden.jpg) | ![Modular garage with real opening door, hydraulic hood struts, engine bay and rear hatch](docs/media/showcase_garage_modular.jpg) |
 | **Exotic Dihedral Doors & Walkable Showroom** | **Clean Mobile Touch Mode (844×390 Landscape)** |
-| <img src="docs/media/showcase_garage_exotic.jpg" alt="Aether Borealis R megacar with dihedral doors lifted in the showroom" width="100%" /> | <img src="docs/media/showcase_mobile_hud.jpg" alt="Minimal zero-overlap mobile landscape touch HUD in rain-wet NYC" width="100%" /> |
+| ![Aether Borealis R megacar with dihedral doors lifted in the showroom](docs/media/showcase_garage_exotic.jpg) | ![Minimal zero-overlap mobile landscape touch HUD in rain-wet NYC](docs/media/showcase_mobile_hud.jpg) |
 
 Desktop Chrome or Edge recommended (keyboard, controller, or force-feedback wheel); phones and tablets get the same game in a lighter touch mode ([docs/platforms.md](docs/platforms.md)).
 
