@@ -90,6 +90,7 @@ import { updateGoldenWind } from './scene/goldenLine/materials';
 import { updateGoldenWater } from './scene/goldenLine/water';
 import { createGoldenBirds, type GoldenBirdsHandle } from './scene/goldenLine/birds';
 import { createGoldenGrass, type GoldenGrassHandle } from './scene/goldenLine/grass';
+import { CityLandmarks } from './scene/nyc/cityLandmarks';
 import { CityTraffic } from './cityTraffic';
 import { CityPeople } from './cityPeople';
 import { RoadGraph, drivesOnLeft } from './roadGraph';
@@ -468,6 +469,7 @@ async function main() {
   const timeOverrideParam = params.get('time');
   let goldenBirds: GoldenBirdsHandle | null = null;
   let goldenGrass: GoldenGrassHandle | null = null;
+  let cityLandmarks: CityLandmarks | null = null;
   let brakeAssistSecs = 0, steerFilterSecs = 0;
   let lastIncidentAt = 0, lastRemoteTouchAt = 0;
   const rankedReplayTicks: { tick: number; throttle: number; brake: number; steer: number; gear: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [];
@@ -1168,7 +1170,7 @@ async function main() {
       const graph = new RoadGraph(m);
       cityPeople = new CityPeople(scene, { graph, maxPeople: Math.max(TIERS.max.pedestrians, num('people', 0)), heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0) });
       cityPeople.setActive(trafficOn);
-      cityTraffic = new CityTraffic(scene, { graph, maxCars: Math.max(TIERS.max.backgroundTraffic, num('traffic', 0)), leftHand: drivesOnLeft(id), heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0), physics: pw });
+      cityTraffic = new CityTraffic(scene, { graph, maxCars: Math.max(TIERS.max.backgroundTraffic, num('traffic', 0)), leftHand: drivesOnLeft(id), cityId: id, heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0), physics: pw });
       cityTraffic.setActive(trafficOn);
       (globalThis as { __game?: { cityTraffic?: CityTraffic | null; cityPeople?: CityPeople | null } }).__game!.cityTraffic = cityTraffic;
       (globalThis as { __game?: { cityPeople?: CityPeople | null } }).__game!.cityPeople = cityPeople;
@@ -1291,6 +1293,8 @@ async function main() {
         if (!webgpu) nyc.streetProps?.limitLights(num('lights', 12));
         if (!potato && !goldenBirds) goldenBirds = createGoldenBirds(scene);
         if (!potato && !goldenGrass) goldenGrass = createGoldenGrass(scene);
+        cityLandmarks?.dispose();
+        cityLandmarks = new CityLandmarks(scene, cityInfo.id, nyc.hasTerrain ? (x, z) => nyc!.heightAt(x, z) : null);
         nyc.atmosphere?.golden.sync({
           dt: 0,
           hour: worldClock.hour,
@@ -3179,6 +3183,8 @@ async function main() {
       await nextStreamer.ready();
       if (!webgpu) nextStreamer.streetProps?.limitLights(num('lights', 12));   // WebGL 2: see the first city load
       if (!potato) goldenBirds = createGoldenBirds(scene);
+      cityLandmarks?.dispose();
+      cityLandmarks = new CityLandmarks(scene, cityInfo.id, nextStreamer.hasTerrain ? (x, z) => nextStreamer.heightAt(x, z) : null);
       nextStreamer.atmosphere?.golden.sync({
         dt: 0,
         hour: worldClock.hour,

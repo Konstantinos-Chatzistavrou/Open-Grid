@@ -184,6 +184,8 @@ interface ExtendedTemplates {
   ruralHouseA?: BakedModel | null;
   ruralHouseB?: BakedModel | null;
   gasStation?: BakedModel | null;
+  tokyoVending?: BakedModel | null;
+  londonPhoneBox?: BakedModel | null;
 }
 
 let coreP: Promise<CoreTemplates | null> | null = null;
@@ -233,7 +235,9 @@ function loadExtendedTemplates(): Promise<ExtendedTemplates | null> {
       safe('sketchfab_rural_house_a'),
       safe('sketchfab_rural_house_b'),
       safe('sketchfab_gas_station'),
-    ]).then(([apt, fac, seat, bar, car, fence, bus, skri, stan, cone, wt, rhA, rhB, gas]) => ({
+      safe('prop_tokyo_vending'),
+      safe('prop_london_phonebox'),
+    ]).then(([apt, fac, seat, bar, car, fence, bus, skri, stan, cone, wt, rhA, rhB, gas, tvend, lphone]) => ({
       aptDoor: apt ? extractBakedModel(apt.scene, 'apt_door', { targetHeight: 3.1, rotY: Math.PI / 2 }) : null,
       aptWindow: apt ? extractBakedModel(apt.scene, 'apt_window', { targetHeight: 2.9, rotY: Math.PI / 2 }) : null,
       factoryGarage: fac ? extractBakedModel(fac.scene, 'factory_garage', { targetHeight: 3.2, rotY: Math.PI / 2 }) : null,
@@ -250,6 +254,8 @@ function loadExtendedTemplates(): Promise<ExtendedTemplates | null> {
       ruralHouseA: rhA ? extractBakedModel(rhA.scene, undefined, { targetHeight: 1.0 }) : null,
       ruralHouseB: rhB ? extractBakedModel(rhB.scene, undefined, { targetHeight: 1.0 }) : null,
       gasStation: gas ? extractBakedModel(gas.scene, undefined, { targetHeight: 5.8 }) : null,
+      tokyoVending: tvend ? extractBakedModel(tvend.scene, undefined, { targetHeight: 1.92, rotY: Math.PI / 2 }) : null,
+      londonPhoneBox: lphone ? extractBakedModel(lphone.scene, undefined, { targetHeight: 2.52 }) : null,
     }));
   }
   return extP;
@@ -280,6 +286,7 @@ export class HiFiStreetDressing {
     cone?: THREE.InstancedMesh;
   } = {};
   private heightAt: ((x: number, y: number) => number) | null = null;
+  private readonly cityId: string;
 
   constructor(
     parent: THREE.Object3D,
@@ -290,7 +297,9 @@ export class HiFiStreetDressing {
       bus?: THREE.InstancedMesh;
       cone?: THREE.InstancedMesh;
     },
+    cityId = 'nyc',
   ) {
+    this.cityId = cityId;
     this.root.name = 'nyc_hifi_dressing';
     this.root.matrixAutoUpdate = false;
     this.upgradeTargets = targets;
@@ -374,6 +383,8 @@ export class HiFiStreetDressing {
     add('ruralHouseA', tpl.ruralHouseA, 600);
     add('ruralHouseB', tpl.ruralHouseB, 600);
     add('gasStation', tpl.gasStation, 48);
+    if (this.cityId === 'tokyo' || this.cityId === 'seoul') add('tokyoVending', tpl.tokyoVending, 700);
+    if (this.cityId === 'london') add('londonPhoneBox', tpl.londonPhoneBox, 450);
 
     this.extReady = true;
     for (const [key, entry] of this.pendingTiles) this.populateExtended(key, entry.boxes, entry.z);
@@ -524,6 +535,8 @@ export class HiFiStreetDressing {
     const ruralA: number[][] = [];
     const ruralB: number[][] = [];
     const gasStations: number[][] = [];
+    const tokyoVendings: number[][] = [];
+    const londonPhones: number[][] = [];
 
     const zAt = (x: number, y: number) => (this.heightAt ? this.heightAt(x, y) : tileZ);
 
@@ -601,6 +614,17 @@ export class HiFiStreetDressing {
           }
         }
 
+        // Authentic city-specific sidewalk culture (zero extra draw cost in other cities)
+        if ((this.cityId === 'tokyo' || this.cityId === 'seoul') && fh1 < 0.24 && halfSpan >= 3.2) {
+          const vx = b.cx + nx * (halfOut + 0.52) + tx * ((fh2 - 0.5) * Math.max(0, halfSpan - 1.8));
+          const vy = b.cy + ny * (halfOut + 0.52) + ty * ((fh2 - 0.5) * Math.max(0, halfSpan - 1.8));
+          tokyoVendings.push([vx, vy, zAt(vx, vy), wallYaw]);
+        } else if (this.cityId === 'london' && fh1 < 0.16 && halfSpan >= 3.4) {
+          const px = b.cx + nx * (halfOut + 0.72) + tx * ((fh2 - 0.5) * Math.max(0, halfSpan - 2.0));
+          const py = b.cy + ny * (halfOut + 0.72) + ty * ((fh2 - 0.5) * Math.max(0, halfSpan - 2.0));
+          londonPhones.push([px, py, zAt(px, py), wallYaw]);
+        }
+
         // Real 3D weathered concrete Jersey barrier along ~6% of building fronts
         if (fh2 < 0.06 && halfSpan >= 3.5) {
           const bx = b.cx + nx * (halfOut + 0.95);
@@ -641,6 +665,8 @@ export class HiFiStreetDressing {
     put('fence', fences);
     put('facadeSkrivanova', skriFacades);
     put('facadeStankova', stanFacades);
+    put('tokyoVending', tokyoVendings);
+    put('londonPhoneBox', londonPhones);
     const putS = (name: string, rows: number[][]) =>
       this.extPools[name]?.add(key, rows, (r, m, mo) => writeMatrix(m, mo, r[0], r[1], r[2], r[3], r[4], r[4], r[4]));
     putS('waterTower', waterTowers);

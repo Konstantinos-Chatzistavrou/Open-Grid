@@ -22,6 +22,7 @@ interface NatureTemplates {
   treeNextSpring?: BakedModel | null;
   treePalm?: BakedModel | null;
   treeAnthropos?: BakedModel | null;
+  treeOlive?: BakedModel | null;
   fern?: BakedModel | null;
   shrub?: BakedModel | null;
   grass?: BakedModel | null;
@@ -42,19 +43,21 @@ function loadNatureTemplates(): Promise<NatureTemplates> {
       safe('sketchfab_tree_nextspring'),
       safe('sketchfab_palm_nextspring'),
       safe('sketchfab_park_trees_anthropos'),
+      safe('nature_olive_tree'),
       safe('fern_02'),
       safe('shrub_sorrel_01'),
       safe('grass_medium_01'),
       safe('boulder_01'),
       safe('rock_moss_set_02'),
       safe('namaqualand_boulder_02'),
-    ]).then(([sa, sb, isl, nsTree, nsPalm, anth, fern, shrub, grass, bld, moss, sun]) => ({
+    ]).then(([sa, sb, isl, nsTree, nsPalm, anth, olive, fern, shrub, grass, bld, moss, sun]) => ({
       treeSearsiaA: sa ? extractBakedModel(sa.scene, undefined, { targetHeight: 7.4 }) : null,
       treeSearsiaB: sb ? extractBakedModel(sb.scene, undefined, { targetHeight: 8.2 }) : null,
       treeIsland: isl ? extractBakedModel(isl.scene, undefined, { targetHeight: 9.2 }) : null,
       treeNextSpring: nsTree ? extractBakedModel(nsTree.scene, undefined, { targetHeight: 8.6 }) : null,
       treePalm: nsPalm ? extractBakedModel(nsPalm.scene, undefined, { targetHeight: 10.2 }) : null,
       treeAnthropos: anth ? extractBakedModel(anth.scene, undefined, { targetHeight: 9.5 }) : null,
+      treeOlive: olive ? extractBakedModel(olive.scene, undefined, { targetHeight: 6.2 }) : null,
       fern: fern ? extractBakedModel(fern.scene, undefined, { targetHeight: 0.72 }) : null,
       shrub: shrub ? extractBakedModel(shrub.scene, undefined, { targetHeight: 0.92 }) : null,
       grass: grass ? extractBakedModel(grass.scene, undefined, { targetHeight: 0.42 }) : null,
@@ -72,7 +75,7 @@ export interface NatureTreeAnchor {
   z: number;
   yaw: number;
   scale: number;
-  kind: 0 | 1 | 2 | 3 | 4 | 5;
+  kind: 0 | 1 | 2 | 3 | 4 | 5 | 6;
 }
 
 const HERO_TREE_CAP = 42;
@@ -86,16 +89,18 @@ export function isPhotoTreeSlot(x: number, y: number): boolean {
 export class HiFiNature {
   readonly root = new THREE.Group();
   private groundPools: Record<string, MultiInstancePool> = {};
-  private heroTreeMeshes: THREE.InstancedMesh[][] = [[], [], [], [], [], []];
+  private heroTreeMeshes: THREE.InstancedMesh[][] = [[], [], [], [], [], [], []];
   private ready = false;
   private disposed = false;
+  private readonly cityId: string;
   private heightAt: ((x: number, y: number) => number) | null = null;
   private tileTrees = new Map<string, { z: number; rows: number[][] }>();
   private heroAnchors = new Map<string, NatureTreeAnchor[]>();
   private lastCamX = 1e9;
   private lastCamY = 1e9;
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, cityId = 'nyc') {
+    this.cityId = cityId;
     this.root.name = 'nyc_hifi_nature';
     this.root.matrixAutoUpdate = false;
     parent.add(this.root);
@@ -126,7 +131,7 @@ export class HiFiNature {
     addGround('mossRock', tpl.mossRock, 650);
     addGround('sunBoulder', tpl.sunBoulder, 600);
 
-    // Near-field distance-culled hero photogrammetry & CC-BY 4.0 tree pools (6 species, capped at HERO_TREE_CAP each)
+    // Near-field distance-culled hero photogrammetry & CC-BY 4.0 tree pools (7 species incl. Mediterranean olive trees)
     const treeModels = [
       tpl.treeSearsiaA,
       tpl.treeSearsiaB,
@@ -134,6 +139,7 @@ export class HiFiNature {
       tpl.treeNextSpring,
       tpl.treePalm,
       tpl.treeAnthropos,
+      tpl.treeOlive,
     ];
     for (let k = 0; k < treeModels.length; k++) {
       const m = treeModels[k];
@@ -189,11 +195,14 @@ export class HiFiNature {
       const h2 = hash2(tx, ty, 33);
       const h3 = hash2(tx, ty, 34);
 
-      // Register eligible trees as near-field photogrammetry & CC-BY 4.0 hero tree anchors
+      // Biome-weighted near-field photogrammetry & CC-BY 4.0 hero tree anchors (Mediterranean olive trees in Crete/Med; palms in LA/Miami/SG)
       if (isPhotoTreeSlot(tx, ty)) {
-        const kind = (
-          h0 < 0.24 ? 3 : h0 < 0.44 ? 0 : h0 < 0.62 ? 1 : h0 < 0.78 ? 2 : h0 < 0.90 ? 5 : 4
-        ) as 0 | 1 | 2 | 3 | 4 | 5;
+        const isMed = this.cityId === 'crete' || this.cityId === 'barcelona' || this.cityId === 'athens' || this.cityId === 'rome';
+        const isPalmCity = this.cityId === 'losangeles' || this.cityId === 'miami' || this.cityId === 'singapore' || this.cityId === 'sanfrancisco';
+        let kind: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+        if (isMed) kind = (h0 < 0.48 ? 6 : h0 < 0.72 ? 0 : h0 < 0.88 ? 1 : 4) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+        else if (isPalmCity) kind = (h0 < 0.42 ? 4 : h0 < 0.65 ? 2 : h0 < 0.84 ? 3 : 0) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+        else kind = (h0 < 0.28 ? 3 : h0 < 0.48 ? 0 : h0 < 0.66 ? 1 : h0 < 0.82 ? 2 : 5) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
         anchors.push({ x: tx, y: ty, z: tz, yaw: tyaw, scale: Math.max(0.75, Math.min(1.25, tscale)), kind });
       }
 
@@ -258,7 +267,7 @@ export class HiFiNature {
     this.lastCamY = camY;
 
     const r2Max = Math.min(HERO_TREE_RANGE_SQ, maxRange * maxRange);
-    const buckets: { d2: number; a: NatureTreeAnchor }[][] = [[], [], [], [], [], []];
+    const buckets: { d2: number; a: NatureTreeAnchor }[][] = [[], [], [], [], [], [], []];
     for (const list of this.heroAnchors.values()) {
       for (let i = 0; i < list.length; i++) {
         const a = list[i];
@@ -268,7 +277,7 @@ export class HiFiNature {
       }
     }
 
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 7; k++) {
       const meshes = this.heroTreeMeshes[k];
       if (!meshes.length) continue;
       const list = buckets[k];

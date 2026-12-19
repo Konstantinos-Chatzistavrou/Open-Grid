@@ -159,11 +159,14 @@ const CITY_TREES: Record<string, Partial<Record<TreeSpecies, number>>> = {
   sanfrancisco: { plane: 0.35, pear: 0.25, locust: 0.2, palm: 0.2 },
   crete: { oak: 0.42, locust: 0.33, pear: 0.15, palm: 0.1 },
 };
+let activeCityId = 'nyc';
 let treeW: Record<TreeSpecies, number> = Object.fromEntries(TREE_SPECIES.map((s) => [s.id, s.w])) as Record<TreeSpecies, number>;
 export function setTreeCity(id: string) {
+  activeCityId = id;
   const c = CITY_TREES[id];
   treeW = Object.fromEntries(TREE_SPECIES.map((s) => [s.id, c ? (c[s.id] ?? 0) : s.w])) as Record<TreeSpecies, number>;
 }
+export const getActiveCityId = () => activeCityId;
 export const treeWeight = (sp: TreeSpecies) => treeW[sp];
 /** photoreal tree range (m around the camera) and its capacity per species */
 const NEAR_CAP = 90;
@@ -738,14 +741,18 @@ export class NycProps {
 
     this.signs = new NycSigns(this.root);
     this.meshes.push(this.signs.set.mesh);
-    this.hifi = new HiFiStreetDressing(this.root, {
-      hydrant: this.sets.hydrant?.mesh,
-      waste: this.sets.waste?.mesh,
-      bench: this.sets.bench?.mesh,
-      bus: this.sets.bus?.mesh,
-      cone: this.sets.cone?.mesh,
-    });
-    this.nature = new HiFiNature(this.root);
+    this.hifi = new HiFiStreetDressing(
+      this.root,
+      {
+        hydrant: this.sets.hydrant?.mesh,
+        waste: this.sets.waste?.mesh,
+        bench: this.sets.bench?.mesh,
+        bus: this.sets.bus?.mesh,
+        cone: this.sets.cone?.mesh,
+      },
+      activeCityId,
+    );
+    this.nature = new HiFiNature(this.root, activeCityId);
     // Strip high-poly trees, small sidewalk clutter, pools, steam, shards & sparks out of planar road reflections
     // and cubemap reflection probes (Layer 2: drawn in main view & rear-view mirror, skipped on Layer-0 reflection passes).
     // Streetlamps, traffic signals, subway/bus/kiosk glow, and neon signs stay on Layer 0 so wet asphalt reflects them.

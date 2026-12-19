@@ -46,6 +46,38 @@
       "sizeKB": 2498.0
     },
     {
+      "id": "landmark_big_ben",
+      "name": "Clock Tower (Big Ben)",
+      "licence": "CC-BY-4.0",
+      "author": "ManySince910",
+      "glb": "/assets/kit/models/landmark_big_ben/model.glb",
+      "sizeKB": 498.5
+    },
+    {
+      "id": "landmark_eiffel_tower",
+      "name": "( FREE ) La tour Eiffel",
+      "licence": "CC-BY-4.0",
+      "author": "SDC PERFORMANCE\u2122\ufe0f",
+      "glb": "/assets/kit/models/landmark_eiffel_tower/model.glb",
+      "sizeKB": 65.0
+    },
+    {
+      "id": "landmark_empire_state",
+      "name": "Empire State Building",
+      "licence": "CC-BY-4.0",
+      "author": "mohamedhussien",
+      "glb": "/assets/kit/models/landmark_empire_state/model.glb",
+      "sizeKB": 453.6
+    },
+    {
+      "id": "landmark_shinjuku_tower",
+      "name": "Shinjuku Park Tower (Tokyo)",
+      "licence": "CC-BY-4.0",
+      "author": "aitortilla01",
+      "glb": "/assets/kit/models/landmark_shinjuku_tower/model.glb",
+      "sizeKB": 319.6
+    },
+    {
       "id": "modular_chainlink_fence",
       "name": "Modular Chainlink Fence",
       "categories": [
@@ -100,6 +132,30 @@
       ],
       "glb": "/assets/kit/models/namaqualand_boulder_02/model.glb",
       "sizeKB": 678.6
+    },
+    {
+      "id": "nature_olive_tree",
+      "name": "Old olive tree",
+      "licence": "CC-BY-4.0",
+      "author": "massive-graphisme",
+      "glb": "/assets/kit/models/nature_olive_tree/model.glb",
+      "sizeKB": 564.5
+    },
+    {
+      "id": "prop_london_phonebox",
+      "name": "HomeWork 8. Part 1. The red telephone box",
+      "licence": "CC-BY-4.0",
+      "author": "rus.zam56",
+      "glb": "/assets/kit/models/prop_london_phonebox/model.glb",
+      "sizeKB": 189.1
+    },
+    {
+      "id": "prop_tokyo_vending",
+      "name": "Red Japanese Vending Machine",
+      "licence": "CC-BY-4.0",
+      "author": "Watanuki_San",
+      "glb": "/assets/kit/models/prop_tokyo_vending/model.glb",
+      "sizeKB": 659.9
     },
     {
       "id": "rock_moss_set_02",
@@ -286,6 +342,14 @@
       "author": "Mehdi Shahsavan",
       "glb": "/assets/kit/models/sketchfab_water_tower/model.glb",
       "sizeKB": 634.6
+    },
+    {
+      "id": "traffic_london_bus",
+      "name": "Double Decker Bus",
+      "licence": "CC-BY-4.0",
+      "author": "scailman",
+      "glb": "/assets/kit/models/traffic_london_bus/model.glb",
+      "sizeKB": 194.7
     }
   ]
 }
