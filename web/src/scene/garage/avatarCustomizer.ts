@@ -1,55 +1,92 @@
-// Photorealistic Human Racing Driver Avatar Customization Profile & Persistence (Open Grid).
-// Shared across the Walkable Garage Avatar, Avatar Customizer Drawer, and Co-Op Garage Visitors.
+// Real Photorealistic Human Driver Avatar Profile, Catalog & Persistence (Open Grid).
+// Powered by MIT-licensed Google/UCF VALID 114-bone rigged real human GLB models
+// (4 bundled offline local models in web/public/assets/avatars/ + 10 additional diverse
+// real humans streamed on-demand via jsDelivr CDN with automatic offline fallback).
 import type { AvatarGear } from '../../carMeet';
 
-export type HelmetMode = 'closed' | 'visor_up' | 'off';
+export type HelmetMode = 'off' | 'visor_up' | 'closed';
 export type HelmetFinish = 'gloss' | 'carbon' | 'matte';
-export type HairStyle = 'fade' | 'slick' | 'crew' | 'wavy' | 'ponytail' | 'bald';
 export type BodyBuild = 'lean' | 'athletic' | 'broad';
+
+export interface RealHumanModelOption {
+  id: string;
+  name: string;
+  tag: string;
+  gender: 'M' | 'F';
+  outfit: 'Racing Coveralls' | 'Street';
+  /** Bundled local asset path (works 100% offline) OR remote CDN relative path */
+  localPath?: string;
+  cdnPath?: string;
+}
+
+const VALID_CDN_BASE = 'https://cdn.jsdelivr.net/gh/c-frame/valid-avatars-glb@c539a28/';
+
+export const REAL_HUMAN_MODELS: RealHumanModelOption[] = [
+  // 4 bundled instant-offline real humans (MIT, web/public/assets/avatars/)
+  { id: 'driver_m_util', name: 'Alex', tag: 'Pro Coveralls', gender: 'M', outfit: 'Racing Coveralls', localPath: 'assets/avatars/driver_m_util.glb' },
+  { id: 'driver_f_util', name: 'Mei', tag: 'Pro Coveralls', gender: 'F', outfit: 'Racing Coveralls', localPath: 'assets/avatars/driver_f_util.glb' },
+  { id: 'driver_m_street', name: 'Marcus', tag: 'Street Racer', gender: 'M', outfit: 'Street', localPath: 'assets/avatars/driver_m_street.glb' },
+  { id: 'driver_f_street', name: 'Elena', tag: 'Street Racer', gender: 'F', outfit: 'Street', localPath: 'assets/avatars/driver_f_street.glb' },
+  // 10 additional diverse MIT VALID real humans (loaded on-demand from jsDelivr CDN)
+  { id: 'valid_black_m_util', name: 'Darius', tag: 'Pro Coveralls', gender: 'M', outfit: 'Racing Coveralls', cdnPath: 'avatars/Black/Black_M_1_Util.glb' },
+  { id: 'valid_hisp_m_util', name: 'Mateo', tag: 'Pro Coveralls', gender: 'M', outfit: 'Racing Coveralls', cdnPath: 'avatars/Hispanic/Hispanic_M_1_Util.glb' },
+  { id: 'valid_asian_m_util', name: 'Kenji', tag: 'Pro Coveralls', gender: 'M', outfit: 'Racing Coveralls', cdnPath: 'avatars/Asian/Asian_M_1_Util.glb' },
+  { id: 'valid_mena_m_util', name: 'Tariq', tag: 'Pro Coveralls', gender: 'M', outfit: 'Racing Coveralls', cdnPath: 'avatars/MENA/MENA_M_1_Util.glb' },
+  { id: 'valid_white_f_util', name: 'Clara', tag: 'Pro Coveralls', gender: 'F', outfit: 'Racing Coveralls', cdnPath: 'avatars/White/White_F_1_Util.glb' },
+  { id: 'valid_black_f_util', name: 'Zara', tag: 'Pro Coveralls', gender: 'F', outfit: 'Racing Coveralls', cdnPath: 'avatars/Black/Black_F_1_Util.glb' },
+  { id: 'valid_hisp_f_util', name: 'Sofia', tag: 'Pro Coveralls', gender: 'F', outfit: 'Racing Coveralls', cdnPath: 'avatars/Hispanic/Hispanic_F_1_Util.glb' },
+  { id: 'valid_mena_f_casual', name: 'Layla', tag: 'Street Racer', gender: 'F', outfit: 'Street', cdnPath: 'avatars/MENA/MENA_F_1_Casual.glb' },
+  { id: 'valid_white_m_casual', name: 'Lucas', tag: 'Street Racer', gender: 'M', outfit: 'Street', cdnPath: 'avatars/White/White_M_1_Casual.glb' },
+  { id: 'valid_asian_m_casual', name: 'Ren', tag: 'Street Racer', gender: 'M', outfit: 'Street', cdnPath: 'avatars/Asian/Asian_M_1_Casual.glb' },
+];
+
+export function getHumanModelUrl(modelId: string, pubUrl: (p: string) => string): string {
+  const entry = REAL_HUMAN_MODELS.find((m) => m.id === modelId) ?? REAL_HUMAN_MODELS[0];
+  if (entry.localPath) return pubUrl(entry.localPath);
+  if (entry.cdnPath) return VALID_CDN_BASE + entry.cdnPath;
+  return pubUrl('assets/avatars/driver_m_util.glb');
+}
 
 export interface DriverAvatarProfile {
   presetId: string;
+  humanModelId: string;
   helmetMode: HelmetMode;
   helmetFinish: HelmetFinish;
   helmetColor: string;
   visorTint: string;
-  suitColor: string;
   accentColor: string;
+  outfitTint: string;
+  hairTint: string;
+  build: BodyBuild;
+  heightScale: number;
+  hansDevice: boolean;
+  // Legacy fields kept for backwards compatibility with CarMeetHub / AvatarGear
+  suitColor: string;
   glovesColor: string;
   bootsColor: string;
   skinTone: string;
-  hairStyle: HairStyle;
+  hairStyle: string;
   hairColor: string;
   eyeColor: string;
   driverNumber: string;
-  build: BodyBuild;
-  hansDevice: boolean;
 }
 
-export const SKIN_TONES: Array<{ name: string; hex: string }> = [
-  { name: 'Porcelain', hex: '#f4d3bc' },
-  { name: 'Light', hex: '#e5b899' },
-  { name: 'Warm Tan', hex: '#cf9872' },
-  { name: 'Olive', hex: '#b6805a' },
-  { name: 'Brown', hex: '#8b5a3c' },
-  { name: 'Deep', hex: '#543322' },
+export const OUTFIT_TINTS: Array<{ name: string; hex: string }> = [
+  { name: 'Natural Original', hex: '#ffffff' },
+  { name: 'Stealth Slate', hex: '#a8b2c4' },
+  { name: 'Warm Sand', hex: '#f2dec6' },
+  { name: 'Crimson Tint', hex: '#f0b8be' },
+  { name: 'Cobalt Tint', hex: '#b8d0f2' },
+  { name: 'Emerald Tint', hex: '#bce8d4' },
 ];
 
-export const HAIR_COLORS: Array<{ name: string; hex: string }> = [
-  { name: 'Jet Black', hex: '#14151a' },
-  { name: 'Espresso', hex: '#342218' },
-  { name: 'Chestnut', hex: '#683f25' },
-  { name: 'Blonde', hex: '#c8a364' },
-  { name: 'Auburn', hex: '#8c3522' },
-  { name: 'Silver', hex: '#aeb6c4' },
-];
-
-export const EYE_COLORS: Array<{ name: string; hex: string }> = [
-  { name: 'Hazel Brown', hex: '#5c3c22' },
-  { name: 'Ocean Blue', hex: '#2e6fa8' },
-  { name: 'Emerald', hex: '#2f7a55' },
-  { name: 'Steel Grey', hex: '#64748b' },
-  { name: 'Amber', hex: '#9a6522' },
+export const HAIR_TINTS: Array<{ name: string; hex: string }> = [
+  { name: 'Natural Original', hex: '#ffffff' },
+  { name: 'Jet Dark', hex: '#404046' },
+  { name: 'Warm Chestnut', hex: '#c89b78' },
+  { name: 'Golden Blonde', hex: '#f5d9a8' },
+  { name: 'Silver Ash', hex: '#cbd5e1' },
+  { name: 'Copper Red', hex: '#d87c5a' },
 ];
 
 export const VISOR_TINTS: Array<{ name: string; hex: string }> = [
@@ -62,7 +99,7 @@ export const VISOR_TINTS: Array<{ name: string; hex: string }> = [
 ];
 
 export const SUIT_SWATCHES: string[] = [
-  '#1a1f2b', '#e8ecf2', '#b91c1c', '#1d4ed8', '#047857',
+  '#f2f5f9', '#1a1f2b', '#b91c1c', '#1d4ed8', '#047857',
   '#d97706', '#6d28d9', '#111318', '#0f766e', '#be185d',
 ];
 
@@ -73,16 +110,22 @@ export const ACCENT_SWATCHES: string[] = [
 
 export const AVATAR_PRESETS: Array<{ id: string; name: string; profile: DriverAvatarProfile }> = [
   {
-    id: 'gt3_pro',
-    name: 'GT3 Factory Pro',
+    id: 'paddock_pro',
+    name: 'Alex · Paddock',
     profile: {
-      presetId: 'gt3_pro',
-      helmetMode: 'visor_up',
+      presetId: 'paddock_pro',
+      humanModelId: 'driver_m_util',
+      helmetMode: 'off',
       helmetFinish: 'gloss',
       helmetColor: '#f2f5f9',
       visorTint: '#1e64c8',
-      suitColor: '#1a1f2b',
       accentColor: '#ff1f4b',
+      outfitTint: '#ffffff',
+      hairTint: '#ffffff',
+      build: 'athletic',
+      heightScale: 1.0,
+      hansDevice: false,
+      suitColor: '#1a1f2b',
       glovesColor: '#ff1f4b',
       bootsColor: '#111318',
       skinTone: '#cf9872',
@@ -90,103 +133,117 @@ export const AVATAR_PRESETS: Array<{ id: string; name: string; profile: DriverAv
       hairColor: '#342218',
       eyeColor: '#5c3c22',
       driverNumber: '07',
-      build: 'athletic',
-      hansDevice: true,
     },
   },
   {
-    id: 'street_unmasked',
-    name: 'Paddock Unmasked',
+    id: 'mei_factory',
+    name: 'Mei · Factory GT',
     profile: {
-      presetId: 'street_unmasked',
+      presetId: 'mei_factory',
+      humanModelId: 'driver_f_util',
       helmetMode: 'off',
       helmetFinish: 'carbon',
-      helmetColor: '#181c24',
+      helmetColor: '#1a1f2b',
       visorTint: '#d4a024',
-      suitColor: '#111318',
       accentColor: '#00e5ff',
-      glovesColor: '#181b22',
-      bootsColor: '#181b22',
-      skinTone: '#e5b899',
-      hairStyle: 'slick',
-      hairColor: '#14151a',
-      eyeColor: '#2e6fa8',
-      driverNumber: '23',
+      outfitTint: '#ffffff',
+      hairTint: '#ffffff',
       build: 'athletic',
+      heightScale: 0.96,
       hansDevice: false,
+      suitColor: '#1a1f2b',
+      glovesColor: '#00e5ff',
+      bootsColor: '#111318',
+      skinTone: '#e5b899',
+      hairStyle: 'ponytail',
+      hairColor: '#14151a',
+      eyeColor: '#5c3c22',
+      driverNumber: '23',
     },
   },
   {
-    id: 'carbon_stealth',
-    name: 'Carbon Hypercar',
+    id: 'marcus_street',
+    name: 'Marcus · Street',
     profile: {
-      presetId: 'carbon_stealth',
-      helmetMode: 'closed',
-      helmetFinish: 'carbon',
-      helmetColor: '#161a22',
-      visorTint: '#d4a024',
-      suitColor: '#14171f',
+      presetId: 'marcus_street',
+      humanModelId: 'driver_m_street',
+      helmetMode: 'off',
+      helmetFinish: 'matte',
+      helmetColor: '#111318',
+      visorTint: '#0b1018',
       accentColor: '#facc15',
-      glovesColor: '#161a22',
+      outfitTint: '#ffffff',
+      hairTint: '#ffffff',
+      build: 'broad',
+      heightScale: 1.03,
+      hansDevice: false,
+      suitColor: '#111318',
+      glovesColor: '#111318',
       bootsColor: '#111318',
-      skinTone: '#b6805a',
+      skinTone: '#8b5a3c',
       hairStyle: 'crew',
       hairColor: '#14151a',
       eyeColor: '#5c3c22',
       driverNumber: '01',
-      build: 'broad',
-      hansDevice: true,
     },
   },
   {
-    id: 'classic_gp',
-    name: 'Classic Scuderia',
+    id: 'elena_touge',
+    name: 'Elena · Midnight',
     profile: {
-      presetId: 'classic_gp',
-      helmetMode: 'visor_up',
-      helmetFinish: 'gloss',
-      helmetColor: '#e8ecf2',
-      visorTint: '#0b1018',
-      suitColor: '#b91c1c',
-      accentColor: '#ffffff',
-      glovesColor: '#e8ecf2',
-      bootsColor: '#b91c1c',
-      skinTone: '#e5b899',
-      hairStyle: 'wavy',
-      hairColor: '#683f25',
-      eyeColor: '#2f7a55',
-      driverNumber: '16',
-      build: 'lean',
-      hansDevice: true,
-    },
-  },
-  {
-    id: 'midnight_touge',
-    name: 'Midnight Touge',
-    profile: {
-      presetId: 'midnight_touge',
+      presetId: 'elena_touge',
+      humanModelId: 'driver_f_street',
       helmetMode: 'off',
-      helmetFinish: 'matte',
-      helmetColor: '#181c24',
+      helmetFinish: 'gloss',
+      helmetColor: '#b91c1c',
       visorTint: '#b81d38',
-      suitColor: '#1d4ed8',
-      accentColor: '#f97316',
-      glovesColor: '#111318',
-      bootsColor: '#111318',
-      skinTone: '#f4d3bc',
-      hairStyle: 'ponytail',
-      hairColor: '#14151a',
-      eyeColor: '#64748b',
-      driverNumber: '86',
+      accentColor: '#ffffff',
+      outfitTint: '#ffffff',
+      hairTint: '#ffffff',
       build: 'lean',
+      heightScale: 0.96,
       hansDevice: false,
+      suitColor: '#b91c1c',
+      glovesColor: '#ffffff',
+      bootsColor: '#111318',
+      skinTone: '#cf9872',
+      hairStyle: 'wavy',
+      hairColor: '#342218',
+      eyeColor: '#5c3c22',
+      driverNumber: '86',
+    },
+  },
+  {
+    id: 'race_ready_helmet',
+    name: 'Grid Ready (Helmet)',
+    profile: {
+      presetId: 'race_ready_helmet',
+      humanModelId: 'driver_m_util',
+      helmetMode: 'visor_up',
+      helmetFinish: 'carbon',
+      helmetColor: '#1a1f2b',
+      visorTint: '#d4a024',
+      accentColor: '#ff1f4b',
+      outfitTint: '#ffffff',
+      hairTint: '#ffffff',
+      build: 'athletic',
+      heightScale: 1.0,
+      hansDevice: true,
+      suitColor: '#1a1f2b',
+      glovesColor: '#ff1f4b',
+      bootsColor: '#111318',
+      skinTone: '#cf9872',
+      hairStyle: 'fade',
+      hairColor: '#342218',
+      eyeColor: '#5c3c22',
+      driverNumber: '07',
     },
   },
 ];
 
 export const DEFAULT_AVATAR_PROFILE: DriverAvatarProfile = { ...AVATAR_PRESETS[0].profile };
 
-const STORAGE_KEY = 'og.avatar.v2';
+const STORAGE_KEY = 'og.avatar.v3';
 
 export function loadDriverAvatarProfile(): DriverAvatarProfile {
   try {
@@ -196,7 +253,10 @@ export function loadDriverAvatarProfile(): DriverAvatarProfile {
     return {
       ...DEFAULT_AVATAR_PROFILE,
       ...parsed,
-      driverNumber: String(parsed.driverNumber ?? DEFAULT_AVATAR_PROFILE.driverNumber).replace(/[^0-9A-Za-z]/g, '').slice(0, 2) || '07',
+      humanModelId: REAL_HUMAN_MODELS.some((m) => m.id === parsed.humanModelId)
+        ? parsed.humanModelId!
+        : DEFAULT_AVATAR_PROFILE.humanModelId,
+      heightScale: Number.isFinite(parsed.heightScale) ? Math.max(0.90, Math.min(1.10, parsed.heightScale!)) : 1.0,
     };
   } catch {
     return { ...DEFAULT_AVATAR_PROFILE };

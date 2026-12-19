@@ -318,3 +318,11 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Open Grid In-Game Car Radio** (`data/radio.json`, `web/src/musicRadio.ts`, `tools/ue5/export_radio_for_ue.mjs`):
   5 original procedural motorsport radio stations / 15 synthesized tracks created specifically for Open Grid with zero copyrighted
   samples, dedicated under **CC0 1.0** (public domain).
+
+## Real human driver avatars (MIT)
+- **Validated Avatar Library for Inclusion and Diversity (VALID)** by Tiffany D. Do, Steve Zelenty, Mar Gonzalez-Franco,
+  and Ryan P. McMahan (UCF & Google, https://github.com/google/valid-avatar-library), converted to glTF/GLB by
+  `c-frame/valid-avatars-glb` (https://github.com/c-frame/valid-avatars-glb), licensed under the **MIT License**
+  (`LICENSES/MIT-valid-avatars.txt`, Copyright (c) 2022 Tiffany Do). Bundled starter models in
+  `web/public/assets/avatars/*.glb` (`White_M_1_Util`, `Asian_F_1_Util`, `Black_M_1_Casual`, `Hispanic_F_1_Casual`) plus
+  additional VALID avatars loaded on demand in `web/src/scene/animation/realHumanRig.ts`.

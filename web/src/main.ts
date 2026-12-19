@@ -1909,8 +1909,7 @@ async function main() {
         menu.garageAvatarDrawerOpen = false;
         focusAvatarOnCar(garageWalk, 0.85 + (garage?.workshop.liftHeight ?? 0) * 0.65);
         if (garage && !walkAvatar) {
-          walkAvatar = new GarageWalkAvatar(sel.skin, toAvatarGear(menu.avatarProfile));
-          walkAvatar.applyProfile(menu.avatarProfile);
+          walkAvatar = new GarageWalkAvatar(sel.skin, toAvatarGear(menu.avatarProfile), menu.avatarProfile);
           garage.scene.add(walkAvatar.root);
         } else if (walkAvatar) {
           walkAvatar.applyProfile(menu.avatarProfile);
@@ -4627,8 +4626,7 @@ async function main() {
       if (inGarage && garageWalk.active) {
         // Walkable Garage with articulated player avatar, free head camera (drag/buttons/keys) & live party sync
         if (garage && !walkAvatar) {
-          walkAvatar = new GarageWalkAvatar(sel.skin, toAvatarGear(menu.avatarProfile));
-          walkAvatar.applyProfile(menu.avatarProfile);
+          walkAvatar = new GarageWalkAvatar(sel.skin, toAvatarGear(menu.avatarProfile), menu.avatarProfile);
           garage.scene.add(walkAvatar.root);
         }
         if (walkAvatar) {

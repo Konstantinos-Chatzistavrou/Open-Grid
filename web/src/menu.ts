@@ -39,16 +39,15 @@ import { renderQrSvg } from './qrSvg';
 import {
   ACCENT_SWATCHES,
   AVATAR_PRESETS,
-  EYE_COLORS,
-  HAIR_COLORS,
-  SKIN_TONES,
+  HAIR_TINTS,
+  OUTFIT_TINTS,
+  REAL_HUMAN_MODELS,
   SUIT_SWATCHES,
   VISOR_TINTS,
   loadDriverAvatarProfile,
   saveDriverAvatarProfile,
   type BodyBuild,
   type DriverAvatarProfile,
-  type HairStyle,
   type HelmetFinish,
   type HelmetMode,
 } from './scene/garage/avatarCustomizer';
@@ -1024,18 +1023,10 @@ export class Menu {
         return `<button class="g-av-sw ${on ? 'on' : ''}" data-act="g-av-set" data-k="${field}" data-v="${hex}" title="${label}" style="background:${hex}"></button>`;
       }).join('')}</div>`;
 
-    const hairList: Array<{ id: HairStyle; label: string }> = [
-      { id: 'fade', label: 'Fade' },
-      { id: 'slick', label: 'Slick' },
-      { id: 'crew', label: 'Crew' },
-      { id: 'wavy', label: 'Wavy' },
-      { id: 'ponytail', label: 'Ponytail' },
-      { id: 'bald', label: 'Bald' },
-    ];
     const helmetModes: Array<{ id: HelmetMode; label: string }> = [
-      { id: 'closed', label: 'Closed' },
-      { id: 'visor_up', label: 'Visor Up' },
       { id: 'off', label: 'Helmet Off' },
+      { id: 'visor_up', label: 'Visor Up' },
+      { id: 'closed', label: 'Closed' },
     ];
     const finishes: Array<{ id: HelmetFinish; label: string }> = [
       { id: 'gloss', label: 'Gloss' },
@@ -1047,24 +1038,35 @@ export class Menu {
       { id: 'athletic', label: 'Athletic' },
       { id: 'broad', label: 'Broad' },
     ];
+    const heights: Array<{ v: string; label: string }> = [
+      { v: '0.94', label: '1.68 m' },
+      { v: '1.0', label: '1.78 m' },
+      { v: '1.06', label: '1.88 m' },
+    ];
 
-    return `<aside class="g-av-drawer" role="region" aria-label="Driver Avatar Customizer">
+    return `<aside class="g-av-drawer" role="region" aria-label="Real Human Driver Customizer">
       <div class="g-av-head">
         <div>
-          <div class="g-av-title">DRIVER AVATAR</div>
-          <div class="g-av-sub">Slide left side to spin 360°</div>
+          <div class="g-av-title">DRIVER CHARACTER</div>
+          <div class="g-av-sub">Real rigged human · Slide left side to spin 360°</div>
         </div>
         <button class="chip" data-act="g-av-open">Done ✓</button>
       </div>
       <div class="g-av-body">
         <div class="g-av-sec">
-          <div class="g-av-lbl">PRESETS</div>
+          <div class="g-av-lbl">QUICK PRESETS</div>
           <div class="g-av-chips">${AVATAR_PRESETS.map((pr) =>
             `<button class="chip ${p.presetId === pr.id ? 'on' : ''}" data-act="g-av-preset" data-v="${pr.id}">${pr.name}</button>`
           ).join('')}</div>
         </div>
         <div class="g-av-sec">
-          <div class="g-av-lbl">HELMET MODE</div>
+          <div class="g-av-lbl">REAL HUMAN DRIVER (14 MODELS · MIT VALID)</div>
+          <div class="g-av-chips">${REAL_HUMAN_MODELS.map((m) =>
+            `<button class="chip ${p.humanModelId === m.id ? 'on' : ''}" data-act="g-av-set" data-k="humanModelId" data-v="${m.id}" title="${m.name} (${m.outfit})">${m.gender === 'F' ? '👩' : '👨'} ${m.name} · ${m.outfit === 'Street' ? 'Street' : 'Pro'}</button>`
+          ).join('')}</div>
+        </div>
+        <div class="g-av-sec">
+          <div class="g-av-lbl">RACING HELMET</div>
           <div class="g-av-chips">${helmetModes.map((m) =>
             `<button class="chip ${p.helmetMode === m.id ? 'on' : ''}" data-act="g-av-set" data-k="helmetMode" data-v="${m.id}">${m.label}</button>`
           ).join('')}</div>
@@ -1075,38 +1077,24 @@ export class Menu {
             `<button class="chip ${p.helmetFinish === f.id ? 'on' : ''}" data-act="g-av-set" data-k="helmetFinish" data-v="${f.id}">${f.label}</button>`
           ).join('')}</div>
           ${p.helmetFinish !== 'carbon' ? swatchRow('helmetColor', SUIT_SWATCHES) : ''}
-          <div class="g-av-lbl">VISOR TINT</div>
+          <div class="g-av-lbl">HELMET STRIPE &amp; VISOR TINT</div>
+          ${swatchRow('accentColor', ACCENT_SWATCHES)}
           ${swatchRow('visorTint', VISOR_TINTS)}
         </div>` : ''}
-        ${p.helmetMode !== 'closed' ? `<div class="g-av-sec">
-          <div class="g-av-lbl">SKIN TONE &amp; EYES</div>
-          ${swatchRow('skinTone', SKIN_TONES)}
-          ${swatchRow('eyeColor', EYE_COLORS)}
-          ${p.helmetMode === 'off' ? `<div class="g-av-lbl">HAIRSTYLE &amp; COLOR</div>
-          <div class="g-av-chips">${hairList.map((h) =>
-            `<button class="chip ${p.hairStyle === h.id ? 'on' : ''}" data-act="g-av-set" data-k="hairStyle" data-v="${h.id}">${h.label}</button>`
-          ).join('')}</div>
-          ${swatchRow('hairColor', HAIR_COLORS)}` : ''}
-        </div>` : ''}
         <div class="g-av-sec">
-          <div class="g-av-lbl">FIA NOMEX SUIT</div>
-          ${swatchRow('suitColor', SUIT_SWATCHES)}
-          <div class="g-av-lbl">RACING STRIPES &amp; ACCENT</div>
-          ${swatchRow('accentColor', ACCENT_SWATCHES)}
-          <div class="g-av-lbl">GLOVES &amp; BOOTS</div>
-          ${swatchRow('glovesColor', SUIT_SWATCHES)}
-          ${swatchRow('bootsColor', SUIT_SWATCHES)}
+          <div class="g-av-lbl">OUTFIT TINT &amp; HAIR TINT</div>
+          ${swatchRow('outfitTint', OUTFIT_TINTS)}
+          ${p.helmetMode === 'off' ? swatchRow('hairTint', HAIR_TINTS) : ''}
         </div>
         <div class="g-av-sec">
-          <div class="g-av-lbl">BUILD, NUMBER &amp; HANS</div>
+          <div class="g-av-lbl">HEIGHT, BUILD &amp; HANS COLLAR</div>
+          <div class="g-av-chips">${heights.map((h) =>
+            `<button class="chip ${Math.abs(p.heightScale - Number(h.v)) < 0.02 ? 'on' : ''}" data-act="g-av-set" data-k="heightScale" data-v="${h.v}">${h.label}</button>`
+          ).join('')}</div>
           <div class="g-av-chips">${builds.map((b) =>
             `<button class="chip ${p.build === b.id ? 'on' : ''}" data-act="g-av-set" data-k="build" data-v="${b.id}">${b.label}</button>`
           ).join('')}
           <button class="chip ${p.hansDevice ? 'on' : ''}" data-act="g-av-set" data-k="hansDevice" data-v="${p.hansDevice ? '0' : '1'}">HANS ${p.hansDevice ? 'ON' : 'OFF'}</button>
-          </div>
-          <div class="g-av-numrow">
-            <label for="g-av-num" class="g-av-lbl">BACK NUMBER</label>
-            <input id="g-av-num" type="text" maxlength="2" value="${p.driverNumber.replace(/[^0-9A-Z]/gi, '').slice(0, 2)}" />
           </div>
         </div>
       </div>
@@ -2331,6 +2319,8 @@ export class Menu {
         const key = (b.dataset.k ?? '') as keyof DriverAvatarProfile;
         if (key === 'hansDevice') {
           this.avatarProfile = { ...this.avatarProfile, hansDevice: v === '1' };
+        } else if (key === 'heightScale') {
+          this.avatarProfile = { ...this.avatarProfile, presetId: 'custom', heightScale: Number(v) || 1.0 };
         } else if (key) {
           this.avatarProfile = { ...this.avatarProfile, presetId: 'custom', [key]: v } as DriverAvatarProfile;
         }
