@@ -128,14 +128,16 @@
     <div id="wager-hud" aria-live="polite"></div>
     <div id="zone-hud" aria-live="polite"></div>
     <div id="zone-board" aria-live="polite"></div>
-    <div id="laps">
-      <div class="row pos" id="lappos-row" hidden><span class="k">POS</span><span id="lappos">—</span></div>
-      <div class="row"><span class="k">LAP</span><span id="lapno">1</span></div>
-      <div class="row big"><span id="lapcur">0:00.000</span></div>
-      <div class="row"><span class="k">LAST</span><span id="laplast">—</span></div>
-      <div class="row"><span class="k">BEST</span><span id="lapbest">—</span></div>
+    <div id="hud-top-right">
+      <div id="laps">
+        <div class="row pos" id="lappos-row" hidden><span class="k">POS</span><span id="lappos">—</span></div>
+        <div class="row"><span class="k">LAP</span><span id="lapno">1</span></div>
+        <div class="row big"><span id="lapcur">0:00.000</span></div>
+        <div class="row"><span class="k">LAST</span><span id="laplast">—</span></div>
+        <div class="row"><span class="k">BEST</span><span id="lapbest">—</span></div>
+      </div>
+      <div id="board" hidden></div>
     </div>
-    <div id="board" hidden></div>
     <div id="mirror" hidden aria-hidden="true"></div>
     <div id="toast"></div>
     <div id="warn"></div>

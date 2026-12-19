@@ -913,14 +913,28 @@ export class Minimap {
   }
 
   private drawMarkers(c: CanvasRenderingContext2D, T: NavTheme, cx: number, cy: number, others: Blip[]) {
-    // landmarks as points of interest
+    // landmarks as points of interest (with 2D bounding-box anti-overlap so POI labels never clip over each other)
     if (this.landmarks.length) {
       c.font = `500 10.5px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineWidth = 3; c.lineJoin = 'round';
+      const poiBoxes: number[] = [];
       let n = 0;
       for (const lm of this.landmarks) {
         if (Math.abs(lm.x - cx) > 700 || Math.abs(lm.y - cy) > 700) continue;
         this.proj(lm.x, lm.y, 0);
-        if (!(this.sx > CARD_W + 30 && this.sx < NAV_W - 80 && this.sy > 110 && this.sy < NAV_H - 22)) continue;
+        if (!(this.sx > CARD_W + 30 && this.sx < NAV_W - 86 && this.sy > 110 && this.sy < NAV_H - 22)) continue;
+        const lw = c.measureText(lm.name).width + 20;
+        const lh = 16;
+        const bx = this.sx + lw * 0.5 - 6;
+        const by = this.sy;
+        let clash = false;
+        for (let i = 0; i < poiBoxes.length; i += 4) {
+          if (Math.abs(bx - poiBoxes[i]) < (lw + poiBoxes[i + 2]) * 0.5 && Math.abs(by - poiBoxes[i + 1]) < (lh + poiBoxes[i + 3]) * 0.5) {
+            clash = true;
+            break;
+          }
+        }
+        if (clash) continue;
+        poiBoxes.push(bx, by, lw, lh);
         // Categorized Google Maps POI pin badge (white ring + colored disc + crisp inner dot)
         c.fillStyle = T.poi;
         c.strokeStyle = '#ffffff';
