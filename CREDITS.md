@@ -234,24 +234,39 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Asphalt 02** by Rob Tuytel (https://polyhaven.com/a/asphalt_02). Kit id `asphalt_02`.
 - **Asphalt 033** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Asphalt033). Kit id `asphalt_033`.
 - **Blue Metal Plate** by Rob Tuytel (https://polyhaven.com/a/blue_metal_plate). Kit id `blue_metal_plate`.
+- **Boulder 01** by Rico Cilliers (https://polyhaven.com/a/boulder_01). Kit id `boulder_01`.
 - **Brushed Concrete ** by Dario Barresi (Processing), Dimitrios Savva (Photography) (https://polyhaven.com/a/brushed_concrete). Kit id `brushed_concrete`.
 - **Canary Wharf** by Andreas Mischok (https://polyhaven.com/a/canary_wharf). Kit id `canary_wharf`.
 - **Clay Roof Tiles 02** by Amal Kumar (https://polyhaven.com/a/clay_roof_tiles_02). Kit id `clay_roof_tiles_02`.
 - **Clean Asphalt** by Dimitrios Savva (https://polyhaven.com/a/clean_asphalt). Kit id `clean_asphalt`.
 - **Cobblestone Street Night** by Greg Zaal, Jenelle van Heerden (Backplates) (https://polyhaven.com/a/cobblestone_street_night). Kit id `cobblestone_street_night`.
 - **Concrete Pavers 02** by Amal Kumar (https://polyhaven.com/a/concrete_pavers_02). Kit id `concrete_pavers_02`.
+- **Concrete Road Barrier** by Amal Kumar (https://polyhaven.com/a/concrete_road_barrier). Kit id `concrete_road_barrier`.
+- **Covered Car** by MP (https://polyhaven.com/a/covered_car). Kit id `covered_car`.
+- **Fern 02** by Rob Tuytel, Rico Cilliers (https://polyhaven.com/a/fern_02). Kit id `fern_02`.
 - **Grass 004** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Grass004). Kit id `grass_004`.
+- **Grass Medium 01** by Rob Tuytel, Rico Cilliers (https://polyhaven.com/a/grass_medium_01). Kit id `grass_medium_01`.
 - **Gravel 023** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Gravel023). Kit id `gravel_023`.
 - **Hansaplatz** by Greg Zaal (https://polyhaven.com/a/hansaplatz). Kit id `hansaplatz`.
+- **Island Tree 02** by Rob Tuytel, Rico Cilliers (https://polyhaven.com/a/island_tree_02). Kit id `island_tree_02`.
 - **Kiara 1 Dawn** by Greg Zaal (https://polyhaven.com/a/kiara_1_dawn). Kit id `kiara_1_dawn`.
+- **Modular Chainlink Fence** by James Ray Cock, Amal Kumar (https://polyhaven.com/a/modular_chainlink_fence). Kit id `modular_chainlink_fence`.
+- **Modular Factory Facade** by James Ray Cock (https://polyhaven.com/a/modular_factory_facade). Kit id `modular_factory_facade`.
+- **Modular Street Seating** by Stuart Attenborrow (https://polyhaven.com/a/modular_street_seating). Kit id `modular_street_seating`.
+- **Modular Urban Apartments Facade** by James Ray Cock (https://polyhaven.com/a/modular_urban_apartments_facade). Kit id `modular_urban_apartments_facade`.
+- **Namaqualand Boulder 02** by Greg Zaal, Rico Cilliers (https://polyhaven.com/a/namaqualand_boulder_02). Kit id `namaqualand_boulder_02`.
 - **Painted Concrete 02** by Rob Tuytel (https://polyhaven.com/a/painted_concrete_02). Kit id `painted_concrete_02`.
 - **Plastered Wall** by Amal Kumar (https://polyhaven.com/a/plastered_wall). Kit id `plastered_wall`.
 - **Red Brick** by Rob Tuytel (https://polyhaven.com/a/red_brick). Kit id `red_brick`.
 - **Rock 050** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Rock050). Kit id `rock_050`.
+- **Rock Moss Set 02** by Kless Gyzen (https://polyhaven.com/a/rock_moss_set_02). Kit id `rock_moss_set_02`.
 - **Rough Plaster 03** by Rob Tuytel (https://polyhaven.com/a/rough_plaster_03). Kit id `rough_plaster_03`.
 - **Rustic Stone Wall** by Dimitrios Savva (https://polyhaven.com/a/rustic_stone_wall). Kit id `rustic_stone_wall`.
 - **Rusty Metal 04** by Amal Kumar (https://polyhaven.com/a/rusty_metal_04). Kit id `rusty_metal_04`.
+- **Searsia Burchellii** by James Ray Cock, Jenelle van Heerden (https://polyhaven.com/a/searsia_burchellii). Kit id `searsia_burchellii`.
+- **Searsia Lucida** by James Ray Cock, Jenelle van Heerden (https://polyhaven.com/a/searsia_lucida). Kit id `searsia_lucida`.
 - **Shanghai Bund** by Greg Zaal (https://polyhaven.com/a/shanghai_bund). Kit id `shanghai_bund`.
+- **Shrub Sorrel 01** by Rico Cilliers (https://polyhaven.com/a/shrub_sorrel_01). Kit id `shrub_sorrel_01`.
 - **Joburg Central Sunset** by Greg Zaal (Processing), Dimitrios Savva (Photography) (https://polyhaven.com/a/sunset_jhbcentral). Kit id `sunset_jhbcentral`.
 - **Urban Street 01** by Andreas Mischok (https://polyhaven.com/a/urban_street_01). Kit id `urban_street_01`.
 - **Wide Street 01** by Sergej Majboroda (https://polyhaven.com/a/wide_street_01). Kit id `wide_street_01`.

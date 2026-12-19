@@ -1,0 +1,24 @@
+{
+  "name": "Searsia Burchellii",
+  "url": "https://polyhaven.com/a/searsia_burchellii",
+  "author": "James Ray Cock, Jenelle van Heerden",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "searsia_burchellii.bin",
+    "searsia_burchellii_1k.gltf",
+    "textures/searsia_burchellii_arm_1k.jpg",
+    "textures/searsia_burchellii_diff_1k.jpg",
+    "textures/searsia_burchellii_nor_gl_1k.jpg"
+  ],
+  "sha256": {
+    "searsia_burchellii.bin": "28d37b817d3d09d2bf9a765e247786ea65200927cb28d631ba59680ebbf6931f",
+    "searsia_burchellii_1k.gltf": "77cde5ca5a5aade15e1d167cb35dd7e52d9c4f59fadffdfb1baa47eed178ea2c",
+    "textures/searsia_burchellii_arm_1k.jpg": "5ce15e5fb4e2b61ce0511ea3b82127b5ac1d224b9b18b1889f8432f1f8ba3b68",
+    "textures/searsia_burchellii_diff_1k.jpg": "9d8e6fe7da51da3e1d67ebf9624b1360ece2a7a436a696392a36860df6b894cc",
+    "textures/searsia_burchellii_nor_gl_1k.jpg": "680084a8b51619e8d15cd119fb4930682f52541bd5133605191ee224b0711c2a"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.03), Meshopt-packed and KTX2-compressed for web runtime."
+}

@@ -1,0 +1,61 @@
+{
+  "attributes": {
+    "condition": [
+      "clean"
+    ],
+    "material": [
+      "concrete",
+      "glass",
+      "metal",
+      "stone"
+    ]
+  },
+  "authors": {
+    "James Ray Cock": "All"
+  },
+  "categories": [
+    "collection: hidden_alley",
+    "structures",
+    "buildings"
+  ],
+  "category": "Architecture/Facades & Modules/Building Facades",
+  "category_id": "8a2e109d-c6ee-5ed6-a1d6-fd5463dd0ee4",
+  "collections": [
+    "hidden_alley"
+  ],
+  "date_published": 1716768000,
+  "description": "Free 8K modular urban apartments facade: contemporary residential modules with doors, windows, trim and corner pieces for quick, customizable city building kits.",
+  "dimensions": [
+    51529.99687194824,
+    6664.999693632126,
+    17000
+  ],
+  "download_count": 10875,
+  "files_hash": "1710ec01c24ef6193511942c08ec3c754f3eb8fb",
+  "img_version": "674719ca",
+  "max_resolution": [
+    8192,
+    8192
+  ],
+  "name": "Modular Urban Apartments Facade",
+  "polycount": 118215,
+  "sponsors": [
+    "150744075"
+  ],
+  "staging": null,
+  "tags": [
+    "building",
+    "urban",
+    "modular",
+    "contemporary",
+    "apartments",
+    "city",
+    "home",
+    "house",
+    "architecture",
+    "residential"
+  ],
+  "texel_density": 2160.730384385005,
+  "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/modular_urban_apartments_facade.png?width=256&height=256&format=webp&v=674719ca",
+  "type": 2
+}

@@ -77,7 +77,7 @@ export class DepthFx {
     const n = mix(nRaw, up.add(vec3(rippleX, float(0), rippleX)).normalize(), isUp.mul(0.96)).normalize();
     const ndotv = dot(n, vPos.normalize().negate()).abs().clamp(0, 1);
     const fresnel = float(1).sub(ndotv).pow(2.4);
-    const wetFilm = smoothstep(float(0.22), float(0.86), this.wetness);
+    const wetFilm = smoothstep(float(0.32), float(0.88), this.wetness);
     const wetWeight = mix(mix(float(0.015), float(0.22), fresnel), mix(float(0.48), float(0.92), fresnel), pud).mul(wetFilm);
     const wet = isUp.mul(wetWeight).mul(roadSpecOcc);
 

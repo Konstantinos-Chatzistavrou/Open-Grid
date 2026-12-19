@@ -18,6 +18,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
 import { HiFiStreetDressing } from './hifiProps';
+import { HiFiNature, isPhotoTreeSlot } from './hifiNature';
 import { instanceSlots } from '../instancing';
 import { PROP_DETAIL_LAYER } from '../../fx/roadReflections';
 
@@ -572,6 +573,7 @@ export class NycProps {
   readonly root = new THREE.Group();
   readonly signs: NycSigns;
   private readonly hifi: HiFiStreetDressing;
+  private readonly nature: HiFiNature;
   readonly meshes: THREE.Mesh[] = [];
   private sets: Record<string, InstanceSet> = {};
   private pools: THREE.InstancedMesh;
@@ -595,7 +597,7 @@ export class NycProps {
   private tileTrees = new Map<string, { set: string; slot: number; x: number; y: number; z: number; scale: number }[]>();
   /** 3-tier distance-aware foliage: LOD0 full near (<~38 m) + LOD1 reduced-card mid (~38-92 m) + LOD2 far crown (>92 m) */
   private nearTrees: Partial<Record<TreeSpecies, { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; barkMid: THREE.InstancedMesh; leavesMid: THREE.InstancedMesh }>> = {};
-  private nearNow = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1; m: Float32Array }>();
+  private nearNow = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 | 2; m: Float32Array }>();
   private nearAt = 0;
   /** photoreal tree range around the camera, m (main.ts sets it per quality preset: 80 on max/ultra, less on phones' presets) */
   nearR = 80;
@@ -739,7 +741,9 @@ export class NycProps {
     this.hifi = new HiFiStreetDressing(this.root, {
       hydrant: this.sets.hydrant?.mesh,
       waste: this.sets.waste?.mesh,
+      bench: this.sets.bench?.mesh,
     });
+    this.nature = new HiFiNature(this.root);
     // Strip high-poly trees, small sidewalk clutter, pools, steam, shards & sparks out of planar road reflections
     // and cubemap reflection probes (Layer 2: drawn in main view & rear-view mirror, skipped on Layer-0 reflection passes).
     // Streetlamps, traffic signals, subway/bus/kiosk glow, and neon signs stay on Layer 0 so wet asphalt reflects them.
@@ -795,25 +799,30 @@ export class NycProps {
     // 3-tier distance bands: LOD0 full cards (<48% nearR ~38 m), LOD1 reduced cards (~38-92 m), LOD2 far crown (>92 m)
     const MID_R = this.nearR * 1.15, LOD0_R2 = (this.nearR * 0.48) ** 2, r2 = MID_R * MID_R;
     const cx = this.camPos.x, cy = -this.camPos.z;
-    const cand: { d: number; set: string; slot: number; tile: string }[] = [];
+    const cand: { d: number; set: string; slot: number; tile: string; photo: boolean }[] = [];
+    const photoReady = this.nature.isReady;
+    const photoR2 = Math.min(58, this.nearR) ** 2;
     for (let ix = Math.floor((cx - MID_R) / 256); ix <= Math.floor((cx + MID_R) / 256); ix++)
       for (let iy = Math.floor((cy - MID_R) / 256); iy <= Math.floor((cy + MID_R) / 256); iy++) {
         const tile = `${ix}_${iy}`, list = this.tileTrees.get(tile);
         if (list) for (const t of list) {
           const d = (t.x - cx) ** 2 + (t.y - cy) ** 2;
-          if (d < r2) cand.push({ d, set: t.set, slot: t.slot, tile });
+          if (d < r2) cand.push({ d, set: t.set, slot: t.slot, tile, photo: photoReady && d <= photoR2 && isPhotoTreeSlot(t.x, t.y) });
         }
       }
     cand.sort((a, b) => a.d - b.d);
-    const want = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 }>(), per0 = new Map<string, number>(), per1 = new Map<string, number>();
+    const want = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 | 2 }>(), per0 = new Map<string, number>(), per1 = new Map<string, number>();
     const CAP0 = Math.min(NEAR_CAP, 36), CAP1 = Math.min(NEAR_CAP, 72);
     for (const c of cand) {
-      if (c.d <= LOD0_R2 && (per0.get(c.set) ?? 0) < CAP0) {
+      if (c.photo) {
+        // Tier 2 hides the procedural far crown so the real 3D Poly Haven photogrammetry tree stands alone here
+        want.set(`${c.set}:${c.slot}`, { set: c.set, slot: c.slot, tile: c.tile, tier: 2 });
+      } else if (c.d <= LOD0_R2 && (per0.get(c.set) ?? 0) < CAP0) {
         per0.set(c.set, (per0.get(c.set) ?? 0) + 1);
-        want.set(`${c.set}:${c.slot}`, { ...c, tier: 0 });
+        want.set(`${c.set}:${c.slot}`, { set: c.set, slot: c.slot, tile: c.tile, tier: 0 });
       } else if ((per1.get(c.set) ?? 0) < CAP1) {
         per1.set(c.set, (per1.get(c.set) ?? 0) + 1);
-        want.set(`${c.set}:${c.slot}`, { ...c, tier: 1 });
+        want.set(`${c.set}:${c.slot}`, { set: c.set, slot: c.slot, tile: c.tile, tier: 1 });
       }
     }
     let changed = false;
@@ -986,6 +995,8 @@ export class NycProps {
       slots.forEach((slot, i) => trees.push({ set, slot, x: rows[i][0], y: rows[i][1], z: zAt(rows[i][0], rows[i][1]), scale: rows[i][3] ?? 1 }));
     }
     this.tileTrees.set(key, trees);
+    this.nature.setHeightProvider(this.heightAt);
+    this.nature.setTileTrees(key, treeRows, z);
     for (const [set, side, kName] of [[S.signalR, 1, 'signalR'], [S.signalL, -1, 'signalL']] as [InstanceSet, number, BreakableKind][]) {
       const sigRows = d.signal?.filter((r) => r[3] === side);
       const slots = set.add(key, sigRows, (r, m, mo, ex, eo) => {
@@ -1030,6 +1041,7 @@ export class NycProps {
     this.steamSet.remove(key);
     this.signs.removeTile(key);
     this.hifi.removeTile(key);
+    this.nature.removeTile(key);
     this.tileLights.delete(key);
     this.tilePoles.delete(key);
     this.tileTrees.delete(key);
@@ -1043,6 +1055,7 @@ export class NycProps {
     this.steamSet.flush(hide);
     this.signs.flush(hide);
     this.hifi.flush(hide);
+    this.nature.flush(hide);
     if (lampDirty && hi >= lo) {
       // the pools mirror the lamp slots: copy and upload only the slots written since the last flush (the whole 6,000-slot
       // buffer was 384 KB per tile load, and per frame while a knocked-down lamp post falls)
@@ -1538,6 +1551,7 @@ export class NycProps {
     }
     nycTime.value = this.time;
     this.updateNearTrees();
+    this.nature.updateCamera(this.camPos.x, -this.camPos.z, Math.min(58, this.nearR));
     if (carPos && carVel && dt > 0) {
       this.checkCollisions(carPos, carVel, onImpact);
     }
@@ -1646,6 +1660,7 @@ export class NycProps {
     }
     this.signs.dispose();
     this.hifi.dispose();
+    this.nature.dispose();
     for (const s of this.lights) { s.light.removeFromParent(); s.light.dispose?.(); }
     this.root.removeFromParent();
     this.lights.length = 0;

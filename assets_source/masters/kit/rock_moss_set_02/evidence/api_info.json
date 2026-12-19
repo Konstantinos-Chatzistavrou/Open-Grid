@@ -1,0 +1,55 @@
+{
+  "attributes": {
+    "condition": [
+      "weathered"
+    ],
+    "material": [
+      "stone"
+    ]
+  },
+  "authors": {
+    "Kless Gyzen": "All"
+  },
+  "categories": [
+    "rocks",
+    "nature",
+    "collection: pine_forest"
+  ],
+  "category": "Nature/Rocks & Stone/Stone Sets",
+  "category_id": "75be0f95-5fbf-5ce3-94a8-4b929bf42fb6",
+  "collections": [
+    "pine_forest"
+  ],
+  "date_published": 1625215907,
+  "description": "Free 8K set of weathered moss-covered rocks and stones, with varied shapes, earthy tones, dirt-streaked surfaces and detailed, realistic crevices.",
+  "dimensions": [
+    8278.153419494629,
+    3410.416603088379,
+    1368.368238210678
+  ],
+  "donated": true,
+  "download_count": 104595,
+  "files_hash": "b67decad66a9030c0c8c8c730c06194af880eebf",
+  "img_version": "2acc6bcd",
+  "max_resolution": [
+    8192,
+    8192
+  ],
+  "name": "Rock Moss Set 02",
+  "polycount": 57647,
+  "sponsors": [
+    "82322099"
+  ],
+  "staging": null,
+  "tags": [
+    "rocks",
+    "outdoor",
+    "stones",
+    "pebbles",
+    "rock",
+    "dirt"
+  ],
+  "texel_density": 796.1940908773431,
+  "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/rock_moss_set_02.png?width=256&height=256&format=webp&v=2acc6bcd",
+  "type": 2
+}

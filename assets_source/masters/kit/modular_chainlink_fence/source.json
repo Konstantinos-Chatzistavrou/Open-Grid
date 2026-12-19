@@ -1,0 +1,30 @@
+{
+  "name": "Modular Chainlink Fence",
+  "url": "https://polyhaven.com/a/modular_chainlink_fence",
+  "author": "James Ray Cock, Amal Kumar",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "modular_chainlink_fence.bin",
+    "modular_chainlink_fence_1k.gltf",
+    "textures/modular_chainlink_fence_posts_arm_1k.jpg",
+    "textures/modular_chainlink_fence_posts_diff_1k.jpg",
+    "textures/modular_chainlink_fence_posts_nor_gl_1k.jpg",
+    "textures/modular_chainlink_fence_wire_arm_1k.jpg",
+    "textures/modular_chainlink_fence_wire_diff_1k.jpg",
+    "textures/modular_chainlink_fence_wire_nor_gl_1k.jpg"
+  ],
+  "sha256": {
+    "modular_chainlink_fence.bin": "be9ea1817089fd35b0927a8271358f6abd2ec80b306a085de435613d936fcb9a",
+    "modular_chainlink_fence_1k.gltf": "4204f151f809b4abd41ea0b18b1b6a5d9c23e6bcc0b6a81e44d03690f26604e9",
+    "textures/modular_chainlink_fence_posts_arm_1k.jpg": "1694ecc2746ddaa93951ea5d2f2b830f544adf929f7ac9fae855f8b8fdfbad50",
+    "textures/modular_chainlink_fence_posts_diff_1k.jpg": "ec273fedef04fbcac26460b996beeeceeff3f91c1bea73ed2c6db1d0fdb30b73",
+    "textures/modular_chainlink_fence_posts_nor_gl_1k.jpg": "b43b8214c90a55bb84222d2a27430b31080d68dc14879632b86dbd316cb5f060",
+    "textures/modular_chainlink_fence_wire_arm_1k.jpg": "88af8364890b0645cd730eca11b30e6cd1c7578ad3aa1f012bb84915b9be5a03",
+    "textures/modular_chainlink_fence_wire_diff_1k.jpg": "79253847a00b67a616148d753df8f4e44ba4615f848b82310426618b5a8dd79b",
+    "textures/modular_chainlink_fence_wire_nor_gl_1k.jpg": "5cbf280f80e948de2422f0bb2fe2223a3b6f8e6fc75f54b00cd8d3e070938230"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.35), Meshopt-packed and KTX2-compressed for web runtime."
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Shrub Sorrel 01",
+  "url": "https://polyhaven.com/a/shrub_sorrel_01",
+  "author": "Rico Cilliers",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "shrub_sorrel_01.bin",
+    "shrub_sorrel_01_1k.gltf",
+    "textures/shrub_sorrel_01_arm_1k.jpg",
+    "textures/shrub_sorrel_01_diff_1k.jpg",
+    "textures/shrub_sorrel_01_nor_gl_1k.jpg"
+  ],
+  "sha256": {
+    "shrub_sorrel_01.bin": "725f46bf6d330486bf22d4b897fa1d8ef01cdc77a72f1400a3939f86740b4e5d",
+    "shrub_sorrel_01_1k.gltf": "97e2c9b564610a1077de9e15de07acbf19f2e66619016aeebb7987e191ad3ce1",
+    "textures/shrub_sorrel_01_arm_1k.jpg": "a1b49322e2b0ea988336fca959145dbb53b483b8f9ff2ec5f23dda20c486bdb8",
+    "textures/shrub_sorrel_01_diff_1k.jpg": "9aa62e57767f5b964b8d52e6406ebadb0205fa469d5a369a946fba13a3bc950f",
+    "textures/shrub_sorrel_01_nor_gl_1k.jpg": "0bb2e2aba7831a4e642ad6b1985ad82b0a574930ec6982f9a1a66ad8b41a94b3"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.45), Meshopt-packed and KTX2-compressed for web runtime."
+}

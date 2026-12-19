@@ -143,8 +143,8 @@ function road() {
       smoothstep(0.56, 0.74, n01(P.mul(0.068).add(vec2(3.1, 9.4))).add(cavity.mul(0.16))),
       gutter.mul(smoothstep(0.42, 0.70, wearMid.add(cavity.mul(0.18)))),
     ).mul(float(1).sub(manhole));
-    // Strictly localized wetness: dry roads (roadWetnessU <= 0.24) stay authentic matte tarmac with zero plastic sheen
-    const wetFilm = smoothstep(0.24, 0.88, roadWetnessU);
+    // Strictly localized wetness: dry roads (roadWetnessU <= 0.32) stay authentic matte tarmac with zero plastic sheen
+    const wetFilm = smoothstep(0.32, 0.88, roadWetnessU);
     const pud = clamp(pudMacro.mul(mix(0.0, 1.38, wetFilm)), 0.0, 1.0);
 
     // Scanned dry asphalt darkened by porosity when wet, plus tire-track polish, repair patches and kerb AO.

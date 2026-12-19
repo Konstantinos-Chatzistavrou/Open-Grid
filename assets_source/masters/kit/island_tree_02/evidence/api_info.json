@@ -1,0 +1,70 @@
+{
+  "attributes": {
+    "condition": [
+      "weathered"
+    ],
+    "geonodes": true,
+    "lods": true,
+    "material": [
+      "wood"
+    ]
+  },
+  "authors": {
+    "Rico Cilliers": "cleanup, processing",
+    "Rob Tuytel": "scanning, processing"
+  },
+  "categories": [
+    "nature",
+    "plants",
+    "trees"
+  ],
+  "category": "Nature/Trees/Coastal Trees",
+  "category_id": "6f8ff47d-ba79-5786-8199-a90ccceb01fd",
+  "date_published": 1666742400,
+  "description": "Free 8K model of a small coastal island tree with a twisted, weathered trunk and sprawling dense green foliage; detailed bark and branched canopy.",
+  "dimensions": [
+    8485.51321029663,
+    4078.6155462265015,
+    3408.9039135724306
+  ],
+  "download_count": 95110,
+  "files_hash": "3a84f533aea7fd65ad3ac2e53c2038d8782fd66d",
+  "geonodes": true,
+  "img_version": "854bdc1f",
+  "info": null,
+  "lods": true,
+  "max_resolution": [
+    8192,
+    8192
+  ],
+  "name": "Island Tree 02",
+  "polycount": 1762064,
+  "sponsors": [
+    "78546118"
+  ],
+  "staging": null,
+  "tags": [
+    "tree",
+    "natural",
+    "nature",
+    "green",
+    "plant",
+    "outdoor",
+    "leaf",
+    "botany",
+    "leaves",
+    "forest",
+    "bush",
+    "jungle",
+    "foliage",
+    "small",
+    "geometry nodes",
+    "trunk",
+    "bark",
+    "island",
+    "coastal"
+  ],
+  "texel_density": 42649.360319440406,
+  "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/island_tree_02.png?width=256&height=256&format=webp&v=854bdc1f",
+  "type": 2
+}

@@ -4462,6 +4462,7 @@ async function main() {
           nyc.hasTerrain ? (x, z) => nyc!.heightAt(x, z) : null,
           route.samples,
           cityInfo.id === 'crete',
+          cityTraffic?.sim.graph.arcs ?? null,
         );
       }
       if (driving() && now - lastDensityAt > 2000) {

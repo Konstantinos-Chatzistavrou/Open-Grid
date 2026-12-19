@@ -1,0 +1,42 @@
+{
+  "name": "Modular Urban Apartments Facade",
+  "url": "https://polyhaven.com/a/modular_urban_apartments_facade",
+  "author": "James Ray Cock",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "modular_urban_apartments_facade.bin",
+    "modular_urban_apartments_facade_1k.gltf",
+    "textures/modular_urban_apartments_facade_objects_arm_1k.jpg",
+    "textures/modular_urban_apartments_facade_objects_diff_1k.jpg",
+    "textures/modular_urban_apartments_facade_objects_nor_gl_1k.jpg",
+    "textures/modular_urban_apartments_facade_plaster_arm_1k.jpg",
+    "textures/modular_urban_apartments_facade_plaster_diff_1k.jpg",
+    "textures/modular_urban_apartments_facade_plaster_nor_gl_1k.jpg",
+    "textures/modular_urban_apartments_facade_trim_01_arm_1k.jpg",
+    "textures/modular_urban_apartments_facade_trim_01_diff_1k.jpg",
+    "textures/modular_urban_apartments_facade_trim_01_nor_gl_1k.jpg",
+    "textures/modular_urban_apartments_facade_trim_02_arm_1k.jpg",
+    "textures/modular_urban_apartments_facade_trim_02_diff_1k.jpg",
+    "textures/modular_urban_apartments_facade_trim_02_nor_gl_1k.jpg"
+  ],
+  "sha256": {
+    "modular_urban_apartments_facade.bin": "f041e71b6bd31864f20dd64d3a82519454a603c300686161e0349ff44f838bf2",
+    "modular_urban_apartments_facade_1k.gltf": "1a5a17dffd27fb9e1236dea7e51c4e0393a9d88ed0885a0621e67a37f80b27eb",
+    "textures/modular_urban_apartments_facade_objects_arm_1k.jpg": "16c23388d22461b5fc8f2a879e5549bc1591d99e0da4f0c057fe2a49c458da38",
+    "textures/modular_urban_apartments_facade_objects_diff_1k.jpg": "038083f96e63d92e6a30685f1a7f5b5b01a6448118dfecd6ed364d31088db7df",
+    "textures/modular_urban_apartments_facade_objects_nor_gl_1k.jpg": "e5bac0355cbacb09d4400398f7e5f159624fb0519d5c007b639da75e59137030",
+    "textures/modular_urban_apartments_facade_plaster_arm_1k.jpg": "71c2ab6cfe97411f0111e99658b88cd22946abc96a3ed67051e06dab8dde5cb8",
+    "textures/modular_urban_apartments_facade_plaster_diff_1k.jpg": "aac6cb79d9a3f73ad360077a439e1b81b1e919d6ace658a27225b20858bcad3c",
+    "textures/modular_urban_apartments_facade_plaster_nor_gl_1k.jpg": "79cebca9b98dcb62efc5474a2d236c98a34b7260b58a65db24e501acf60de66c",
+    "textures/modular_urban_apartments_facade_trim_01_arm_1k.jpg": "b3fe0aa9389d827afa4a29e15842209a6d8dadb86eca9a0b462c2c9fe4f58987",
+    "textures/modular_urban_apartments_facade_trim_01_diff_1k.jpg": "62510c9e167363da1ff101b03d0c7705c74cb0e20bb02fc7bc0596f9da26ac8c",
+    "textures/modular_urban_apartments_facade_trim_01_nor_gl_1k.jpg": "65cf274a67914590329b67eb6d926377d5aa45fa326afb91caa8781a30c99160",
+    "textures/modular_urban_apartments_facade_trim_02_arm_1k.jpg": "45a49a17b19b7d579237ec343b56ebee79ce1b06cb9d1179af8609d64ee1c27f",
+    "textures/modular_urban_apartments_facade_trim_02_diff_1k.jpg": "10097392fa107eb3723fff229f1f9522dedd2f91e4bdc3eaac884325d42ddf8e",
+    "textures/modular_urban_apartments_facade_trim_02_nor_gl_1k.jpg": "8a87d143725ec32951061b55935ffcef426755b0d11236d93e8b18cf94612498"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.25), Meshopt-packed and KTX2-compressed for web runtime."
+}
