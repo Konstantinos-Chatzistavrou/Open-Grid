@@ -17,6 +17,7 @@ export class CarProbe {
   private tick = 0;
   private hidden: THREE.Object3D[] = [];
   private lastCyclePos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastCycleYaw = Infinity;
   /** probe centre offset above the car origin (m): at 0.9 the cube was mostly tarmac; 1.2 puts the skyline and the
    *  neon signs behind the car into the upper hemisphere, which is what the coat actually mirrors */
   height = 1.2;
@@ -57,13 +58,14 @@ export class CarProbe {
   }
 
   /** Force next update() to re-capture even if the car has not moved (e.g., after weather/city change). */
-  invalidate() { this.lastCyclePos.set(Infinity, Infinity, Infinity); }
+  invalidate() { this.lastCyclePos.set(Infinity, Infinity, Infinity); this.lastCycleYaw = Infinity; }
 
   /** One probe tick: renders the next cube face (every Nth call); the 6th also re-filters. Call AFTER the main render. */
-  update(pos: THREE.Vector3, hide: THREE.Object3D) {
+  update(pos: THREE.Vector3, hide: THREE.Object3D, yaw?: number) {
     if (this.every <= 0 || ++this.tick % this.every !== 0) return;
-    // Motion-gated probe: if the car hasn't moved >= 1.2 m since the last completed 6-face cycle, skip redundant scene passes!
-    if (this.face === 0 && pos.distanceToSquared(this.lastCyclePos) < 1.44) return;
+    // Motion + yaw-gated probe: skip redundant scene passes only when BOTH translation (<1.2 m) and heading (<16 deg) are unchanged
+    const yawMoved = yaw !== undefined && Math.abs(Math.atan2(Math.sin(yaw - this.lastCycleYaw), Math.cos(yaw - this.lastCycleYaw))) > 0.28;
+    if (this.face === 0 && !yawMoved && pos.distanceToSquared(this.lastCyclePos) < 1.44) return;
     if (this.face === 0) this.begin(pos, hide);   // the probe centre is fixed for the six faces of one cycle
     else this.hideCar(hide);
     this.renderFace(this.face);
@@ -71,6 +73,7 @@ export class CarProbe {
     if (++this.face === 6) {
       this.filter();
       this.lastCyclePos.copy(pos);
+      if (yaw !== undefined) this.lastCycleYaw = yaw;
       this.face = 0;
     }
   }

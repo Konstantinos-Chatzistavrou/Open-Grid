@@ -4505,7 +4505,10 @@ async function main() {
         audio.roadWaterMm = tWaterMm;
         core.setStreetSurface(1, tRain, true);
         p2Core?.setStreetSurface(1, tRain, true);
-        setGroundWetness(Math.max(worldClock.wetness, tWet));
+        const effWet = Math.max(worldClock.wetness, tWet);
+        setGroundWetness(effWet);
+        post.setRoadWetness(effWet);
+        kitSky?.setTimeOfDay(worldClock.hour, cityInfo.id);
       }
 
       // Engine Health, Temperature, Nitrous Oxide ([X] purge) & Dual-Stage Mach-Diamond Exhaust VFX + Wet-Road Bounce
@@ -4771,7 +4774,7 @@ async function main() {
       else post.render();
       prof.post += performance.now() - tPost;
       // never while the garage is up: the probe's cube render rebuilds ShadowNodes and destroys the sun's shadow map
-      if (screenNone() && post.preset !== 'low' && post.preset !== 'medium') probe?.update(activeCarPos, visual.root);
+      if (screenNone() && post.preset !== 'low' && post.preset !== 'medium') probe?.update(activeCarPos, visual.root, visual.root.rotation.y);
       } finally { scene.matrixWorldAutoUpdate = true; }   // every other render (loading, warm-up, tools) walks as before
       hud.rendered(now);
       if (now - statsAt > 1000) {   // draw calls are per frame; the texture scan is cached for 10 s

@@ -52,6 +52,58 @@
         4096,
         2048
       ]
+    },
+    {
+      "id": "wide_street_01",
+      "name": "Wide Street 01",
+      "file": "wide_street_01/wide_street_01_1k.hdr",
+      "role": "day",
+      "strength": 0.32,
+      "sky_mean_luminance": 1.0,
+      "licence": "CC0-1.0",
+      "source_size": [
+        1024,
+        512
+      ]
+    },
+    {
+      "id": "canary_wharf",
+      "name": "Canary Wharf",
+      "file": "canary_wharf/canary_wharf_1k.hdr",
+      "role": "day_urban",
+      "strength": 0.3,
+      "sky_mean_luminance": 1.0,
+      "licence": "CC0-1.0",
+      "source_size": [
+        1024,
+        512
+      ]
+    },
+    {
+      "id": "kiara_1_dawn",
+      "name": "Kiara 1 Dawn",
+      "file": "kiara_1_dawn/kiara_1_dawn_1k.hdr",
+      "role": "dawn",
+      "strength": 0.24,
+      "sky_mean_luminance": 1.0,
+      "licence": "CC0-1.0",
+      "source_size": [
+        1024,
+        512
+      ]
+    },
+    {
+      "id": "sunset_jhbcentral",
+      "name": "Joburg Central Sunset",
+      "file": "sunset_jhbcentral/sunset_jhbcentral_1k.hdr",
+      "role": "dusk",
+      "strength": 0.26,
+      "sky_mean_luminance": 1.0,
+      "licence": "CC0-1.0",
+      "source_size": [
+        1024,
+        512
+      ]
     }
   ]
 }

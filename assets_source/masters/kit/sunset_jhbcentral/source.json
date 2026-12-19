@@ -1,0 +1,16 @@
+{
+  "name": "Joburg Central Sunset",
+  "url": "https://polyhaven.com/a/sunset_jhbcentral",
+  "author": "Greg Zaal (Processing), Dimitrios Savva (Photography)",
+  "licence": "CC0-1.0",
+  "licence_url": "https://polyhaven.com/license",
+  "downloaded": "2026-12-19",
+  "files": [
+    "sunset_jhbcentral_1k.hdr"
+  ],
+  "notes": "Poly Haven HDRI (1K Radiance HDR 1.50 MB, MD5 verified) via official API; CC0 1.0 verified 2026-12-19 (evidence/); stored on GitHub release kit-masters-v2.",
+  "sha256": {
+    "sunset_jhbcentral_1k.hdr": "39a9c6b391e9bda935501eb5abbe200c38959f054902050ca198d82e9f20b65b"
+  },
+  "master_release": "kit-masters-v2"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Canary Wharf",
+  "url": "https://polyhaven.com/a/canary_wharf",
+  "author": "Andreas Mischok",
+  "licence": "CC0-1.0",
+  "licence_url": "https://polyhaven.com/license",
+  "downloaded": "2026-12-19",
+  "files": [
+    "canary_wharf_1k.hdr"
+  ],
+  "notes": "Poly Haven HDRI (1K Radiance HDR 1.58 MB, MD5 verified) via official API; CC0 1.0 verified 2026-12-19 (evidence/); stored on GitHub release kit-masters-v2.",
+  "sha256": {
+    "canary_wharf_1k.hdr": "4fe003f4e548a66d80dc40623976d5d1f85453ffa94c28179375676eba6e7326"
+  },
+  "master_release": "kit-masters-v2"
+}

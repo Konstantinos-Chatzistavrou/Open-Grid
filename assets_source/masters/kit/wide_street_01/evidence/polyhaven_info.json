@@ -1,0 +1,56 @@
+{
+ "evs_cap": 27,
+ "type": 0,
+ "whitebalance": 5500,
+ "date_published": 1601935200,
+ "name": "Wide Street 01",
+ "old_id": 501,
+ "categories": [
+  "outdoor",
+  "urban",
+  "midday",
+  "clear",
+  "high contrast",
+  "natural light"
+ ],
+ "date_taken": 1596717900,
+ "authors": {
+  "Sergej Majboroda": "All"
+ },
+ "sponsors": [
+  "37678923",
+  {
+   "name": "David Dahl"
+  },
+  "11164276"
+ ],
+ "backplates": true,
+ "tags": [
+  "sun",
+  "road",
+  "street",
+  "asphalt",
+  "city",
+  "backplates"
+ ],
+ "max_resolution": [
+  16384,
+  8192
+ ],
+ "files_hash": "c9737477e43b234961941ba9c08163f93717e78e",
+ "description": "Free, unclipped 16K HDRI of a sunlit wide city avenue at midday - clear sky, strong directional sunlight, high contrast and neutral asphalt tones.",
+ "category_id": "90534497-6965-5735-bfbc-37f6fda902b7",
+ "category": "Streets & Town/Streets & Alleys/City Streets",
+ "attributes": {
+  "time_of_day": "midday",
+  "weather": "clear",
+  "light_type": "natural",
+  "contrast": "high",
+  "backplates": true,
+  "environment": "outdoor",
+  "sky_view": "open"
+ },
+ "img_version": "c127579b",
+ "download_count": 496871,
+ "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/wide_street_01.png?width=256&height=256&format=webp&v=c127579b"
+}

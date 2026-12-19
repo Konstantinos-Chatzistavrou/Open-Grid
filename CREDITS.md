@@ -235,6 +235,7 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Asphalt 033** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Asphalt033). Kit id `asphalt_033`.
 - **Blue Metal Plate** by Rob Tuytel (https://polyhaven.com/a/blue_metal_plate). Kit id `blue_metal_plate`.
 - **Brushed Concrete ** by Dario Barresi (Processing), Dimitrios Savva (Photography) (https://polyhaven.com/a/brushed_concrete). Kit id `brushed_concrete`.
+- **Canary Wharf** by Andreas Mischok (https://polyhaven.com/a/canary_wharf). Kit id `canary_wharf`.
 - **Clay Roof Tiles 02** by Amal Kumar (https://polyhaven.com/a/clay_roof_tiles_02). Kit id `clay_roof_tiles_02`.
 - **Clean Asphalt** by Dimitrios Savva (https://polyhaven.com/a/clean_asphalt). Kit id `clean_asphalt`.
 - **Cobblestone Street Night** by Greg Zaal, Jenelle van Heerden (Backplates) (https://polyhaven.com/a/cobblestone_street_night). Kit id `cobblestone_street_night`.
@@ -242,6 +243,7 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Grass 004** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Grass004). Kit id `grass_004`.
 - **Gravel 023** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Gravel023). Kit id `gravel_023`.
 - **Hansaplatz** by Greg Zaal (https://polyhaven.com/a/hansaplatz). Kit id `hansaplatz`.
+- **Kiara 1 Dawn** by Greg Zaal (https://polyhaven.com/a/kiara_1_dawn). Kit id `kiara_1_dawn`.
 - **Painted Concrete 02** by Rob Tuytel (https://polyhaven.com/a/painted_concrete_02). Kit id `painted_concrete_02`.
 - **Plastered Wall** by Amal Kumar (https://polyhaven.com/a/plastered_wall). Kit id `plastered_wall`.
 - **Red Brick** by Rob Tuytel (https://polyhaven.com/a/red_brick). Kit id `red_brick`.
@@ -250,7 +252,9 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Rustic Stone Wall** by Dimitrios Savva (https://polyhaven.com/a/rustic_stone_wall). Kit id `rustic_stone_wall`.
 - **Rusty Metal 04** by Amal Kumar (https://polyhaven.com/a/rusty_metal_04). Kit id `rusty_metal_04`.
 - **Shanghai Bund** by Greg Zaal (https://polyhaven.com/a/shanghai_bund). Kit id `shanghai_bund`.
+- **Joburg Central Sunset** by Greg Zaal (Processing), Dimitrios Savva (Photography) (https://polyhaven.com/a/sunset_jhbcentral). Kit id `sunset_jhbcentral`.
 - **Urban Street 01** by Andreas Mischok (https://polyhaven.com/a/urban_street_01). Kit id `urban_street_01`.
+- **Wide Street 01** by Sergej Majboroda (https://polyhaven.com/a/wide_street_01). Kit id `wide_street_01`.
 
 <!-- kit-assets:end -->
 

@@ -23,6 +23,7 @@ import * as SMAAModule from 'three/addons/tsl/display/SMAANode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { CURVES, GRADE, LOOKS, applyLook, filmGrain, toneGrade, type CurveName } from './fx/grade';
 import { DepthFx } from './fx/depthFx';
+import { UltraFx } from './fx/gtaoTraa';
 import { PROP_DETAIL_LAYER, PlanarRoadReflector } from './fx/roadReflections';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 export { ClusteredForwardLighting, type ClusteredForwardStats } from './fx/clusteredForward';
@@ -51,12 +52,12 @@ export interface Preset {
 // Ordered best -> cheapest. The GPU cost differences are small but real on the iGPU (measured with
 // timestamp queries, see docs/web_port.md): SMAA = 3 passes, FXAA = 1, bloom = ~11 small passes.
 export const PRESETS: Record<PresetName, Preset> = {
-  // The bloom numbers are per preset and bias the halo to emitters (see BLOOM): the better the preset, the more
-  // the signs are allowed to bloom and the less the car body washes out.
-  max: { aa: 'smaa', ao: true, ssr: true, bloom: 0.25, shadowEvery: 2, grade: 'full', grain: true, bloomStrength: 0.72, bloomRadius: 0.62, bloomThreshold: 1.45 },
-  ultra: { aa: 'fxaa', ssr: true, bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.52, bloomRadius: 0.56, bloomThreshold: 1.52 },
-  high: { aa: 'fxaa', bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.38, bloomRadius: 0.52, bloomThreshold: 1.50 },
-  medium: { aa: 'fxaa', bloom: 0.25, shadowEvery: 3, grade: 'full', grain: false, bloomStrength: 0.32, bloomRadius: 0.5, bloomThreshold: 1.40 },
+  // Selective emissive bloom thresholds (1.62-1.65) isolate headlights, taillights, brake glow & neon while
+  // preserving clean highlight detail on metallic car paint and daytime skies. `max` enables WebGPU MRT GTAO + TRAA.
+  max: { aa: 'traa', ao: true, ssr: true, bloom: 0.25, shadowEvery: 2, grade: 'full', grain: true, bloomStrength: 0.58, bloomRadius: 0.58, bloomThreshold: 1.65, bloomKnee: 0.42 },
+  ultra: { aa: 'smaa', ssr: true, bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.48, bloomRadius: 0.54, bloomThreshold: 1.62, bloomKnee: 0.44 },
+  high: { aa: 'fxaa', bloom: 0.22, shadowEvery: 4, grade: 'full', grain: true, bloomStrength: 0.36, bloomRadius: 0.50, bloomThreshold: 1.58, bloomKnee: 0.46 },
+  medium: { aa: 'fxaa', bloom: 0.25, shadowEvery: 3, grade: 'full', grain: false, bloomStrength: 0.30, bloomRadius: 0.48, bloomThreshold: 1.52, bloomKnee: 0.48 },
   low: { aa: 'none', bloom: 0, shadowEvery: 4, grade: 'tone', grain: false },
   // Weak phones (Mali-G57 class): the scene pass is tone-mapped straight to the canvas, one fullscreen pass in all.
   // Everything else that makes it cheap is decided at boot in main.ts (no shadows, short rings, 1x canvas).
@@ -201,6 +202,7 @@ export class Post {
   private smaas: ScaledSMAA[] = [];
   private maxFx: DepthFx | null = null;
   private depthFx: DepthFx | null = null;
+  private ultraMrtFx: UltraFx | null = null;
   /** Real-time planar wet-road reflection pass (hybridized with DepthFx SSR on max/ultra). */
   readonly planarRoad: PlanarRoadReflector | null = null;
   /** Shared world position of the player car (mutated in-place by main.ts so DepthFx masks car roof ripples & underbody SSR). */
@@ -323,18 +325,26 @@ export class Post {
         this.pipelines.set(name, p);
         return p;
       }
-      const fx = pr.ao && pr.ssr && ssrOn
+      const useMrtTraa = Boolean(
+        (renderer.backend as { isWebGPUBackend?: boolean })?.isWebGPUBackend &&
+        pr.aa === 'traa' &&
+        q.get('traa') !== '0',
+      );
+      const mrtFx = useMrtTraa
+        ? (this.ultraMrtFx ??= new UltraFx(scene, camera, 0.5, Boolean(pr.ssr && ssrOn), Boolean(pr.ao && aoOn)))
+        : null;
+      const fx = !mrtFx && pr.ao && pr.ssr && ssrOn
         ? (this.maxFx ??= new DepthFx(this.scenePass, camera, { resScale: 0.75, quality: 0.3, maxDistance: 85, intensity: 0.72, withAo: aoOn, carPos: this.carPos, planar: this.planarRoad, planarIntensity: 0.56, colorRtOptions: hdrColorOpts }))
         : null;
-      const lite = !fx && pr.ssr && ssrOn
+      const lite = !mrtFx && !fx && pr.ssr && ssrOn
         ? (this.depthFx ??= new DepthFx(this.scenePass, camera, { resScale: 0.5, quality: 0.14, maxDistance: 45, intensity: 0.6, carPos: this.carPos, planar: this.planarRoad, planarIntensity: 0.68, planarOnly: Boolean(this.planarRoad), colorRtOptions: hdrColorOpts }))
         : null;
-      let lit: THREE.Node<'vec4'> = fx ? fx.color : lite ? lite.color : color;
+      let lit: THREE.Node<'vec4'> = mrtFx ? mrtFx.occlude() : fx ? fx.color : lite ? lite.color : color;
       const bp: BloomParams = {
         strength: pr.bloomStrength ?? bloomStrength, radius: pr.bloomRadius ?? bloomRadius,
         threshold: pr.bloomThreshold ?? bloomThreshold, knee: pr.bloomKnee ?? bloomKnee,
       };
-      const plainInput = !fx && !lite;
+      const plainInput = !mrtFx && !fx && !lite;
       let onSharedBloom = false;
       if (opts.bloom && pr.bloom > 0) {
         if (plainInput && sharedBloom && sharedBloomRes === pr.bloom) {
@@ -363,7 +373,9 @@ export class Post {
       }
       let src: THREE.TextureNode = toned;
       const aa = opts.aa ? pr.aa : 'none';
-      if (aa === 'smaa' || aa === 'traa') {
+      if (aa === 'traa' && mrtFx) {
+        src = mrtFx.resolve(toned);
+      } else if (aa === 'smaa' || aa === 'traa') {
         const s = new ScaledSMAA(toned);
         this.smaas.push(s);
         src = s.getTextureNode();
@@ -414,12 +426,20 @@ export class Post {
     this.mirrorPass.setResolutionScale(Math.min(0.22, 0.08 + 0.14 * s));
     this.maxFx?.setScale(s);
     this.depthFx?.setScale(s);
+    this.ultraMrtFx?.setScale(s);
     this.planarRoad?.setScale(s);
     for (const r of this.scaled) r.setResolutionScale(s);
     for (const m of this.smaas) m.scale = s;
     for (const b of this.blooms) b.node.setResolutionScale(b.res * s);
     // full-resolution image: a light touch only (RCAS at 1:1 sharpens texture noise); reduced: stronger
     this.sharpness.value = s >= 0.99 ? 1.0 : 0.5;
+  }
+
+  /** Sync live road wetness [0..1] into wet-road reflection shaders so dry daytime roads stay authentically matte. */
+  setRoadWetness(w: number) {
+    const clamped = Math.max(0, Math.min(1, w));
+    if (this.maxFx) this.maxFx.wetness.value = clamped;
+    if (this.depthFx) this.depthFx.wetness.value = clamped;
   }
 
   /** Sync real-time planar road reflection camera to the current main camera & road height. */

@@ -1,0 +1,56 @@
+{
+ "evs_cap": 12,
+ "type": 0,
+ "tags": [
+  "europe",
+  "london",
+  "architecture",
+  "city",
+  "building",
+  "railing",
+  "concrete",
+  "street"
+ ],
+ "date_published": 1563832800,
+ "name": "Canary Wharf",
+ "old_id": 393,
+ "categories": [
+  "outdoor",
+  "urban",
+  "morning-afternoon",
+  "partly cloudy",
+  "low contrast",
+  "natural light"
+ ],
+ "coords": [
+  51.503704,
+  -0.020148
+ ],
+ "date_taken": 1558282140,
+ "authors": {
+  "Andreas Mischok": "All"
+ },
+ "max_resolution": [
+  16384,
+  8192
+ ],
+ "files_hash": "8e3672f1595b251b3cbf46e810691dd68faa7540",
+ "sponsors": [
+  "3267566",
+  "37678923"
+ ],
+ "description": "Unclipped, free 16K HDRI of Canary Wharf - overcast morning, soft natural light, low-contrast partly cloudy sky, cool urban reflections and gentle shadows.",
+ "category_id": "16711bdd-1327-5733-a9ac-87562fb3e2d4",
+ "category": "Streets & Town/Rooftops & Balconies/Balconies & Terraces",
+ "attributes": {
+  "time_of_day": "afternoon",
+  "weather": "partly_cloudy",
+  "light_type": "natural",
+  "contrast": "low",
+  "environment": "outdoor",
+  "sky_view": "open"
+ },
+ "img_version": "fb2bf6a1",
+ "download_count": 512878,
+ "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/canary_wharf.png?width=256&height=256&format=webp&v=fb2bf6a1"
+}

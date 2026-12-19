@@ -31,6 +31,8 @@ export interface DepthFxOpts {
 export class DepthFx {
   /** beauty (HDR) with reflections (and subtle contact AO on 'max') applied */
   readonly color: THREE.Node<'vec4'>;
+  /** live road wetness [0..1] modulating wet-road SSR/planar weight so dry daytime roads stay matte */
+  readonly wetness = uniform(0.45);
   private normals: THREE.RTTNode | null = null;
   private reflRtt: THREE.RTTNode | null = null;
   private node: ReturnType<typeof ssr> | null = null;
@@ -75,7 +77,8 @@ export class DepthFx {
     const n = mix(nRaw, up.add(vec3(rippleX, float(0), rippleX)).normalize(), isUp.mul(0.96)).normalize();
     const ndotv = dot(n, vPos.normalize().negate()).abs().clamp(0, 1);
     const fresnel = float(1).sub(ndotv).pow(2.4);
-    const wetWeight = mix(mix(float(0.04), float(0.26), fresnel), mix(float(0.52), float(0.92), fresnel), pud);
+    const wetFilm = smoothstep(float(0.22), float(0.86), this.wetness);
+    const wetWeight = mix(mix(float(0.015), float(0.22), fresnel), mix(float(0.48), float(0.92), fresnel), pud).mul(wetFilm);
     const wet = isUp.mul(wetWeight).mul(roadSpecOcc);
 
     if (opts.planarOnly && opts.planar && !opts.withAo) {
