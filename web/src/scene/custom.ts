@@ -17,6 +17,7 @@ import { WIDEBODY, WidebodyDeformer, widebodyTrack } from './parts/widebody';
 import { RIM_SPECS } from './parts/rims';
 import { WING_SPECS } from './parts/wings';
 import { AERO_FINISHES, HEAD_TINTS, RIM_FINISHES, WINGS, cleanCustom, defaultCustom, type AeroFinish, type Custom, type HeadTint, type RimFinish, type WingKind } from '../custom-data';
+import type { ModularPanelRig } from './garage/carPanelSplitter';
 export { AERO_FINISHES, DIFFUSERS, FENDERS, FRONT_BUMPERS, GLOW_COLOURS, HEAD_TINTS, HOODS, LIVERIES, PART_COLOURS, REAR_BUMPERS, RIM_FINISHES, RIMS, SKIRTS, SPLITTERS, WINGS, cleanCustom, defaultCustom } from '../custom-data';
 export type { AeroFinish, Custom, HeadTint, RimFinish, WingKind } from '../custom-data';
 
@@ -134,7 +135,8 @@ export class CarCustomizer {
   private warm = 3;
 
   constructor(private model: THREE.Object3D, private paint: THREE.MeshPhysicalMaterial | null, private glass: THREE.MeshPhysicalMaterial | null,
-              carbon: THREE.MeshPhysicalMaterial | null, private headlights: THREE.SpotLight[] = [], wheelNodes?: THREE.Object3D[]) {
+              carbon: THREE.MeshPhysicalMaterial | null, private headlights: THREE.SpotLight[] = [], wheelNodes?: THREE.Object3D[],
+              private modularPanels?: ModularPanelRig) {
     model.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), tmp = new THREE.Box3();
     // own copies of the shared (cached glTF) materials this car recolours, so another car with the same model keeps its own
@@ -275,7 +277,16 @@ export class CarCustomizer {
       'rear-aggressive': [0.03, 0.04, 0.02, 0], 'rear-gt': [0.022, 0.025, 0.012, 0], 'rear-track': [0.036, 0.045, 0.024, 0.02],
       'rear-shell-wide': [0.045, 0.02, 0.0, 0], 'rear-shell-deep': [0.02, 0.05, 0.03, 0],
     };
-    const addBody = (id: string, g: THREE.Object3D) => { g.name = 'fit_' + id; g.visible = false; this.bodyParts[id] = g; model.add(g); };
+    const addBody = (id: string, g: THREE.Object3D) => {
+      g.name = 'fit_' + id;
+      g.visible = false;
+      this.bodyParts[id] = g;
+      model.add(g);
+      if (id.startsWith('hood') && this.modularPanels) {
+        model.updateMatrixWorld(true);
+        this.modularPanels.hoodPivot.attach(g);
+      }
+    };
     if (this.bodyStock.front) for (const [id, [wd, lp, dr, ch]] of Object.entries(FRONTS)) addBody(id, bumper(this.bodyStock.front, 1, wd, lp, dr, ch));
     if (this.bodyStock.rear) for (const [id, [wd, lp, dr, ch]] of Object.entries(REARS)) addBody(id, bumper(this.bodyStock.rear, -1, wd, lp, dr, ch));
     if (this.bodyStock.hood) {
@@ -360,7 +371,7 @@ export class CarCustomizer {
    */
   prepareWidebody() {
     const model = this.model, skipNodes = new Set<THREE.Object3D>([...this.wheelNodes, this.glow, ...this.stockWing, ...(Object.values(this.wings).filter(Boolean) as THREE.Object3D[])]);
-    const skipName = /caliper|interior|seat|dashboard|steering|driver|helmet|shadow|blur|beam|flame|underglow|^wheel/i;
+    const skipName = /caliper|interior|seat|dashboard|steering|driver|helmet|shadow|blur|beam|flame|underglow|underbody|modular_|^wheel/i;
     this.widebody.prepare(model, (m) => {
       for (let o: THREE.Object3D | null = m; o && o !== model; o = o.parent) if (skipNodes.has(o) || skipName.test(o.name)) return false;
       return true;
@@ -442,6 +453,10 @@ export class CarCustomizer {
       freezeWhenHidden(g);
       this.bodyParts[id] = g;
       this.model.add(g);
+      if (id.startsWith('hood') && this.modularPanels) {
+        this.model.updateMatrixWorld(true);
+        this.modularPanels.hoodPivot.attach(g);
+      }
     }
     this.showOptional();
   }
@@ -465,6 +480,10 @@ export class CarCustomizer {
       freezeWhenHidden(g);
       this.bodyParts[id] = g;
       this.model.add(g);
+      if (id.startsWith('hood') && this.modularPanels) {
+        this.model.updateMatrixWorld(true);
+        this.modularPanels.hoodPivot.attach(g);
+      }
     }
     this.showOptional();
   }
@@ -569,6 +588,11 @@ export class CarCustomizer {
 
   private ensureHoodMetrics() {
     if (this.hoodPivot && this.hoodBox) return;
+    if (this.modularPanels) {
+      this.hoodBox = this.modularPanels.hoodBox.clone();
+      this.hoodPivot = this.modularPanels.hoodPivot.position.clone();
+      return;
+    }
     const stock = this.bodyStock.hood;
     if (stock) {
       this.model.updateMatrixWorld(true);
@@ -668,6 +692,15 @@ export class CarCustomizer {
    */
   setHoodOpen(frac: number) {
     const f = Math.max(0, Math.min(1, frac));
+    if (this.modularPanels) {
+      if (Math.abs(f - this.hoodOpenFrac) < 1e-4 && f === 0) return;
+      this.hoodOpenFrac = f;
+      // Negative X rotation around the cowl hinge lifts front nose (+Z) smoothly upward
+      this.modularPanels.hoodPivot.rotation.set(-f * this.modularPanels.hoodMaxAngle, 0, 0);
+      this.modularPanels.hoodPivot.updateMatrix();
+      this.modularPanels.setHoodVisual(f);
+      return;
+    }
     if (Math.abs(f - this.hoodOpenFrac) < 1e-4 && f === 0 && !this.hoodBay?.visible) return;
     this.hoodOpenFrac = f;
     this.ensureHoodMetrics();

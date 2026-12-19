@@ -16,6 +16,7 @@ import { exactBox } from './parts/fit';
 import { Driver } from './driver';
 import { mergeStaticMeshes } from './merge';
 import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
+import { prepareModularCarPanels, type ModularPanelRig } from './garage/carPanelSplitter';
 
 // Brake glow: nits per renderer emissive unit (see CarVisual.applyRotorTemp). The renderer is not calibrated in nits, so
 // this is the one look choice: 25 (chosen: the brighter, more cinematic option, a strong bloom from ~900 C), 78 would
@@ -675,6 +676,8 @@ export class CarVisual {
   /** garage parts and colours (custom.ts) and the driver in the seat (driver.ts) */
   readonly custom: CarCustomizer;
   readonly driver: Driver;
+  /** True modular hinged doors, hood, trunk, hydraulic struts & engine/frunk/trunk bays (carPanelSplitter.ts). */
+  readonly modularPanels: ModularPanelRig;
 
   private constructor(readonly cfg: CarVisualConfig, readonly model: THREE.Object3D, shared?: THREE.SpotLight[]) {
     this.cg = new THREE.Vector3(...cfg.cg_in_model_m);
@@ -748,7 +751,8 @@ export class CarVisual {
       this.headlights.push(s);
     }
     const mats = model.userData.carMats as { paint: THREE.MeshPhysicalMaterial | null; glass: THREE.MeshPhysicalMaterial | null; carbon: THREE.MeshPhysicalMaterial | null };
-    this.custom = new CarCustomizer(model, mats.paint, mats.glass, mats.carbon, this.headlights, this.wheels.map((w) => w.node));
+    this.modularPanels = prepareModularCarPanels(model, this.wheels.map((w) => w.node), cfg.model);
+    this.custom = new CarCustomizer(model, mats.paint, mats.glass, mats.carbon, this.headlights, this.wheels.map((w) => w.node), this.modularPanels);
     this.custom.onWidebodyTrack = (m) => { this.widebodyTrackM = m; };
     this.driver = new Driver(new THREE.Vector3(...(cfg.driver_seat_m ?? [0.36, 0.25, -0.3])));
     this.driver.root.scale.setScalar(cfg.driver_scale ?? 0.93);
@@ -771,7 +775,7 @@ export class CarVisual {
    */
   private mergeStatic() {
     const cfg = this.cfg, model = this.model;
-    const keep: THREE.Object3D[] = [this.contactShadow, this.driver.root, ...this.custom.ownedNodes()];
+    const keep: THREE.Object3D[] = [this.contactShadow, this.driver.root, ...this.modularPanels.ownedNodes(), ...this.custom.ownedNodes()];
     for (const w of this.wheels) { keep.push(w.node); if (w.caliper) keep.push(w.caliper); }
     for (const nm of [...(cfg.front_lights ?? []), ...(cfg.rear_lights ?? []), ...(cfg.hide_for_driver ?? [])]) {
       const o = model.getObjectByName(nm);
@@ -812,6 +816,7 @@ export class CarVisual {
       this.contactShadow,
       this.driver.root,
       ...rigid,
+      ...this.modularPanels.ownedNodes(),
       ...this.custom.ownedNodes(),
       ...this.wheels.map((w) => w.node),
       ...this.wheels.map((w) => w.caliper).filter((c): c is THREE.Object3D => !!c),
