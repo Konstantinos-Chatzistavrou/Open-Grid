@@ -67,8 +67,9 @@ export class RemoteCars {
     for (const nm of ['wheel_driver', 'wing_gt', 'wing_ducktail', 'wheel_underglow']) this.proto.getObjectByName(nm)?.removeFromParent();
     // Remote cars use the light traffic model (~28k triangles, shared with the AI cars) once it is
     // in; until then (or if it fails) a copy of the player's model. Same CG offset as the player's.
-    if (visual.cfg.lod_model) {
-      loadGLTF(assetUrl(visual.cfg.lod_model)).then((g) => {
+    const remoteLod = visual.cfg.lod1_model ?? visual.cfg.lod_model;
+    if (remoteLod) {
+      loadGLTF(assetUrl(remoteLod)).then((g) => {
         const p = g.scene.clone(true);
         p.position.copy(visual.cg).negate();
         this.proto = p;

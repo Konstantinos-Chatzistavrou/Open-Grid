@@ -1,20 +1,30 @@
-// Thin Three.js WebGPU adapter for the engine-agnostic Dual-Layer PBR Car Paint core (`web/src/gpu/materials/`).
-// Samples the pre-baked 512x512 tileable RGBA dirt/splatter/streak texture (`car_dirt_mask_rgba.png`)
-// instead of running procedural 3D FBM loops per pixel (~5-6x lower fragment ALU on integrated GPUs).
+// Three.js WebGPU + WebGL 2 TSL adapter for the engine-agnostic Dual-Layer PBR Car Paint core (`web/src/gpu/materials/`).
+// Uses pure portable TSL nodes matching `car_paint.wgsl` 1:1 so dual-layer metallic clearcoat, Fresnel flop,
+// distance-filtered micro-flake sparkle, texture-sampled dirt/splatter/wake-spray wear, livery stripes, and
+// 8-node localized clearcoat scratches compile identically on both WebGPU and WebGL 2 (zero `wgslFn` lock-in).
 import * as THREE from 'three/webgpu';
 import {
   Fn,
   abs,
   cameraPosition,
+  clamp,
+  dot,
   float,
+  floor,
+  fract,
+  length,
   materialClearcoat,
   materialClearcoatRoughness,
   materialColor,
   materialMetalness,
   materialRoughness,
+  max,
+  min,
   mix,
   normalWorld,
+  normalize,
   positionWorld,
+  pow,
   sin,
   smoothstep,
   texture,
@@ -22,7 +32,6 @@ import {
   vec2,
   vec3,
   vec4,
-  wgslFn,
 } from 'three/tsl';
 import {
   CAR_DIRT_MASK_TEXTURE_PATH,
@@ -39,27 +48,13 @@ import {
 export {
   CAR_PAINT_FINISHES,
   advancePaintWear,
+  carPaintWgslSource,
   createPaintWearState,
   resetPaintWear,
   type CarPaintFinishName,
   type PaintWearAccumulator,
   type PaintWearFrameInput,
 };
-
-function extractFn(source: string, name: string): string {
-  const re = new RegExp(`fn\\s+${name}\\b[\\s\\S]*?\\n\\}`, 'm');
-  const m = source.match(re);
-  if (!m) throw new Error(`car_paint.wgsl: missing fn ${name}`);
-  return m[0];
-}
-
-type WgslInclude = Parameters<typeof wgslFn>[1];
-const hash3dPaintWgsl = wgslFn(extractFn(carPaintWgslSource, 'hash3dPaint'));
-const evalCarDirtWearTexWgsl = wgslFn(extractFn(carPaintWgslSource, 'evalCarDirtWearTex'));
-const evalDualLayerPaintColorWgsl = wgslFn(
-  extractFn(carPaintWgslSource, 'evalDualLayerPaintColor'),
-  [hash3dPaintWgsl] as unknown as WgslInclude,
-);
 
 let sharedDirtTex: THREE.Texture | null = null;
 /** Shared 512x512 tileable RGBA dirt/splatter/streak mask loaded once for all cars. */
@@ -78,6 +73,13 @@ function getCarDirtMaskTexture(): THREE.Texture {
 }
 
 const rgb = (u: THREE.UniformNode<'color', THREE.Color>) => u as unknown as THREE.Node<'vec3'>;
+
+/** Portable 3D cell hash (matches `hash3dPaint` in `car_paint.wgsl`, compiles to both WGSL and GLSL). */
+const hash3dPaintTsl = Fn(([p]: [THREE.Node<'vec3'>]) => {
+  const q0 = fract(p.mul(vec3(0.1031, 0.1030, 0.0973)));
+  const q = q0.add(dot(q0, q0.yzx.add(33.33)));
+  return fract(q.xxy.add(q.yzz).mul(q.zyx));
+});
 
 export interface CarPaintWgslUniforms {
   /** Livery style index (0=none, 1=twin, 2=wide, 3=side, 4=two-tone) */
@@ -102,9 +104,9 @@ export interface CarPaintWgslUniforms {
 }
 
 /**
- * Installs the dual-layer PBR clear-coat WGSL shader + livery stripes + texture-sampled dirt/wear mask
+ * Installs the dual-layer PBR clear-coat TSL shader + livery stripes + texture-sampled dirt/wear mask
  * onto a `THREE.MeshPhysicalNodeMaterial`. All finish, livery, underglow, and wear updates are pure
- * uniform writes (zero shader recompiles).
+ * uniform writes (zero shader recompiles) and work identically across WebGPU and WebGL 2.
  */
 export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial): CarPaintWgslUniforms {
   const u: CarPaintWgslUniforms = {
@@ -126,7 +128,9 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
 
   const pLocal = u.inv.mul(vec4(positionWorld, 1)).xyz;
   const nLocal = u.inv.mul(vec4(normalWorld, 0)).xyz.normalize();
-  const vWorld = cameraPosition.sub(positionWorld).normalize();
+  const toCam = cameraPosition.sub(positionWorld);
+  const camDist = length(toCam);
+  const vWorld = normalize(toCam);
 
   // Model-space livery mask
   const liveryMask = Fn(() => {
@@ -151,22 +155,74 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
   const texSide = texture(dirtTex, sideUv);
   const texTop = texture(dirtTex, topUv);
 
-  const dirtMask = evalCarDirtWearTexWgsl({
-    pLocal,
-    nLocal,
-    bottomY: u.bottom,
-    topY: u.top,
-    wear: u.wear,
-    scuff: u.scuff,
-    wakeSpray: u.wakeSpray,
-    texSide,
-    texTop,
-  }) as unknown as THREE.Node<'vec3'>;
+  // Portable TSL implementation of `evalCarDirtWearTex` (zero procedural 3D FBM loops)
+  const dirtMask = Fn(() => {
+    const wearLevel = max(max(u.wear, u.scuff), u.wakeSpray);
+    const wearActive = smoothstep(0.001, 0.015, wearLevel);
+
+    const heightSpan = max(u.top.sub(u.bottom), float(0.35));
+    const h = clamp(pLocal.y.sub(u.bottom).div(heightSpan), 0.0, 1.0);
+
+    const upBlend = smoothstep(0.35, 0.85, abs(nLocal.y));
+    const mask = mix(texSide, texTop, upBlend);
+    const blotch = mask.r;
+    const splatter = mask.g;
+    const streaks = mask.b;
+    const grain = mask.a;
+
+    const sillBand = float(1).sub(smoothstep(float(0.05), u.wear.mul(0.16).add(0.48), h.add(blotch.sub(0.5).mul(0.26))));
+    const flank = smoothstep(0.54, 0.84, abs(pLocal.x));
+    const archSpray = flank
+      .mul(float(1).sub(smoothstep(0.10, 0.66, h)))
+      .mul(smoothstep(0.20, 0.78, splatter.mul(0.65).add(streaks.mul(0.35))));
+    const rearWake = float(1).sub(smoothstep(-1.75, -0.50, pLocal.z)).mul(float(1).sub(smoothstep(0.20, 0.86, h)));
+    const frontNose = smoothstep(0.35, 1.85, pLocal.z).mul(float(1).sub(smoothstep(0.30, 0.92, h)));
+    const draftMist = frontNose.mul(u.wakeSpray).mul(splatter.mul(0.55).add(0.45));
+
+    const scrapeZone = max(flank, max(smoothstep(1.2, 2.0, pLocal.z), float(1).sub(smoothstep(-2.0, -1.2, pLocal.z))));
+    const scuffMask = scrapeZone.mul(u.scuff).mul(smoothstep(0.18, 0.72, streaks.mul(0.6).add(blotch.mul(0.4))));
+
+    const upFacing = smoothstep(0.30, 0.90, nLocal.y);
+    const topDust = upFacing.mul(blotch.mul(0.45).add(grain.mul(0.20)).add(0.28)).mul(smoothstep(0.18, 1.0, u.wear));
+
+    const droplet = smoothstep(0.18, 0.72, splatter.mul(0.62).add(streaks.mul(0.24)).add(grain.mul(0.14)));
+    const wetRaw = clamp(
+      sillBand.mul(droplet.mul(0.52).add(0.58))
+        .add(archSpray.mul(0.92))
+        .add(rearWake.mul(droplet.mul(0.55).add(0.52)))
+        .add(draftMist.mul(0.85)),
+      0.0,
+      1.0,
+    );
+
+    const dirtCoverage = clamp(
+      wetRaw.mul(smoothstep(0.02, 0.68, max(u.wear, u.wakeSpray.mul(0.75))))
+        .add(scuffMask.mul(0.82))
+        .add(topDust.mul(0.50)),
+      0.0,
+      0.95,
+    ).mul(wearActive);
+    const wetSplatter = clamp(
+      wetRaw.mul(smoothstep(0.04, 0.60, max(u.wear, u.wakeSpray.mul(0.8))))
+        .add(scuffMask.mul(0.5)),
+      0.0,
+      1.0,
+    ).mul(wearActive);
+    const wearHaze = clamp(
+      max(u.wear, u.scuff.mul(0.7))
+        .mul(float(1).sub(h.mul(0.55)).mul(0.48).add(0.52))
+        .mul(blotch.mul(0.32).add(0.68)),
+      0.0,
+      1.0,
+    ).mul(wearActive);
+
+    return vec3(dirtCoverage, wetSplatter, wearHaze);
+  })();
 
   const basePaint = mix(materialColor, rgb(u.color), liveryMask);
 
   // Localized 8-node clearcoat & basecoat paint scratches (FL, FrontCenter, FR, Left, Right, RL, RearCenter, RR).
-  // Renders crisp horizontal scrape striations exposing metallic primer/scuffed clearcoat ONLY on the grazed panel!
+  // Renders crisp horizontal scrape striations exposing metallic primer/scuffed clearcoat ONLY on the grazed panel.
   const localScratch = Fn(() => {
     const p = pLocal;
     const wFront = smoothstep(0.55, 1.35, p.z);
@@ -184,7 +240,6 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
       .add(wRear.mul(wCenterX).mul(u.scratchB.z))
       .add(wRear.mul(wRight).mul(u.scratchB.w))
       .clamp(0, 1);
-    // Fine horizontal scrape grooves along body length + subtle vertical height modulation (bumpers/doors)
     const grooveA = sin(p.y.mul(95.0).add(p.z.mul(6.5))).mul(0.5).add(0.5);
     const grooveB = sin(p.y.mul(210.0).sub(p.x.mul(14.0))).mul(0.5).add(0.5);
     const streakPattern = smoothstep(0.32, 0.88, grooveA.mul(0.6).add(grooveB.mul(0.4)).mul(texSide.z.mul(0.55).add(0.45)));
@@ -192,16 +247,48 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
     return nodeAmt.mul(streakPattern).mul(sideFacing.mul(0.85).add(0.15)).clamp(0, 1);
   })();
 
-  const dualPaint = evalDualLayerPaintColorWgsl({
-    baseColor: basePaint,
-    pLocal,
-    nWorld: normalWorld,
-    vWorld,
-    flopStrength: u.flopStrength,
-    flakeStrength: u.flakeStrength,
-    clearcoatAmt: materialClearcoat,
-    dirtMask,
-  }) as unknown as THREE.Node<'vec3'>;
+  // Portable TSL dual-layer automotive paint basecoat (Fresnel metallic color-flop,
+  // distance-filtered 3D micro-flake sparkle to prevent far-field shimmer, clearcoat depth absorption, and dirt blend).
+  const dualPaint = Fn(() => {
+    const N = normalize(normalWorld);
+    const V = vWorld;
+    const ndotv = clamp(dot(N, V), 0.0, 1.0);
+
+    // Dual-stage Fresnel: metallic flop mid-curve + tight grazing lacquer sheen
+    const fres = pow(float(1).sub(ndotv), float(2.6));
+    const fresTight = pow(float(1).sub(ndotv), float(4.5));
+    const coreTint = basePaint.mul(mix(float(1.0), float(0.82), materialClearcoat.mul(0.55)));
+    const flopHue = vec3(
+      min(float(1.0), basePaint.r.mul(1.20).add(0.032)),
+      min(float(1.0), basePaint.g.mul(1.15).add(0.036)),
+      min(float(1.0), basePaint.b.mul(1.26).add(0.052)),
+    );
+    let paintRgb: THREE.Node<'vec3'> = mix(coreTint, flopHue, fres.mul(u.flopStrength).clamp(0, 1));
+    // Subtle deep-lacquer saturation at grazing edge on clean clearcoat
+    paintRgb = paintRgb.mul(float(1).sub(fresTight.mul(materialClearcoat).mul(0.14)));
+
+    // Distance-filtered 3D model-space metallic micro-flake platelet sparkle (crisp in garage/near, zero far aliasing)
+    const flakeDistFade = float(1).sub(smoothstep(7.5, 26.0, camDist));
+    const flakeCell = floor(pLocal.mul(225.0));
+    const h3 = hash3dPaintTsl(flakeCell);
+    const flakeNormal = normalize(N.add(h3.mul(2.0).sub(vec3(1.0, 1.0, 1.0)).mul(0.36)));
+    const sparkle = pow(clamp(dot(flakeNormal, V), 0.0, 1.0), float(20.0)).mul(smoothstep(0.60, 0.96, h3.x));
+    const flakeGlow = mix(vec3(0.92, 0.96, 1.0), flopHue.mul(1.48), float(0.55));
+    const cleanFactor = float(1).sub(dirtMask.x);
+    paintRgb = paintRgb.add(
+      flakeGlow.mul(sparkle).mul(u.flakeStrength).mul(cleanFactor).mul(flakeDistFade).mul(ndotv.mul(0.55).add(0.45)),
+    );
+
+    const coatDepth = float(1).sub(materialClearcoat.mul(float(1).sub(ndotv).mul(0.13)));
+    paintRgb = paintRgb.mul(coatDepth);
+
+    const wetGrimeCol = vec3(0.082, 0.075, 0.066);
+    const dryDustCol = vec3(0.26, 0.235, 0.195);
+    const grimeCol = mix(dryDustCol, wetGrimeCol, dirtMask.y.mul(0.72));
+    paintRgb = mix(paintRgb, grimeCol, dirtMask.x.mul(0.88));
+    paintRgb = mix(paintRgb, paintRgb.mul(0.74).add(dryDustCol.mul(0.26)), dirtMask.z.mul(0.34));
+    return paintRgb;
+  })();
 
   // Exposed silver-grey primer / scratched clearcoat streaks where glancing contacts grazed the body
   const primerRgb = vec3(0.58, 0.60, 0.63);

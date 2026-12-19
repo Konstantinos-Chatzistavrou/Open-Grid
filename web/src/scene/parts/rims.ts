@@ -95,6 +95,19 @@ function build(ctx: RimCtx, o: Opt): THREE.Object3D {
       geoms.push(box);
     }
   }
+  // 5 forged perimeter lug bolts + center-cap chamfer ring merged directly into the spoke geometry (0 extra draw calls)
+  const boltRingR = hubR * 0.64;
+  for (let b = 0; b < 5; b++) {
+    const ba = (b / 5) * TAU;
+    const lug = new THREE.CylinderGeometry(0.0085 * k, 0.0095 * k, 0.018 * k, 6);
+    lug.rotateX(flat);
+    lug.translate(Math.cos(ba) * boltRingR, Math.sin(ba) * boltRingR, 0.014 * k);
+    geoms.push(lug);
+  }
+  const centerNut = new THREE.CylinderGeometry(hubR * 0.34, hubR * 0.38, 0.020 * k, 12);
+  centerNut.rotateX(flat);
+  centerNut.translate(0, 0, 0.016 * k);
+  geoms.push(centerNut);
   const face = new THREE.Mesh(mergeGeoms(geoms), ctx.mat);
   face.position.z = faceZ;
   g.add(face);

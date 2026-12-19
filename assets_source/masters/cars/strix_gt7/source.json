@@ -7,7 +7,8 @@
   "downloaded": "2026-11-15",
   "files": [],
   "shipped": [
-    "web/public/assets/cars/v5/strix_gt7_hero.glb"
+    "web/public/assets/cars/v5/strix_gt7_hero.glb",
+    "web/public/assets/cars/v5/strix_gt7_lod1.glb"
   ],
   "notes": "Licence read 2026-11-21 from the official Sketchfab API (https://api.sketchfab.com/v3/models/c399568541104e0e903cf138b1e24908: license 'CC Attribution'). Marks, badges, plates and liveries removed; renamed; see CREDITS.md."
 }

@@ -11,7 +11,7 @@
     0.914
   ],
   "cg_in_model_m": [
-    0.0,
+    0,
     0.455,
     -0.081
   ],
@@ -21,7 +21,7 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": 0,
   "collision_box": {
     "size_m": [
       2.112,
@@ -29,9 +29,9 @@
       4.562
     ],
     "centre_in_model_m": [
-      0.0,
+      0,
       0.595,
-      0.0
+      0
     ],
     "end_lift_m": 0.12,
     "end_lift_start_m": 1.718,
@@ -76,7 +76,7 @@
   ],
   "exhaust_nozzles": [
     {
-      "x": 0.0,
+      "x": 0,
       "y": 0.541,
       "z": -2.305,
       "r": 0.055
@@ -95,10 +95,11 @@
     }
   ],
   "engine_smoke_in_model_m": [
-    0.0,
+    0,
     0.78,
     -0.99
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from '2020 Koenigsegg Jesko' by Ddiaz Design (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.293, rear -1.416 (wheelbase 2.709), hub y 0.351."
+  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from '2020 Koenigsegg Jesko' by Ddiaz Design (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.293, rear -1.416 (wheelbase 2.709), hub y 0.351.",
+  "lod1_model": "res://assets/cars/v5/aether_borealis_lod1.glb"
 }

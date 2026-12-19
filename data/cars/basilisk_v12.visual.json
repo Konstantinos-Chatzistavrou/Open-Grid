@@ -5,7 +5,7 @@
   "model": "res://assets/cars/v5/basilisk_v12_hero.glb",
   "notes": "Derived from Fictional supercar - V12 Goblin by ollitei, CC BY 4.0 (CREDITS.md): badges, plates and lettering removed, renamed. Model space +X left, +Y up, +Z forward, origin on the ground at the body length centre. Front axle z 1.248, rear -1.452 (wheelbase 2.700), model track 1.641 / 1.861.",
   "cg_in_model_m": [
-    0.0,
+    0,
     0.49,
     -0.318
   ],
@@ -15,17 +15,17 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": 0,
   "collision_box": {
     "size_m": [
-      2.0,
+      2,
       0.72,
       4.67
     ],
     "centre_in_model_m": [
-      0.0,
+      0,
       0.72,
-      0.0
+      0
     ],
     "end_lift_m": 0.13,
     "end_lift_start_m": 1.76,
@@ -61,16 +61,17 @@
   "front_lights": [],
   "rear_lights": [],
   "engine_smoke_in_model_m": [
-    0.0,
+    0,
     0.7,
     -1.66
   ],
   "lod_model": "res://assets/cars/v3/vela_gt_traffic.glb",
-  "lod_distance_m": 30.0,
+  "lod_distance_m": 30,
   "driver_seat_m": [
     0.37,
     0.3,
     0.15
   ],
-  "driver_scale": 1
+  "driver_scale": 1,
+  "lod1_model": "res://assets/cars/v5/basilisk_v12_lod1.glb"
 }

@@ -60,7 +60,14 @@ export class CityTraffic {
     this.heightAt = opt.heightAt ?? (() => 0);
     this.collision = opt.physics ? new TrafficCollision(opt.physics, this.sim, this.heightAt) : null;
     this.slots = instanceSlots(opt.maxCars);
-    const bodyMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 });
+    const bodyMat = new THREE.MeshPhysicalNodeMaterial({
+      vertexColors: true,
+      roughness: 0.28,
+      metalness: 0.45,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.25,
+    });
     this.lightMat = new THREE.MeshBasicNodeMaterial({ vertexColors: true });
     this.lightMat.color.setScalar(0.6);
     this.body = this.makeMesh(geometry(buildCarBody()), bodyMat);
