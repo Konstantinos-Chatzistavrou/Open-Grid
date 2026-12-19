@@ -102,6 +102,7 @@ const GARAGE_CAMS: { label: string; v: string }[] = [
 ];
 
 export type Gfx = 'auto' | 'max' | 'ultra' | 'high' | 'medium' | 'low' | 'potato';
+export type FpsCap = 'auto' | '30' | '60' | '120' | 'unlimited';
 export type Screen = 'none' | 'welcome' | 'title' | 'garage' | 'modes' | 'lobby' | 'pause' | 'results' | 'busy' | 'controls' | 'settings' | 'shop' | 'profile';
 /** One line of the race standings. fin: finish time (s) or -1; d: distance covered (m); dnf: out of the race. */
 export interface Standing { name: string; you: boolean; fin: number; d: number; best: number; ai: boolean; dnf?: boolean; why?: string }
@@ -122,6 +123,8 @@ export interface MenuHooks {
   /** game modes screen: start 2-player local Split-Screen (Laptop + Smart TV / 2 Controllers / Shared Keyboard) */
   playSplit?(mode: 'race' | 'free', layout: SplitLayout, p2CarId: string): void;
   gfx(g: Gfx): void;
+  fpsCap?(cap: FpsCap): void;
+  bench?(): void;
   resume(): void;
   restart(): void;
   /** leave the session for the main menu / game modes (single player) or the lobby (party) */
@@ -243,6 +246,7 @@ export class Menu {
   /** graphics tuning in progress: the title shows a cover instead of the live scene */
   tuning = false;
   gfx: Gfx = 'auto';
+  fpsCap: FpsCap = 'auto';
   gfxNote = '';
   private busyText = '';
   /** multiplayer: the party we are in (main owns it), a status / error line, an invite from the URL */
@@ -792,14 +796,23 @@ export class Menu {
       ${row('REAR MIRROR', chip('mirror', '0', 'Off', !this.mirror) + chip('mirror', '1', 'On', this.mirror), 'The view behind the car, top centre, in every camera. Off saves a few frames per second.')}
       <div class="dim note">Assists never change the car: same physics and tyres for everyone; they only help with your inputs. Keys 1 / 2 / 3 / 5 switch ABS / traction / stability / gearbox while driving.</div>`;
     const g = (k: Gfx, label: string) => chip('gfx', k, label, this.gfx === k);
-    const more = inSession ? '<div class="dim note">Race rules and graphics can be changed from the main menu.</div>' : `
+    const fc = (k: FpsCap, label: string) => chip('fps-cap', k, label, this.fpsCap === k);
+    const fpsRow = row('FRAME RATE CAP',
+      fc('auto', 'Auto') + fc('30', '30 FPS') + fc('60', '60 FPS') + fc('120', '120 FPS') + fc('unlimited', 'Unlimited'),
+      'Limits rendered frames per second (simulation & physics always run at full rate). 30/60 saves battery & heat; 120/Unlimited targets high-refresh monitors.');
+    const more = inSession ? `
+      <h3>Graphics</h3>
+      ${fpsRow}
+      <div class="dim note">Quality presets, race rules, and the Graphics Benchmark can be run from the main menu.</div>` : `
       <h3>Race rules</h3>
       <div class="chips">${chip('realism', '1', 'Full Realism', this.sel.realism)}${chip('realism', '0', 'Respawns', !this.sel.realism)}</div>
       <div class="dim note">${this.sel.realism ? RULES.realism : RULES.respawn}</div>
       ${this.aiDiffUi()}
       <h3>Graphics</h3>
       <div class="chips">${g('auto', 'Auto')}${g('max', 'Max')}${g('ultra', 'Ultra')}${g('high', 'High')}${g('medium', 'Medium')}${g('low', 'Low')}${g('potato', 'Potato')}</div>
-      <div class="dim note">${esc(this.gfxNote || 'Auto tunes resolution and effects for this device once.')}</div>`;
+      <div class="dim note">${esc(this.gfxNote || 'Auto tunes resolution and effects for this device once.')}</div>
+      ${fpsRow}
+      ${row('BENCHMARK', `<button class="chip primary" data-act="bench">⚡ Run Graphics Benchmark</button>`, 'Drives a fixed scripted pass through the city across quality presets (uncapped & capped) and recommends the best preset for this GPU.')}`;
     return `<div class="lobby-screen"><div class="card lobby-card settings-card">
       <div class="lobby-head"><button data-act="settings-back" class="back-btn">← Back</button><div><div class="kicker">OPTIONS</div><h2>Settings</h2></div></div>
       <h3>🔊 Audio &amp; Engine Sound (A/B Test)</h3>
@@ -2623,6 +2636,8 @@ export class Menu {
       case 'quit-modes': this.lastResults = null; this.hooks.quit('modes'); break;
       case 'lobby': this.partyNote = ''; this.setCareer('mp'); this.show('lobby'); this.hooks.refreshSchedule?.(); break;
       case 'gfx': this.gfx = v as Gfx; this.hooks.gfx(this.gfx); this.render(); break;
+      case 'fps-cap': this.fpsCap = v as FpsCap; this.hooks.fpsCap?.(this.fpsCap); this.render(); break;
+      case 'bench': this.hooks.bench?.(); break;
       case 'car': sel.car = v; this.save(); this.render(); this.hooks.preview(); break;
       case 'paint': sel.paint[sel.car] = v; this.save(); this.render(); this.hooks.preview(); break;
       case 'finish': sel.finish = v as Finish; this.save(); this.render(); this.hooks.preview(); break;

@@ -65,7 +65,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { RemoteCars } from './net';
 import { Party, cleanCode, type GarageEventNetMsg, type GarageStateNetMsg, type Progress } from './party';
 import { parseServerAddress } from './serverLink';
-import { Menu, rank, type Gfx, type Screen, type Standing } from './menu';
+import { Menu, rank, type FpsCap, type Gfx, type Screen, type Standing } from './menu';
 import { applyMods, customOf, loadSelection, modsOf, paintOf, saveSelection, statsOf, type CatalogCar, type Mode } from './garage';
 import { cleanCustom } from './custom-data';
 import { frameStats, sceneTextureStats } from './stats';
@@ -107,7 +107,7 @@ import { Identity } from './identity';
 import { gateChoice, markGate, needsGate } from './gate';
 import { usernameError } from './username';
 import { formatLap } from './hud';
-import { autoCap, measureRefresh } from './bench';
+import { autoCap, benchClose, benchProgress, benchResults, measureRefresh, recommend, stats, type BenchReport, type PhaseResult } from './bench';
 import { registerCarMeta } from './brands';
 import { CAR_REQ, CAR_VMAX_KMH } from './progression';
 import { BASE_CAR_VALUATION } from './auctionMarket';
@@ -542,11 +542,22 @@ async function main() {
   let kitSky: KitSky | null = null;
   camera.far = potato ? 560 : 1600;
   camera.updateProjectionMatrix();
-  // Frame cap: potato & low modes cap cleanly at 60 fps; medium+ on phones cap at 30 fps to prevent thermal throttling;
-  // desktop medium+ runs uncapped (native refresh). Explicit ?cap=N always wins.
+  // Frame cap: user choice in Settings (Auto / 30 / 60 / 120 / Unlimited) persisted in localStorage.
+  // In Auto mode: potato & low cap at 60 fps, medium+ on phones cap at 30 fps, desktop medium+ runs uncapped.
+  // Explicit ?cap=N URL param always wins.
+  const FPS_CAP_KEY = 'nr.fpscap.v1';
+  let userFpsCap: FpsCap = 'auto';
+  try {
+    const savedCap = localStorage.getItem(FPS_CAP_KEY);
+    if (savedCap === 'auto' || savedCap === '30' || savedCap === '60' || savedCap === '120' || savedCap === 'unlimited') userFpsCap = savedCap;
+  } catch { /* storage blocked */ }
   const hz = await refreshP;
-  const computeCapFps = (p: PresetName): number =>
-    params.has('cap') ? num('cap', 0) : (potato || p === 'low' ? 60 : isTouch ? 30 : 0);
+  const computeCapFps = (p: PresetName): number => {
+    if (params.has('cap')) return num('cap', 0);
+    if (userFpsCap === 'unlimited') return 0;
+    if (userFpsCap === '30' || userFpsCap === '60' || userFpsCap === '120') return Number(userFpsCap);
+    return potato || p === 'low' ? 60 : isTouch ? 30 : 0;
+  };
   let capFps = computeCapFps(PRESET_ORDER[presetIdx]);
   let capInterval = capFps > 0 ? 1000 / capFps : 0;
   say('Loading car…', 65);
@@ -1470,6 +1481,12 @@ async function main() {
     hud.cap = capFps > 0 ? Math.round(capFps) : 0;
     visual.renderDt = capInterval ? capInterval / 1000 : 1 / 60;
   };
+  const applyFpsCap = (cap: FpsCap) => {
+    userFpsCap = cap;
+    try { localStorage.setItem(FPS_CAP_KEY, cap); } catch { /* storage blocked */ }
+    syncCap(post.preset);
+    setExtra();
+  };
   const setPreset = (i: number, resize = true) => {
     const clamped = Math.max(0, Math.min(PRESET_ORDER.length - 1, i));
     presetIdx = clamped;
@@ -1611,6 +1628,8 @@ async function main() {
     get car() { return car; }, get core() { return core; }, get state() { return state; }, ticksNow: () => ticks, routeSamples: route.samples, menu: () => menu, sel,
     get party() { return party; }, get remote() { return remote; }, streetProps, obstacles, standings: () => standings(), get lap() { return lap; },
     setPreset: (name: PresetName) => { setPreset(PRESET_ORDER.indexOf(name)); setExtra(); },
+    setFpsCap: (cap: FpsCap) => { menu.fpsCap = cap; applyFpsCap(cap); },
+    bench: () => runBench(),
     garage, showPost, probe, get inGarage() { return inGarage; },
     setScale: (x: number) => { scale = x; post.setScale(x); setExtra(); },
     presetScale, get scale() { return scale; },
@@ -1622,6 +1641,132 @@ async function main() {
     info: () => ({ pos: car.body.translation(), speed: car.out[OUT.speed], rpm: car.out[OUT.rpm], gear: car.out[OUT.gear] }) };
 
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // --- built-in graphics benchmark (Settings -> Benchmark, or window.__game.bench()) ----------
+  const bench = {
+    active: false, cancelled: false, uncap: false, capInterval: 0,
+    dist: 0, speed: 28, dy: 0,
+    stamps: [] as number[], cb: [] as number[], gpu: [] as number[],
+    pending: false, ts: false,
+    arc: [] as number[], totalLen: 0,
+  };
+  const benchPos = new THREE.Vector3();
+  const buildBenchArc = () => {
+    const S = route.samples;
+    const arc: number[] = [0];
+    for (let i = 1; i < S.length; i++) {
+      arc.push(arc[i - 1] + Math.hypot(S[i].x - S[i - 1].x, S[i].y - S[i - 1].y));
+    }
+    bench.arc = arc;
+    bench.totalLen = Math.max(1, arc[arc.length - 1] || 1);
+  };
+  const benchStep = (frame: number) => {
+    const S = route.samples;
+    if (!S.length) return;
+    if (bench.arc.length !== S.length) buildBenchArc();
+    bench.dist = (bench.dist + bench.speed * frame) % bench.totalLen;
+    // Binary search arc-length table for smooth constant-speed glide along the route
+    let lo = 0, hi = S.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (bench.arc[mid] <= bench.dist) lo = mid; else hi = mid;
+    }
+    const a = S[lo], b = S[hi];
+    const segLen = Math.max(1e-3, bench.arc[hi] - bench.arc[lo]);
+    const t = Math.min(1, Math.max(0, (bench.dist - bench.arc[lo]) / segLen));
+    const x = a.x + (b.x - a.x) * t;
+    const ry = a.y + (b.y - a.y) * t;
+    const z = -ry;
+    const groundY = nyc ? nyc.heightAt(x, z) : (a.z + (b.z - a.z) * t);
+    const dh = Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading));
+    const heading = a.heading + dh * t;
+    benchPos.set(x, groundY + bench.dy, z);
+    car.place(benchPos, Math.atan2(Math.cos(heading), -Math.sin(heading)), bench.speed);
+  };
+  const benchWait = async (ms: number) => {
+    const end = performance.now() + ms;
+    while (!bench.cancelled && performance.now() < end) {
+      await sleep(Math.min(150, Math.max(20, end - performance.now())));
+    }
+  };
+  const runBench = async (): Promise<BenchReport | null> => {
+    if (bench.active || driving() || state === 'busy') return null;
+    const returnScreen: Screen = menu.screen === 'settings' ? 'settings' : 'title';
+    const keepIdx = presetIdx, keepAdaptive = adaptive;
+    if (!worldLoaded) {
+      await loader.show('Preparing Benchmark…', cityInfo.name.toUpperCase(), 15);
+      await ensureWorldLoaded((msg, pct) => loader.text(msg, pct));
+      loader.hide();
+    }
+    adaptive = false;
+    setGarage(false);
+    menu.show('none');
+    resetCar();
+    setState('race');
+    hud.show();
+    audio.muted = true;
+    bench.dy = core.info.cgHeight + 0.05;
+    bench.dist = 0;
+    bench.cancelled = false;
+    buildBenchArc();
+    bench.ts = (renderer as unknown as { hasFeature?(f: string): boolean }).hasFeature?.('timestamp-query') ?? false;
+    try { (renderer.backend as unknown as { trackTimestamp: boolean }).trackTimestamp = bench.ts; } catch { /* WebGL fallback */ }
+    const benchCap = (userFpsCap === '30' || userFpsCap === '60' || userFpsCap === '120')
+      ? Number(userFpsCap)
+      : autoCap(hz, isTouch ? 30 : 60);
+    bench.capInterval = 1000 / benchCap;
+    bench.active = true;
+    const onCancel = () => { bench.cancelled = true; };
+    const collect = async (ms: number, uncap: boolean) => {
+      bench.uncap = uncap; bench.stamps = []; bench.cb = []; bench.gpu = [];
+      await benchWait(ms);
+      return stats(bench.stamps.slice(), bench.cb.slice(), bench.gpu.slice(), uncap ? 0 : bench.capInterval);
+    };
+    const phases: PhaseResult[] = [];
+    try {
+      for (const [i, name] of PRESET_ORDER.entries()) {
+        if (bench.cancelled) break;
+        setPreset(i); setExtra();
+        benchProgress(`${name.toUpperCase()} (${i + 1}/${PRESET_ORDER.length}): warming up…`, onCancel);
+        bench.uncap = true;
+        await benchWait(1500);
+        if (bench.cancelled) break;
+        benchProgress(`${name.toUpperCase()} (${i + 1}/${PRESET_ORDER.length}): measuring uncapped FPS…`, onCancel);
+        const open = await collect(3500, true);
+        if (bench.cancelled) break;
+        benchProgress(`${name.toUpperCase()} (${i + 1}/${PRESET_ORDER.length}): testing ${benchCap} FPS cap stability…`, onCancel);
+        const capped = await collect(4500, false);
+        phases.push({ preset: name, open, capped });
+      }
+    } finally {
+      bench.active = false;
+      bench.uncap = false;
+      bench.capInterval = 0;
+      setPreset(keepIdx);
+      adaptive = keepAdaptive;
+      syncCap(post.preset);
+      setExtra();
+      hud.hide();
+      audio.muted = true;
+      resetCar();
+      setState('title');
+      menu.show(returnScreen);
+      benchClose();
+    }
+    if (bench.cancelled || !phases.length) return null;
+    const recommended = recommend(phases, benchCap);
+    const info = await navigator.gpu?.requestAdapter().then((a) => (a as unknown as { info?: { description?: string; vendor?: string; architecture?: string } } | null)?.info).catch(() => undefined);
+    const report: BenchReport = {
+      when: new Date().toISOString(), ua: navigator.userAgent, screen: [innerWidth, innerHeight], dpr: devicePixelRatio, hz, cap: benchCap, scale, timestamps: bench.ts,
+      gpu: info ? (info.description || [info.vendor, info.architecture].filter(Boolean).join(' ')) || 'unknown GPU' : 'unknown GPU', phases, recommended,
+    };
+    benchResults(report, (p) => {
+      menu.gfx = p as Gfx;
+      void applyGfx(p as Gfx);
+      menu.setTuning(false, `Graphics set from the benchmark: ${p}`);
+      menu.render();
+    });
+    return report;
+  };
 
   // --- front end: title -> garage -> session -------------------------------------------------
   let garagePreloaded = false;
@@ -1678,6 +1823,8 @@ async function main() {
     city: (id) => { void switchCity(id); },
     cities: () => ({ list: CITIES, current: cityInfo.id }),
     gfx: (g2) => { void applyGfx(g2); },
+    fpsCap: (cap) => { applyFpsCap(cap); },
+    bench: () => { void runBench(); },
     onAiDifficulty: (pct, adaptive) => { ai.setDifficulty(pct, adaptive); },
     resume: () => resume(),
     restart: () => { menu.show('none'); if (raceLaps() > 0) void beginRace(); else { resetCar(); setState('race'); audio.muted = false; prev = performance.now(); } },
@@ -2253,6 +2400,7 @@ async function main() {
   menu.nr = nr;
   menu.ret = ret;
   menu.gfx = gfx;
+  menu.fpsCap = userFpsCap;
   menu.audioEngineMode = audio.audioEngineMode;
   const loader = new Loader();
   menu.loader = loader;
@@ -3992,18 +4140,20 @@ async function main() {
     if (citySwitching) return;
     const now = performance.now();
     const p0 = now;
+    const cb0 = bench.active ? now : 0;
     const frame = Math.min(0.1, (now - prev) / 1000);
     prev = now;
     const inShowroom = isShowroom(state);
     const frozenByCreator = photoMode.active || replay.active || raceNodes.matchmaking || carMeet.walking;
-    const live = state !== 'paused' && !frozenByCreator && (!inShowroom || settledShowroom < 40);
+    const live = state !== 'paused' && !frozenByCreator && (!inShowroom || settledShowroom < 40 || bench.active);
+    if (bench.active) benchStep(frame);
     // Slow-motion 0.22x time scale during totaled Crash Cinematic before entering Spectate
     const simDt = crashCineT > 0 ? frame * 0.22 : frame;
     if (live) acc += simDt; else acc = 0;
     // The street under the car is not built yet (a slow phone or network was outrun by the car, or a reset landed on an
     // unloaded tile): hold the simulation until its colliders exist, instead of letting the car fall through the map.
     let groundHeld = false;
-    if (nyc && live && driving() && state !== 'spectate') {
+    if (nyc && live && driving() && state !== 'spectate' && !bench.active) {
       const cp = car.body.translation();
       const held = !nyc.groundReady(cp.x, cp.z);
       groundHeld = held;
@@ -4756,8 +4906,9 @@ async function main() {
     // display refresh; only the draw is skipped, so the picture holds still between rendered frames. The cap is off while
     // the graphics tuner measures (it needs the uncapped speed), and the slot clock advances by whole intervals so a
     // 60/120/144 Hz display averages exactly the cap instead of rounding down.
-    if (capInterval === 0 || tuning || now - lastRenderAt >= capInterval - 2) {
-      lastRenderAt = capInterval && now - lastRenderAt < capInterval * 1.5 ? lastRenderAt + capInterval : now;
+    const activeCapInterval = bench.active ? (bench.uncap ? 0 : bench.capInterval) : capInterval;
+    if (activeCapInterval === 0 || tuning || now - lastRenderAt >= activeCapInterval - 2) {
+      lastRenderAt = activeCapInterval && now - lastRenderAt < activeCapInterval * 1.5 ? lastRenderAt + activeCapInterval : now;
       const hasCasters = ai.mode !== 'off' || remote !== null || cops.active || damage.debrisCount > 0;
       const se = params.has('se') ? num('se', 2) : PRESETS[post.preset].shadowEvery;
       // Stagger headlight shadow updates onto odd frames (1, 5, 9...) so they never collide with planar road reflection (even) or rear-view mirror (3, 7, 11...)
@@ -4815,7 +4966,7 @@ async function main() {
           console.log(`[stats] ${s.calls} calls · ${s.textures} textures · ${s.textureMB} MB · ${s.noMips} without mips · ${s.triangles} tris`);
         }
       }
-      if (adaptive && state === 'race' && car.out[OUT.speed] > 5 && frame < 0.095) {
+      if (adaptive && state === 'race' && !bench.active && car.out[OUT.speed] > 5 && frame < 0.095) {
         driveWinTime += frame;
         if (++driveFrames >= 60) {
           const dfps = driveFrames / driveWinTime;
@@ -4831,6 +4982,19 @@ async function main() {
           if (lowDrive >= 3) { try { localStorage.setItem(POTATO_KEY, '1'); } catch { /* storage blocked */ } }
         }
       } else if (state !== 'race') { driveWinTime = 0; driveFrames = 0; }
+      if (bench.active) {
+        bench.stamps.push(now);
+        if (bench.ts && !bench.pending) {
+          bench.pending = true;
+          const r = renderer as unknown as { resolveTimestampsAsync?(t: string): Promise<number | undefined> };
+          if (r.resolveTimestampsAsync) {
+            Promise.all([r.resolveTimestampsAsync('render'), r.resolveTimestampsAsync('compute')]).then(([a, c]) => {
+              if (a) bench.gpu.push(a + (c || 0));
+              bench.pending = false;
+            }, () => { bench.pending = false; });
+          } else { bench.pending = false; }
+        }
+      }
     }
     if (state === 'race' || (raceLaps() > 0 && (state === 'spectate' || state === 'results'))) {
       const tRace = ticks * DT - raceT0;
@@ -4971,6 +5135,7 @@ async function main() {
     if (heat.tick(Date.now())) renderHeat();   // quiet minutes cool one level; the dial is the state
     prof.total += performance.now() - p0;
     prof.n++;
+    if (bench.active) bench.cb.push(performance.now() - cb0);
   });
 }
 
