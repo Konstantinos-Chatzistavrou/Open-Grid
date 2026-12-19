@@ -12,13 +12,26 @@ import type { PhysicsWorld } from './physics/world';
 import { TrafficCollision } from './trafficCollision';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
-/** 4 verified CC-BY 4.0 decimated Meshopt traffic archetypes (22-34 KB each, ~3.3k tris). */
+/** 4 verified CC-BY 4.0 sports traffic archetypes + Comrade1280 CC-BY 4.0 everyday passenger & civic vehicle packs. */
 const TRAFFIC_MODELS = [
   '/assets/cars/v5/valenza_integrale_traffic.glb',
   '/assets/cars/v5/kaze_kurogane_traffic.glb',
   '/assets/cars/v5/falcorn_hellhound_traffic.glb',
   '/assets/cars/v5/hayate_traffic.glb',
 ];
+const PASSENGER_PACK_URL = '/assets/kit/models/sketchfab_traffic_passenger/model.glb';
+const CIVIC_PACK_URL = '/assets/kit/models/sketchfab_traffic_civic/model.glb';
+const PASSENGER_BODIES = [
+  'Sedan Body',
+  'Hatchback Body',
+  'SUV Body',
+  'Compact Body',
+  'Pickup Body',
+  'minivan body',
+  'Wagon Body',
+  'Coupe Body',
+];
+const CIVIC_VEHICLES = ['taxi', 'postvan', 'ambulance', 'police_sedan'];
 const HIFI_TRAFFIC_DIST_SQ = 125 * 125;
 
 let trafficGeosP: Promise<(THREE.BufferGeometry | null)[]> | null = null;
@@ -44,30 +57,54 @@ function classifyTrafficVertColor(mat: THREE.Material | undefined): [number, num
   return [1, 1, 1];
 }
 
-function bakeTrafficCarGeometry(root: THREE.Object3D): THREE.BufferGeometry | null {
+function bakeTrafficCarGeometry(
+  root: THREE.Object3D,
+  extraNodes?: THREE.Object3D[],
+  preserveOriginalColors = false,
+): THREE.BufferGeometry | null {
   root.updateMatrixWorld(true);
-  const rotY = new THREE.Matrix4().makeRotationY(Math.PI / 2); // car +Z forward -> traffic +X forward
-  const m = new THREE.Matrix4();
-  const nMat = new THREE.Matrix3();
   const v = new THREE.Vector3();
   const n = new THREE.Vector3();
 
-  // First pass: measure rotated world bounds across all meshes
+  const rawMeshes: { mesh: THREE.Mesh; mat: THREE.Matrix4 }[] = [];
+  const rawBox = new THREE.Box3();
+  const collect = (obj: THREE.Object3D) => {
+    obj.updateMatrixWorld(true);
+    obj.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry) return;
+      const pos = mesh.geometry.getAttribute('position');
+      if (!pos || pos.count === 0) return;
+      const wm = mesh.matrixWorld.clone();
+      rawMeshes.push({ mesh, mat: wm });
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(wm);
+        rawBox.expandByPoint(v);
+      }
+    });
+  };
+  collect(root);
+  if (extraNodes) for (const en of extraNodes) collect(en);
+  if (!rawMeshes.length || rawBox.isEmpty()) return null;
+
+  const rawSize = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  // Align car length along +X (traffic forward): if source length is along Z, rotate +90 deg around Y
+  const rotY = rawSize.z >= rawSize.x ? new THREE.Matrix4().makeRotationY(Math.PI / 2) : new THREE.Matrix4();
+  const m = new THREE.Matrix4();
+  const nMat = new THREE.Matrix3();
+
   const box = new THREE.Box3();
   const meshes: { mesh: THREE.Mesh; mat: THREE.Matrix4 }[] = [];
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-    const pos = mesh.geometry.getAttribute('position');
-    if (!pos || pos.count === 0) return;
-    const wm = new THREE.Matrix4().multiplyMatrices(rotY, mesh.matrixWorld);
-    meshes.push({ mesh, mat: wm });
+  for (const rm of rawMeshes) {
+    const wm = new THREE.Matrix4().multiplyMatrices(rotY, rm.mat);
+    meshes.push({ mesh: rm.mesh, mat: wm });
+    const pos = rm.mesh.geometry.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(wm);
       box.expandByPoint(v);
     }
-  });
-  if (!meshes.length || box.isEmpty()) return null;
+  }
 
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
@@ -75,10 +112,10 @@ function bakeTrafficCarGeometry(root: THREE.Object3D): THREE.BufferGeometry | nu
   box.getCenter(center);
   if (size.x < 0.1 || size.y < 0.1 || size.z < 0.1) return null;
 
-  // Normalize to BASE_LENGTH x BASE_WIDTH, grounding minY to 0 while keeping authentic car height proportions
+  // Normalize to BASE_LENGTH x BASE_WIDTH, grounding minY to 0 while keeping authentic car/SUV/van height proportions
   const sx = BASE_LENGTH / size.x;
   const sz = BASE_WIDTH / size.z;
-  const sy = Math.min(BASE_HEIGHT / size.y, (sx + sz) * 0.52);
+  const sy = Math.min((BASE_HEIGHT * 1.32) / size.y, (sx + sz) * 0.52);
 
   const outPos: number[] = [];
   const outNrm: number[] = [];
@@ -97,7 +134,14 @@ function bakeTrafficCarGeometry(root: THREE.Object3D): THREE.BufferGeometry | nu
     nMat.getNormalMatrix(m);
 
     for (const grp of groups) {
-      const rgb = classifyTrafficVertColor(mats[grp.materialIndex ?? 0]);
+      const mt = mats[grp.materialIndex ?? 0];
+      let rgb = classifyTrafficVertColor(mt);
+      if (preserveOriginalColors) {
+        const std = mt as THREE.MeshStandardMaterial | undefined;
+        if (std?.color && rgb[0] === 1 && rgb[1] === 1 && rgb[2] === 1) {
+          rgb = [std.color.r, std.color.g, std.color.b];
+        }
+      }
       const end = grp.start + grp.count;
       for (let k = grp.start; k < end; k++) {
         const vi = idx ? idx.getX(k) : k;
@@ -122,15 +166,56 @@ function bakeTrafficCarGeometry(root: THREE.Object3D): THREE.BufferGeometry | nu
   return out;
 }
 
+function extractPackVehicles(scene: THREE.Object3D, names: string[], attachWheels: boolean, preserveColors: boolean): THREE.BufferGeometry[] {
+  scene.updateMatrixWorld(true);
+  const wheels: { obj: THREE.Object3D; center: THREE.Vector3 }[] = [];
+  if (attachWheels) {
+    scene.traverse((o) => {
+      if (/^wheel_/i.test(o.name)) {
+        const b = new THREE.Box3().setFromObject(o);
+        if (!b.isEmpty()) wheels.push({ obj: o, center: b.getCenter(new THREE.Vector3()) });
+      }
+    });
+  }
+  const out: THREE.BufferGeometry[] = [];
+  for (const nm of names) {
+    const body = scene.getObjectByName(nm);
+    if (!body) continue;
+    let extras: THREE.Object3D[] | undefined;
+    if (attachWheels && wheels.length) {
+      const bb = new THREE.Box3().setFromObject(body);
+      const bc = bb.getCenter(new THREE.Vector3());
+      const near = wheels
+        .map((w) => ({ obj: w.obj, d2: (w.center.x - bc.x) ** 2 + (w.center.z - bc.z) ** 2 }))
+        .sort((a, b) => a.d2 - b.d2)
+        .slice(0, 4)
+        .map((w) => w.obj);
+      extras = near;
+    }
+    const geo = bakeTrafficCarGeometry(body, extras, preserveColors);
+    if (geo) out.push(geo);
+  }
+  return out;
+}
+
 function loadTrafficArchetypes(): Promise<(THREE.BufferGeometry | null)[]> {
   if (!trafficGeosP) {
-    trafficGeosP = Promise.all(
-      TRAFFIC_MODELS.map((rel) =>
+    trafficGeosP = Promise.all([
+      loadGLTF(pubUrl(PASSENGER_PACK_URL))
+        .then((g) => extractPackVehicles(g.scene, PASSENGER_BODIES, true, false))
+        .catch(() => [] as THREE.BufferGeometry[]),
+      loadGLTF(pubUrl(CIVIC_PACK_URL))
+        .then((g) => extractPackVehicles(g.scene, CIVIC_VEHICLES, false, true))
+        .catch(() => [] as THREE.BufferGeometry[]),
+      ...TRAFFIC_MODELS.map((rel) =>
         loadGLTF(pubUrl(rel))
-          .then((gltf) => bakeTrafficCarGeometry(gltf.scene))
-          .catch(() => null),
+          .then((gltf) => {
+            const g = bakeTrafficCarGeometry(gltf.scene);
+            return g ? [g] : [];
+          })
+          .catch(() => [] as THREE.BufferGeometry[]),
       ),
-    );
+    ]).then((groups) => groups.flat());
   }
   return trafficGeosP;
 }

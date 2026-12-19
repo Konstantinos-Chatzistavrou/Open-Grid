@@ -742,6 +742,7 @@ export class NycProps {
       hydrant: this.sets.hydrant?.mesh,
       waste: this.sets.waste?.mesh,
       bench: this.sets.bench?.mesh,
+      bus: this.sets.bus?.mesh,
     });
     this.nature = new HiFiNature(this.root);
     // Strip high-poly trees, small sidewalk clutter, pools, steam, shards & sparks out of planar road reflections

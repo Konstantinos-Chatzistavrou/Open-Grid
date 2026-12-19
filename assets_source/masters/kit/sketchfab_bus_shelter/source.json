@@ -1,0 +1,13 @@
+{
+  "name": "Modern Bus Stop Shelter",
+  "url": "https://sketchfab.com/3d-models/modern-bus-stop-shelter-2904d92a65b947e7bed44319bc320e84",
+  "author": "Ottto3d",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (2904d92a65b947e7bed44319bc320e84); raw glb sha256=0af29623996d5619...; evidence in evidence/sketchfab_api.json."
+}

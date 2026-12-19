@@ -1,6 +1,8 @@
 // Articulated walkable player avatar powered by Three.js AnimationMixer + Additive Animation Blending
 // (works identically in your own garage and when visiting a friend's live garage).
 import * as THREE from 'three/webgpu';
+import { loadGLTF } from '../loaders';
+import { pubUrl } from '../../assetBase';
 import type { AvatarGear } from '../../carMeet';
 import type { DriverAvatarProfile } from './avatarCustomizer';
 import {
@@ -114,16 +116,61 @@ function resolveGarageCollision(pos: THREE.Vector3): void {
   }
 }
 
+const DRIVER_CCBY_URL = pubUrl('/assets/kit/models/sketchfab_driver_3duvpro/model.glb');
+
 export class GarageWalkAvatar {
   readonly root: THREE.Group;
   private readonly rig: ArticulatedHumanoidRig;
   private readonly anim: AdditiveHumanoidController;
+  private ccbyDriver: THREE.Group | null = null;
+  private driverMats: THREE.MeshStandardMaterial[] = [];
+  private walkPhase = 0;
+  private disposed = false;
 
   constructor(skinId = 'classic', gear?: AvatarGear) {
     this.rig = buildArticulatedHumanoid(skinId, gear);
     this.root = this.rig.root;
     this.root.name = 'local_garage_avatar';
     this.anim = new AdditiveHumanoidController(this.root);
+
+    // Upgrade visual mesh seamlessly to the verified CC-BY 4.0 photorealistic human racing driver (3dUVpro)
+    void loadGLTF(DRIVER_CCBY_URL)
+      .then((gltf) => {
+        if (this.disposed) return;
+        const model = gltf.scene;
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(model);
+        const sz = new THREE.Vector3();
+        const ctr = new THREE.Vector3();
+        box.getSize(sz);
+        box.getCenter(ctr);
+        const h = Math.max(0.1, sz.y);
+        const sc = 1.78 / h;
+        const holder = new THREE.Group();
+        holder.name = 'ccby_photoreal_racing_driver';
+        model.scale.setScalar(sc);
+        model.position.set(-ctr.x * sc, -box.min.y * sc, -ctr.z * sc);
+        model.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mt of mats) {
+            const std = mt as THREE.MeshStandardMaterial;
+            if (std && std.isMeshStandardMaterial) {
+              std.envMapIntensity = 1.1;
+              this.driverMats.push(std);
+            }
+          }
+        });
+        holder.add(model);
+        // Hide procedural mannequin children so the photorealistic CC-BY human racing driver stands cleanly alone
+        for (const ch of this.root.children) ch.visible = false;
+        this.root.add(holder);
+        this.ccbyDriver = holder;
+      })
+      .catch(() => {});
   }
 
   applySkin(skinId: string, gear?: AvatarGear): void {
@@ -132,6 +179,13 @@ export class GarageWalkAvatar {
 
   applyProfile(profile: DriverAvatarProfile): void {
     this.rig.applyProfile(profile);
+    // Keep photorealistic human driver skin/helmet authentic; optionally apply subtle suit-tint cue if chosen
+    if (this.ccbyDriver && profile.suitColor) {
+      const tint = new THREE.Color(profile.suitColor).lerp(new THREE.Color(0xffffff), 0.78);
+      for (const m of this.driverMats) {
+        if (/suit|cloth|body|jacket|uniform/i.test(m.name || '')) m.color.copy(tint);
+      }
+    }
   }
 
   /** Trigger a smooth additive gesture (wave / agree / headShake) layered over idle/walk/run. */
@@ -239,6 +293,24 @@ export class GarageWalkAvatar {
 
     this.root.position.set(state.pos.x, 0, state.pos.z);
     this.root.rotation.y = state.bodyYaw;
+    if (this.ccbyDriver) {
+      const strideFreq = isRunning ? 10.5 : 7.2;
+      if (mag > 0.04 && !state.customizingAvatar) {
+        this.walkPhase += clampedDt * strideFreq;
+        const bob = Math.abs(Math.sin(this.walkPhase)) * (isRunning ? 0.055 : 0.032);
+        const sway = Math.sin(this.walkPhase) * (isRunning ? 0.045 : 0.025);
+        this.ccbyDriver.position.y = bob;
+        this.ccbyDriver.rotation.z = sway;
+        this.ccbyDriver.rotation.x = isRunning ? 0.09 : 0.035;
+      } else {
+        this.walkPhase += clampedDt * 1.8;
+        this.ccbyDriver.position.y = Math.sin(this.walkPhase) * 0.006;
+        this.ccbyDriver.rotation.z *= Math.max(0, 1 - clampedDt * 8);
+        this.ccbyDriver.rotation.x *= Math.max(0, 1 - clampedDt * 8);
+      }
+      const targetScaleY = state.crouch ? 0.74 : 1.0;
+      this.ccbyDriver.scale.y += (targetScaleY - this.ccbyDriver.scale.y) * Math.min(1, clampedDt * 10);
+    }
 
     // ---- Mode B: Avatar Customizer Close-Up Portrait Camera (lets player inspect face, helmet, suit & back number!) ----
     if (state.customizingAvatar) {
@@ -299,6 +371,7 @@ export class GarageWalkAvatar {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.anim.dispose();
     this.rig.dispose();
   }

@@ -1,0 +1,13 @@
+{
+  "name": "Realistic Tree 2 Free",
+  "url": "https://sketchfab.com/3d-models/realistic-tree-2-free-2cd58e603ae542c78dd9cada46496921",
+  "author": "Next Spring",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (2cd58e603ae542c78dd9cada46496921); raw glb sha256=3acd10c3563b7b69...; evidence in evidence/sketchfab_api.json."
+}

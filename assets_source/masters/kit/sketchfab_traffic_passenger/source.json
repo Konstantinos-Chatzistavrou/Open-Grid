@@ -1,0 +1,13 @@
+{
+  "name": "Generic passenger car pack",
+  "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+  "author": "Comrade1280",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (20f9af9b8a404d5cb022ac6fe87f21f5); raw glb sha256=a2d5667f3a1d47fa...; evidence in evidence/sketchfab_api.json."
+}

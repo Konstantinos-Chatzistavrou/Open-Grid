@@ -1,0 +1,13 @@
+{
+  "name": "Generic civil service vehicles pack",
+  "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+  "author": "Comrade1280",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [],
+  "sha256": {},
+  "changes": "Decimated, normalized, grounded, Meshopt-packed and KTX2-compressed for Open-Grid web/UE5 runtime; any third-party logos removed.",
+  "notes": "Live-verified CC-BY-4.0 via Sketchfab API v3 (8ff2a13f30914932a70c7950cfa58465); raw glb sha256=7a02f1d46d9f4bdf...; evidence in evidence/sketchfab_api.json."
+}

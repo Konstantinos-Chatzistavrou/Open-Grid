@@ -134,6 +134,94 @@
       ],
       "glb": "/assets/kit/models/searsia_lucida/model.glb",
       "sizeKB": 1043.7
+    },
+    {
+      "id": "sketchfab_bus_shelter",
+      "name": "Modern Bus Stop Shelter",
+      "licence": "CC-BY-4.0",
+      "author": "Ottto3d",
+      "glb": "/assets/kit/models/sketchfab_bus_shelter/model.glb",
+      "sizeKB": 479.6
+    },
+    {
+      "id": "sketchfab_cop_cruiser",
+      "name": "Fairheaven LT '80 Cop Cruiser - Low poly model",
+      "licence": "CC-BY-4.0",
+      "author": "Daniel Zhabotinsky",
+      "glb": "/assets/kit/models/sketchfab_cop_cruiser/model.glb",
+      "sizeKB": 1686.7
+    },
+    {
+      "id": "sketchfab_driver_3duvpro",
+      "name": "Rally driver character",
+      "licence": "CC-BY-4.0",
+      "author": "3dUVpro",
+      "glb": "/assets/kit/models/sketchfab_driver_3duvpro/model.glb",
+      "sizeKB": 1780.4
+    },
+    {
+      "id": "sketchfab_facade_skrivanova",
+      "name": "Facade Skrivanova 8, Brno",
+      "licence": "CC-BY-4.0",
+      "author": "3dhdscan",
+      "glb": "/assets/kit/models/sketchfab_facade_skrivanova/model.glb",
+      "sizeKB": 2455.1
+    },
+    {
+      "id": "sketchfab_facade_stankova",
+      "name": "Facade Stankova 3, Brno",
+      "licence": "CC-BY-4.0",
+      "author": "3dhdscan",
+      "glb": "/assets/kit/models/sketchfab_facade_stankova/model.glb",
+      "sizeKB": 2058.7
+    },
+    {
+      "id": "sketchfab_garage_lift",
+      "name": "Hydraulic car lift",
+      "licence": "CC-BY-4.0",
+      "author": "Henry Vu",
+      "glb": "/assets/kit/models/sketchfab_garage_lift/model.glb",
+      "sizeKB": 1498.2
+    },
+    {
+      "id": "sketchfab_palm_nextspring",
+      "name": "Realistic Palm Tree 2 Free",
+      "licence": "CC-BY-4.0",
+      "author": "Next Spring",
+      "glb": "/assets/kit/models/sketchfab_palm_nextspring/model.glb",
+      "sizeKB": 512.8
+    },
+    {
+      "id": "sketchfab_park_trees_anthropos",
+      "name": "Trees in the park Anthropos",
+      "licence": "CC-BY-4.0",
+      "author": "3dhdscan",
+      "glb": "/assets/kit/models/sketchfab_park_trees_anthropos/model.glb",
+      "sizeKB": 647.0
+    },
+    {
+      "id": "sketchfab_traffic_civic",
+      "name": "Generic civil service vehicles pack",
+      "licence": "CC-BY-4.0",
+      "author": "Comrade1280",
+      "glb": "/assets/kit/models/sketchfab_traffic_civic/model.glb",
+      "sizeKB": 4233.4
+    },
+    {
+      "id": "sketchfab_traffic_passenger",
+      "name": "Generic passenger car pack",
+      "licence": "CC-BY-4.0",
+      "author": "Comrade1280",
+      "glb": "/assets/kit/models/sketchfab_traffic_passenger/model.glb",
+      "sizeKB": 2150.0
+    },
+    {
+      "id": "sketchfab_tree_nextspring",
+      "name": "Realistic Tree 2 Free",
+      "licence": "CC-BY-4.0",
+      "author": "Next Spring",
+      "glb": "/assets/kit/models/sketchfab_tree_nextspring/model.glb",
+      "sizeKB": 520.3
     }
   ]
 }
