@@ -1,0 +1,16 @@
+{
+  "name": "Rock 050",
+  "url": "https://ambientcg.com/a/Rock050",
+  "author": "Lennart Demes (ambientCG)",
+  "licence": "CC0-1.0",
+  "licence_url": "https://ambientcg.com/license",
+  "downloaded": "2026-12-19",
+  "files": [
+    "Rock050_2K-JPG.zip"
+  ],
+  "notes": "ambientCG PBR material (2K-JPG, 30.5 MB zip) via official v2 API; licence verified CC0 1.0 on 2026-12-19 (evidence/). Master stored on GitHub release kit-masters-v2 (gitignored).",
+  "sha256": {
+    "Rock050_2K-JPG.zip": "1f8990cc125e881ff625b744ed369acb39320a4ad0bdd33ced9f4b49e6edf4f6"
+  },
+  "master_release": "kit-masters-v2"
+}

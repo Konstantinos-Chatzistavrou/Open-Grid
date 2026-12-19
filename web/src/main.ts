@@ -254,7 +254,9 @@ async function main() {
   const gpu = isTouch ? gpuName() : '';
   const weakDevice = isTouch && (WEAK_GPU.test(gpu) || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 3);
   const qParam = params.get('quality');
-  let potato = noWebGPU || qParam === 'potato' || (!qParam && (gfx === 'potato' || (gfx === 'auto' && (weakDevice || potatoFlag))));
+  // Desktop WebGL 2 gets a clean 'medium' fallback (Garage, KitSky HDRI, FXAA, bloom, TSL car paint)
+  // while mobile/weak GPUs or explicit ?quality=potato use the ultra-lightweight single-pass 'potato' mode.
+  let potato = (noWebGPU && isTouch) || qParam === 'potato' || (!qParam && (gfx === 'potato' || (gfx === 'auto' && (weakDevice || potatoFlag))));
   if (potato) usePotatoOnly();
   const baseRatio = Math.min(devicePixelRatio, potato ? 1 : isTouch ? 2 : 1);
   const GFX_SCALE = { max: 1, ultra: 1, high: 1, medium: 0.85, low: 0.7, potato: 0.7 } as const;   // phones (their canvas is tuned separately)
@@ -280,7 +282,7 @@ async function main() {
   renderer.setPixelRatio(baseRatio);
   renderer.setSize(innerWidth, innerHeight);
   // Quality preset (post.ts PRESETS), lowered by the adaptive system BEFORE the scale; stored like it.
-  const defaultPreset: PresetName = isTouch ? 'medium' : 'ultra';
+  const defaultPreset: PresetName = noWebGPU ? 'medium' : isTouch ? 'medium' : 'ultra';
   let PRESET_KEY = `nr.preset.v5.${innerWidth}x${innerHeight}`;
   let presetPinned = PRESET_ORDER.includes(params.get('quality') as PresetName) || gfx !== 'auto' || potato;
   let storedPreset: string | null = null;
@@ -1220,7 +1222,7 @@ async function main() {
     garageLoadP = (async () => {
       const [gInst, sky] = await Promise.all([
         Garage.create(renderer, pmrem, probe ? probeSize : 128),
-        kitSky ? Promise.resolve(kitSky) : (webgpu && kitHdriOn(params) ? KitSky.loadGarageOnly() : Promise.resolve(null)),
+        kitSky ? Promise.resolve(kitSky) : (kitHdriOn(params) ? KitSky.loadGarageOnly() : Promise.resolve(null)),
       ]);
       if (!kitSky && sky) {
         kitSky = sky;
@@ -1307,11 +1309,12 @@ async function main() {
       cityLights = new CityLighting(scene, city.lights, webgpu, num('lights', 12));
       wireCityImpactCallbacks();
 
-      // Kit HDRIs: load only the city's night sky now (overcast loads lazily if rain starts).
-      if (webgpu && kitHdriOn(params)) {
+      // Kit HDRIs: load the city's base sky on both WebGPU and WebGL 2 (dawn/day/dusk/overcast load lazily).
+      if (kitHdriOn(params)) {
         if (kitSky) await kitSky.ensureCity(cityInfo.id);
         else kitSky = await KitSky.load(cityInfo.id);
         kitSky?.setWeather(worldClock.weather);
+        kitSky?.setTimeOfDay(worldClock.hour, cityInfo.id);
         if (probe && kitSky) probe.captureSky = kitSky.capture;
       }
       // Capture city environment reflections once at street level.
@@ -4459,6 +4462,7 @@ async function main() {
           nyc.hasTerrain ? (x, z) => nyc!.heightAt(x, z) : null,
           route.samples,
           cityInfo.id === 'crete',
+          cityTraffic?.sim.graph.arcs ?? null,
         );
       }
       if (driving() && now - lastDensityAt > 2000) {
@@ -4505,7 +4509,10 @@ async function main() {
         audio.roadWaterMm = tWaterMm;
         core.setStreetSurface(1, tRain, true);
         p2Core?.setStreetSurface(1, tRain, true);
-        setGroundWetness(Math.max(worldClock.wetness, tWet));
+        const effWet = Math.max(worldClock.wetness, tWet);
+        setGroundWetness(effWet);
+        post.setRoadWetness(effWet);
+        kitSky?.setTimeOfDay(worldClock.hour, cityInfo.id);
       }
 
       // Engine Health, Temperature, Nitrous Oxide ([X] purge) & Dual-Stage Mach-Diamond Exhaust VFX + Wet-Road Bounce
@@ -4771,7 +4778,7 @@ async function main() {
       else post.render();
       prof.post += performance.now() - tPost;
       // never while the garage is up: the probe's cube render rebuilds ShadowNodes and destroys the sun's shadow map
-      if (screenNone() && post.preset !== 'low' && post.preset !== 'medium') probe?.update(activeCarPos, visual.root);
+      if (screenNone() && post.preset !== 'low' && post.preset !== 'medium') probe?.update(activeCarPos, visual.root, visual.root.rotation.y);
       } finally { scene.matrixWorldAutoUpdate = true; }   // every other render (loading, warm-up, tools) walks as before
       hud.rendered(now);
       if (now - statsAt > 1000) {   // draw calls are per frame; the texture scan is cached for 10 s

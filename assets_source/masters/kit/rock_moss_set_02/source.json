@@ -1,0 +1,24 @@
+{
+  "name": "Rock Moss Set 02",
+  "url": "https://polyhaven.com/a/rock_moss_set_02",
+  "author": "Kless Gyzen",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "rock_moss_set_02.bin",
+    "rock_moss_set_02_1k.gltf",
+    "textures/rock_moss_set_02_diff_1k.jpg",
+    "textures/rock_moss_set_02_nor_gl_1k.jpg",
+    "textures/rock_moss_set_02_rough_1k.jpg"
+  ],
+  "sha256": {
+    "rock_moss_set_02.bin": "2df9d8eaaca4207529b0f613d4886d3962d0b9ffc0cdfd2bc4bf35dbcd391cb5",
+    "rock_moss_set_02_1k.gltf": "c3b992a7622e94f7d8da97a47277a2a5177a513af0312a127ec908d4056c97db",
+    "textures/rock_moss_set_02_diff_1k.jpg": "91dd2cc77d5198b067d77e5bdb3fa8ee7b8950aeff5aec2c1ccaddb76dcca481",
+    "textures/rock_moss_set_02_nor_gl_1k.jpg": "dd2503789089fb72ef469efd14364d393e769c0de8781a251475cac7e0b6f51d",
+    "textures/rock_moss_set_02_rough_1k.jpg": "12252219a98a560940359973e83af831abdcfab0ead3f0a2a7b135a0143105f1"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.12), Meshopt-packed and KTX2-compressed for web runtime."
+}

@@ -21,32 +21,34 @@ export class UltraFx {
   readonly ao: ReturnType<typeof gtao>;
   /** screen-space reflections on the wet road (fx/ssr.ts), sharing this pass; null when the preset has none */
   readonly ssr: ReturnType<typeof ssrNode> | null = null;
+  private aoStrength = 0.62;
 
   constructor(scene: THREE.Scene, private camera: THREE.PerspectiveCamera, private aoRes = 0.5, withSsr = false, private withAo = true) {
     this.scenePass = pass(scene, camera);
     const so = withSsr ? ssrOptions() : null;
-    // with SSR the normal attachment is the reflection normal (geometry normal on mirror-smooth puddles): fine for AO too
+    // Consolidated MRT pass: output + velocity (for TRAA) + normal (+ mr for SSR) in a single scene pass
     this.scenePass.setMRT(mrt({ output, velocity, ...(so ? ssrOutputs(so) : { normal: normalView }) }));
     const beauty = this.scenePass.getTextureNode('output');
     if (so) this.ssr = ssrNode(this.scenePass, camera, so);
     this.color = (this.ssr ? beauty.add(this.ssr.rgb) : beauty) as unknown as THREE.TextureNode;
     const depth = this.scenePass.getTextureNode('depth');
     const normal = this.scenePass.getTextureNode('normal');
-    this.ao = gtao(depth, normal, camera);   // built even when switched off (?ao=0): it only runs if its texture is sampled
+    this.ao = gtao(depth, normal, camera);
     this.ao.resolutionScale = aoRes;
     this.ao.useTemporalFiltering = true;
     this.ao.samples.value = 8;
-    this.ao.radius.value = 0.6;
-    this.ao.thickness.value = 1.5;
-    this.ao.scale.value = 1.2;
+    // Calibrated to ground tires, wheel arches, and curbs cleanly without crushing crevices
+    this.ao.radius.value = 0.50;
+    this.ao.thickness.value = 1.25;
+    this.ao.scale.value = 0.95;
   }
 
-  /** HDR colour with the occlusion applied (before bloom / tone mapping). */
+  /** HDR colour with depth/normal GTAO applied (before bloom / tone mapping), fading out on bright emitters. */
   occlude(): THREE.Node<'vec4'> {
     if (!this.withAo) return this.color as unknown as THREE.Node<'vec4'>;
     const a = this.ao.getTextureNode();
     const luma = dot(this.color.rgb, vec3(0.2126, 0.7152, 0.0722));
-    const k = smoothstep(0.5, 3.0, luma).oneMinus();
+    const k = smoothstep(0.45, 2.4, luma).oneMinus().mul(this.aoStrength);
     return this.color.mul(mix(1, a.r, k)) as unknown as THREE.Node<'vec4'>;
   }
 

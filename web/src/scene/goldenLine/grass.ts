@@ -7,10 +7,10 @@ import { clamp, float, positionLocal, positionWorld, vec3 } from 'three/tsl';
 import { PROP_DETAIL_LAYER } from '../../fx/roadReflections';
 import { BladeMaterial, goldenGustAt, goldenSwellAt, goldenWind } from './materials';
 
-const TUFT_COUNT = 2200;
-const CELL_M = 1.6;
-const RING_RADIUS = 56;
-const ROAD_CLEARANCE_SQ = 11.5 * 11.5;
+const TUFT_COUNT = 1600;
+const CELL_M = 1.85;
+const RING_RADIUS = 54;
+const ROAD_CLEARANCE_SQ = 15.5 * 15.5;
 
 function hash2(ix: number, iz: number): number {
   let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263);
@@ -41,16 +41,16 @@ function buildTuftGeometry(): THREE.BufferGeometry {
       px(w1, l1), h1, pz(w1, l1),
       px(0, lean), h, pz(0, lean),
     );
-    const r0 = 0.06 + dry * 0.03, g0 = 0.08 + dry * 0.01, b0 = 0.03;
-    const r1 = 0.16 + dry * 0.09, g1 = 0.21 + dry * 0.02, b1 = 0.07 + dry * 0.01;
-    const r2 = 0.34 + dry * 0.14, g2 = 0.35 + dry * 0.05, b2 = 0.14 + dry * 0.04;
+    const r0 = 0.045 + dry * 0.02, g0 = 0.068 + dry * 0.015, b0 = 0.028;
+    const r1 = 0.095 + dry * 0.035, g1 = 0.14 + dry * 0.02, b1 = 0.052 + dry * 0.01;
+    const r2 = 0.155 + dry * 0.05, g2 = 0.205 + dry * 0.03, b2 = 0.078 + dry * 0.015;
     colors.push(r0, g0, b0, r0, g0, b0, r1, g1, b1, r1, g1, b1, r2, g2, b2);
     indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
   };
 
-  addBlade(0, 0, 0, 0.10, 0.55, 0.16, 0.22);
-  addBlade(0.06, -0.05, 2.09, 0.09, 0.48, 0.15, 0.48);
-  addBlade(-0.06, 0.06, 4.19, 0.095, 0.60, 0.18, 0.65);
+  addBlade(0, 0, 0, 0.06, 0.34, 0.10, 0.20);
+  addBlade(0.05, -0.04, 2.09, 0.055, 0.28, 0.09, 0.42);
+  addBlade(-0.05, 0.05, 4.19, 0.058, 0.36, 0.11, 0.55);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -67,6 +67,7 @@ export interface GoldenGrassHandle {
     heightAt: ((x: number, z: number) => number) | null,
     roadSamples: readonly { x: number; y: number }[],
     enabled: boolean,
+    roadArcs?: readonly { pts: Float64Array; w: number }[] | null,
   ): void;
   dispose(): void;
 }
@@ -82,14 +83,14 @@ export function createGoldenGrass(scene: THREE.Scene): GoldenGrassHandle {
 
   const mat = new BladeMaterial(
     {
-      transmit: vec3(0.46, 0.42, 0.18).mul(heightFrac.mul(0.75).add(0.25)),
-      wrap: 0.24,
-      rim: vec3(0.28, 0.22, 0.09).mul(heightFrac.mul(heightFrac)),
-      depth: heightFrac.mul(0.74).add(0.26),
-      sky: vec3(0.07, 0.09, 0.12),
-      fill: float(0.68),
+      transmit: vec3(0.12, 0.16, 0.06).mul(heightFrac.mul(0.60).add(0.25)),
+      wrap: 0.16,
+      rim: vec3(0.06, 0.07, 0.03).mul(heightFrac.mul(heightFrac)),
+      depth: heightFrac.mul(0.72).add(0.28),
+      sky: vec3(0.05, 0.07, 0.09),
+      fill: float(0.38),
     },
-    { vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide },
+    { vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide },
   );
   mat.positionNode = positionLocal.add(
     vec3(goldenWind.dir.x.mul(bend), bend.mul(float(-0.22)), goldenWind.dir.y.mul(bend)),
@@ -109,9 +110,10 @@ export function createGoldenGrass(scene: THREE.Scene): GoldenGrassHandle {
   const col = new THREE.Color();
   let lastSnapX = 1e9;
   let lastSnapZ = 1e9;
+  let lastArcCount = -1;
 
   return {
-    update(camX, camZ, heightAt, roadSamples, enabled) {
+    update(camX, camZ, heightAt, roadSamples, enabled, roadArcs) {
       if (!enabled || !heightAt) {
         if (mesh.visible) {
           mesh.visible = false;
@@ -121,23 +123,45 @@ export function createGoldenGrass(scene: THREE.Scene): GoldenGrassHandle {
       }
       const snapX = Math.round(camX / 16) * 16;
       const snapZ = Math.round(camZ / 16) * 16;
-      if (snapX === lastSnapX && snapZ === lastSnapZ && mesh.visible) return;
+      const arcCount = roadArcs ? roadArcs.length : 0;
+      if (snapX === lastSnapX && snapZ === lastSnapZ && arcCount === lastArcCount && mesh.visible) return;
       lastSnapX = snapX;
       lastSnapZ = snapZ;
+      lastArcCount = arcCount;
 
-      // Filter nearby route points once for fast road-clearance test (note: route uses x, y -> Three x, -y)
-      const nearRoadX: number[] = [];
-      const nearRoadZ: number[] = [];
-      const maxCheck = (RING_RADIUS + 20) * (RING_RADIUS + 20);
-      const stride = Math.max(1, Math.floor(roadSamples.length / 450));
-      for (let i = 0; i < roadSamples.length; i += stride) {
-        const rx = roadSamples[i].x;
-        const rz = -roadSamples[i].y;
-        const dx = rx - snapX;
-        const dz = rz - snapZ;
-        if (dx * dx + dz * dz <= maxCheck) {
-          nearRoadX.push(rx);
-          nearRoadZ.push(rz);
+      // Collect ALL nearby consecutive road segments (route + full OSM RoadGraph arcs for junctions & side roads)
+      const segAx: number[] = [];
+      const segAz: number[] = [];
+      const segBx: number[] = [];
+      const segBz: number[] = [];
+      const segR2: number[] = [];
+      const maxCheck = (RING_RADIUS + 42) * (RING_RADIUS + 42);
+      for (let i = 0; i + 1 < roadSamples.length; i++) {
+        const ax = roadSamples[i].x;
+        const az = -roadSamples[i].y;
+        const bx = roadSamples[i + 1].x;
+        const bz = -roadSamples[i + 1].y;
+        const mx = (ax + bx) * 0.5 - snapX;
+        const mz = (az + bz) * 0.5 - snapZ;
+        if (mx * mx + mz * mz <= maxCheck) {
+          segAx.push(ax); segAz.push(az); segBx.push(bx); segBz.push(bz); segR2.push(ROAD_CLEARANCE_SQ);
+        }
+      }
+      if (roadArcs) {
+        for (let ai = 0; ai < roadArcs.length; ai++) {
+          const arc = roadArcs[ai];
+          const pts = arc.pts;
+          const clear = Math.max(12.5, (arc.w || 10) * 0.6 + 6.0);
+          const c2 = clear * clear;
+          for (let j = 0; j + 3 < pts.length; j += 2) {
+            const ax = pts[j], az = -pts[j + 1];
+            const bx = pts[j + 2], bz = -pts[j + 3];
+            const mx = (ax + bx) * 0.5 - snapX;
+            const mz = (az + bz) * 0.5 - snapZ;
+            if (mx * mx + mz * mz <= maxCheck) {
+              segAx.push(ax); segAz.push(az); segBx.push(bx); segBz.push(bz); segR2.push(c2);
+            }
+          }
         }
       }
 
@@ -151,19 +175,30 @@ export function createGoldenGrass(scene: THREE.Scene): GoldenGrassHandle {
           const ix = cx0 + dx;
           const iz = cz0 + dz;
           const h0 = hash2(ix, iz);
-          if (h0 < 0.42) continue;
+          if (h0 < 0.48) continue;
 
           const wx = (ix + hash2(ix + 17, iz - 31)) * CELL_M;
           const wz = (iz + hash2(ix - 43, iz + 29)) * CELL_M;
           const r2 = (wx - snapX) * (wx - snapX) + (wz - snapZ) * (wz - snapZ);
           if (r2 > RING_RADIUS * RING_RADIUS) continue;
 
-          // Keep asphalt roadway & shoulders clear
+          // Keep asphalt roadway & shoulders clear using exact point-to-segment distance
           let onRoad = false;
-          for (let ri = 0; ri < nearRoadX.length; ri++) {
-            const rdx = wx - nearRoadX[ri];
-            const rdz = wz - nearRoadZ[ri];
-            if (rdx * rdx + rdz * rdz < ROAD_CLEARANCE_SQ) {
+          for (let ri = 0; ri < segAx.length; ri++) {
+            const abx = segBx[ri] - segAx[ri];
+            const abz = segBz[ri] - segAz[ri];
+            const len2 = abx * abx + abz * abz;
+            let t = 0;
+            if (len2 > 1e-4) {
+              t = ((wx - segAx[ri]) * abx + (wz - segAz[ri]) * abz) / len2;
+              if (t < 0) t = 0;
+              else if (t > 1) t = 1;
+            }
+            const px = segAx[ri] + abx * t;
+            const pz = segAz[ri] + abz * t;
+            const rdx = wx - px;
+            const rdz = wz - pz;
+            if (rdx * rdx + rdz * rdz < segR2[ri]) {
               onRoad = true;
               break;
             }
@@ -179,14 +214,14 @@ export function createGoldenGrass(scene: THREE.Scene): GoldenGrassHandle {
           const h2 = hash2(ix - 71, iz - 19);
           dummy.position.set(wx, wy - 0.04, wz);
           dummy.rotation.set((h1 - 0.5) * 0.14, h2 * Math.PI * 2, (h0 - 0.5) * 0.14);
-          const scaleW = 0.85 + h1 * 0.85;
-          const scaleH = 0.65 + h2 * 1.15;
+          const scaleW = 0.72 + h1 * 0.55;
+          const scaleH = 0.55 + h2 * 0.75;
           dummy.scale.set(scaleW, scaleH, scaleW);
           dummy.updateMatrix();
           mesh.setMatrixAt(placed, dummy.matrix);
 
           const dry = h1;
-          col.setRGB(0.84 + dry * 0.30, 0.86 + (1 - dry) * 0.16, 0.70 + dry * 0.14);
+          col.setRGB(0.56 + dry * 0.16, 0.64 + (1 - dry) * 0.14, 0.44 + dry * 0.08);
           mesh.setColorAt(placed, col);
           placed++;
         }

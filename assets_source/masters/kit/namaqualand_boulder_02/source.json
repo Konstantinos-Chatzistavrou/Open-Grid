@@ -1,0 +1,24 @@
+{
+  "name": "Namaqualand Boulder 02",
+  "url": "https://polyhaven.com/a/namaqualand_boulder_02",
+  "author": "Greg Zaal, Rico Cilliers",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "namaqualand_boulder_02.bin",
+    "namaqualand_boulder_02_1k.gltf",
+    "textures/namaqualand_boulder_02_arm_1k.jpg",
+    "textures/namaqualand_boulder_02_diff_1k.jpg",
+    "textures/namaqualand_boulder_02_nor_gl_1k.jpg"
+  ],
+  "sha256": {
+    "namaqualand_boulder_02.bin": "0f6daa7ec9b1a92207c0b09b737ff1eec904aebc1c1eada778afa6e5eacd55c0",
+    "namaqualand_boulder_02_1k.gltf": "3c41b5946cd5b208673ec481a3969047665688b2fab1de99b57a7b4eedde099b",
+    "textures/namaqualand_boulder_02_arm_1k.jpg": "e67643f5de3e2bfdd07fae1137eff0b9d86745a8c60ccac7e64b62e85ae9cee0",
+    "textures/namaqualand_boulder_02_diff_1k.jpg": "e567620fa04906e023e3d3b49860dd32db39b368d72ecfc10ad005945fd4034d",
+    "textures/namaqualand_boulder_02_nor_gl_1k.jpg": "2407a9915ea0cf42b164d42f548618145da892b948327fff67bef6123790a5d7"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.08), Meshopt-packed and KTX2-compressed for web runtime."
+}

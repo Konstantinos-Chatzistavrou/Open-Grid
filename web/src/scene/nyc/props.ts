@@ -17,6 +17,8 @@ import { attribute, instancedBufferAttribute, instanceIndex, hash, uv, float, ve
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
+import { HiFiStreetDressing } from './hifiProps';
+import { HiFiNature, isPhotoTreeSlot } from './hifiNature';
 import { instanceSlots } from '../instancing';
 import { PROP_DETAIL_LAYER } from '../../fx/roadReflections';
 
@@ -570,6 +572,8 @@ const _inv = new THREE.Quaternion(), _quat2 = new THREE.Quaternion(), _axis = ne
 export class NycProps {
   readonly root = new THREE.Group();
   readonly signs: NycSigns;
+  private readonly hifi: HiFiStreetDressing;
+  private readonly nature: HiFiNature;
   readonly meshes: THREE.Mesh[] = [];
   private sets: Record<string, InstanceSet> = {};
   private pools: THREE.InstancedMesh;
@@ -591,9 +595,9 @@ export class NycProps {
   private tileLights = new Map<string, TileLights>();
   private tilePoles = new Map<string, BreakablePole[]>();
   private tileTrees = new Map<string, { set: string; slot: number; x: number; y: number; z: number; scale: number }[]>();
-  /** near-range photoreal trees: per species two instanced meshes; the trees currently drawn there (key set:slot) */
-  private nearTrees: Partial<Record<TreeSpecies, { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh }>> = {};
-  private nearNow = new Map<string, { set: string; slot: number; tile: string; m: Float32Array }>();
+  /** 3-tier distance-aware foliage: LOD0 full near (<~38 m) + LOD1 reduced-card mid (~38-92 m) + LOD2 far crown (>92 m) */
+  private nearTrees: Partial<Record<TreeSpecies, { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; barkMid: THREE.InstancedMesh; leavesMid: THREE.InstancedMesh }>> = {};
+  private nearNow = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 | 2; m: Float32Array }>();
   private nearAt = 0;
   /** photoreal tree range around the camera, m (main.ts sets it per quality preset: 80 on max/ultra, less on phones' presets) */
   nearR = 80;
@@ -644,10 +648,11 @@ export class NycProps {
     // one instanced mesh per species (capacity ~ census share; 19,000 in all)
     const treeMat = treeMaterial();
     for (const sp of TREE_SPECIES) if (treeW[sp.id] > 0) mk(`tree_${sp.id}`, treeGeo(sp.id), treeMat, Math.round(19000 * treeW[sp.id]));
-    // photoreal near range (trees.ts): bark + leaf cards per species; the trees around the camera are moved here
+    // 3-tier distance-aware photoreal trees (trees.ts): LOD0 full near + LOD1 reduced-card mid per species
     for (const sp of TREE_SPECIES) {
       if (treeW[sp.id] <= 0) continue;   // not planted in this city
-      const g = buildTree(sp.id);
+      const g = buildTree(sp.id, 'near');
+      const gMid = buildTree(sp.id, 'mid');
       const mkNear = (geo: THREE.BufferGeometry, mat: THREE.Material, nm: string) => {
         const m = new THREE.InstancedMesh(geo, mat, instanceSlots(NEAR_CAP));
         m.name = nm; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.matrixAutoUpdate = false;
@@ -656,7 +661,13 @@ export class NycProps {
         this.root.add(m); this.meshes.push(m);
         return m;
       };
-      this.nearTrees[sp.id] = { bark: mkNear(g.bark, barkMaterial(g.bark_kind), `nyc_tree_${sp.id}_bark`), leaves: mkNear(g.leaves, leafMaterial(), `nyc_tree_${sp.id}_leaves`) };
+      const bm = barkMaterial(g.bark_kind), lm = leafMaterial();
+      this.nearTrees[sp.id] = {
+        bark: mkNear(g.bark, bm, `nyc_tree_${sp.id}_bark`),
+        leaves: mkNear(g.leaves, lm, `nyc_tree_${sp.id}_leaves`),
+        barkMid: mkNear(gMid.bark, bm, `nyc_tree_${sp.id}_bark_mid`),
+        leavesMid: mkNear(gMid.leaves, lm, `nyc_tree_${sp.id}_leaves_mid`),
+      };
     }
     const phaseA = new THREE.InstancedBufferAttribute(new Float32Array(900 * 2), 2);
     const phaseB = new THREE.InstancedBufferAttribute(new Float32Array(900 * 2), 2);
@@ -727,6 +738,12 @@ export class NycProps {
 
     this.signs = new NycSigns(this.root);
     this.meshes.push(this.signs.set.mesh);
+    this.hifi = new HiFiStreetDressing(this.root, {
+      hydrant: this.sets.hydrant?.mesh,
+      waste: this.sets.waste?.mesh,
+      bench: this.sets.bench?.mesh,
+    });
+    this.nature = new HiFiNature(this.root);
     // Strip high-poly trees, small sidewalk clutter, pools, steam, shards & sparks out of planar road reflections
     // and cubemap reflection probes (Layer 2: drawn in main view & rear-view mirror, skipped on Layer-0 reflection passes).
     // Streetlamps, traffic signals, subway/bus/kiosk glow, and neon signs stay on Layer 0 so wet asphalt reflects them.
@@ -734,6 +751,8 @@ export class NycProps {
       this.sets[`tree_${sp.id}`]?.mesh.layers.set(PROP_DETAIL_LAYER);
       this.nearTrees[sp.id]?.bark.layers.set(PROP_DETAIL_LAYER);
       this.nearTrees[sp.id]?.leaves.layers.set(PROP_DETAIL_LAYER);
+      this.nearTrees[sp.id]?.barkMid.layers.set(PROP_DETAIL_LAYER);
+      this.nearTrees[sp.id]?.leavesMid.layers.set(PROP_DETAIL_LAYER);
     }
     for (const k of ['hydrant', 'bench', 'steam', 'scaffold', 'cone', 'waste']) {
       this.sets[k]?.mesh.layers.set(PROP_DETAIL_LAYER);
@@ -777,34 +796,71 @@ export class NycProps {
     if (now - this.nearAt < 250) return;
     this.nearAt = now;
     this.camera.getWorldPosition(this.camPos);
-    const NEAR_R = this.nearR, cx = this.camPos.x, cy = -this.camPos.z, r2 = NEAR_R * NEAR_R;
-    const cand: { d: number; set: string; slot: number; tile: string }[] = [];
-    // only the tiles (256 m) that reach into the range: a scan of every loaded tree (~19,000) was a CPU spike every 250 ms
-    for (let ix = Math.floor((cx - NEAR_R) / 256); ix <= Math.floor((cx + NEAR_R) / 256); ix++)
-      for (let iy = Math.floor((cy - NEAR_R) / 256); iy <= Math.floor((cy + NEAR_R) / 256); iy++) {
+    // 3-tier distance bands: LOD0 full cards (<48% nearR ~38 m), LOD1 reduced cards (~38-92 m), LOD2 far crown (>92 m)
+    const MID_R = this.nearR * 1.15, LOD0_R2 = (this.nearR * 0.48) ** 2, r2 = MID_R * MID_R;
+    const cx = this.camPos.x, cy = -this.camPos.z;
+    const cand: { d: number; set: string; slot: number; tile: string; photo: boolean }[] = [];
+    const photoReady = this.nature.isReady;
+    const photoR2 = Math.min(58, this.nearR) ** 2;
+    for (let ix = Math.floor((cx - MID_R) / 256); ix <= Math.floor((cx + MID_R) / 256); ix++)
+      for (let iy = Math.floor((cy - MID_R) / 256); iy <= Math.floor((cy + MID_R) / 256); iy++) {
         const tile = `${ix}_${iy}`, list = this.tileTrees.get(tile);
         if (list) for (const t of list) {
           const d = (t.x - cx) ** 2 + (t.y - cy) ** 2;
-          if (d < r2) cand.push({ d, set: t.set, slot: t.slot, tile });
+          if (d < r2) cand.push({ d, set: t.set, slot: t.slot, tile, photo: photoReady && d <= photoR2 && isPhotoTreeSlot(t.x, t.y) });
         }
       }
     cand.sort((a, b) => a.d - b.d);
-    const want = new Map<string, { set: string; slot: number; tile: string }>(), per = new Map<string, number>();
-    for (const c of cand) { const n = per.get(c.set) ?? 0; if (n < NEAR_CAP) { per.set(c.set, n + 1); want.set(`${c.set}:${c.slot}`, c); } }
+    const want = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 | 2 }>(), per0 = new Map<string, number>(), per1 = new Map<string, number>();
+    const CAP0 = Math.min(NEAR_CAP, 36), CAP1 = Math.min(NEAR_CAP, 72);
+    for (const c of cand) {
+      if (c.photo) {
+        // Tier 2 hides the procedural far crown so the real 3D Poly Haven photogrammetry tree stands alone here
+        want.set(`${c.set}:${c.slot}`, { set: c.set, slot: c.slot, tile: c.tile, tier: 2 });
+      } else if (c.d <= LOD0_R2 && (per0.get(c.set) ?? 0) < CAP0) {
+        per0.set(c.set, (per0.get(c.set) ?? 0) + 1);
+        want.set(`${c.set}:${c.slot}`, { set: c.set, slot: c.slot, tile: c.tile, tier: 0 });
+      } else if ((per1.get(c.set) ?? 0) < CAP1) {
+        per1.set(c.set, (per1.get(c.set) ?? 0) + 1);
+        want.set(`${c.set}:${c.slot}`, { set: c.set, slot: c.slot, tile: c.tile, tier: 1 });
+      }
+    }
     let changed = false;
     for (const [k, t] of this.nearNow) if (!want.has(k)) { this.sets[t.set].setSlot(t.slot, t.m); this.nearNow.delete(k); changed = true; }
-    for (const [k, c] of want) if (!this.nearNow.has(k)) { const m = this.sets[c.set].getSlot(c.slot); this.sets[c.set].hideSlot(c.slot); this.nearNow.set(k, { ...c, m }); changed = true; }
-    if (!changed) return;   // nothing entered or left the range: no upload
+    for (const [k, c] of want) {
+      const prev = this.nearNow.get(k);
+      if (!prev) {
+        const m = this.sets[c.set].getSlot(c.slot);
+        this.sets[c.set].hideSlot(c.slot);
+        this.nearNow.set(k, { ...c, m });
+        changed = true;
+      } else if (prev.tier !== c.tier) {
+        prev.tier = c.tier;
+        changed = true;
+      }
+    }
+    if (!changed) return;
     for (const sp of TREE_SPECIES) {
       const N = this.nearTrees[sp.id], set = `tree_${sp.id}`;
       if (!N) continue;
-      const arr = N.bark.instanceMatrix.array as Float32Array, arr2 = N.leaves.instanceMatrix.array as Float32Array;
-      let i = 0;
-      for (const t of this.nearNow.values()) if (t.set === set && i < NEAR_CAP) { arr.set(t.m, i * 16); arr2.set(t.m, i * 16); i++; }
-      N.bark.count = N.leaves.count = Math.max(1, i);
-      if (this.warmed) { N.bark.visible = i > 0; N.leaves.visible = i > 0; }
-      if (!i) { arr.fill(0, 0, 16); arr2.fill(0, 0, 16); }
-      for (const a of [N.bark.instanceMatrix, N.leaves.instanceMatrix]) { a.addUpdateRange(0, Math.max(1, i) * 16); a.needsUpdate = true; }
+      const arr0 = N.bark.instanceMatrix.array as Float32Array, arr0L = N.leaves.instanceMatrix.array as Float32Array;
+      const arr1 = N.barkMid.instanceMatrix.array as Float32Array, arr1L = N.leavesMid.instanceMatrix.array as Float32Array;
+      let i0 = 0, i1 = 0;
+      for (const t of this.nearNow.values()) {
+        if (t.set !== set) continue;
+        if (t.tier === 0 && i0 < NEAR_CAP) { arr0.set(t.m, i0 * 16); arr0L.set(t.m, i0 * 16); i0++; }
+        else if (t.tier === 1 && i1 < NEAR_CAP) { arr1.set(t.m, i1 * 16); arr1L.set(t.m, i1 * 16); i1++; }
+      }
+      N.bark.count = N.leaves.count = Math.max(1, i0);
+      N.barkMid.count = N.leavesMid.count = Math.max(1, i1);
+      if (this.warmed) {
+        N.bark.visible = N.leaves.visible = i0 > 0;
+        N.barkMid.visible = N.leavesMid.visible = i1 > 0;
+      }
+      if (!i0) { arr0.fill(0, 0, 16); arr0L.fill(0, 0, 16); }
+      if (!i1) { arr1.fill(0, 0, 16); arr1L.fill(0, 0, 16); }
+      for (const a of [N.bark.instanceMatrix, N.leaves.instanceMatrix]) { a.addUpdateRange(0, Math.max(1, i0) * 16); a.needsUpdate = true; }
+      for (const a of [N.barkMid.instanceMatrix, N.leavesMid.instanceMatrix]) { a.addUpdateRange(0, Math.max(1, i1) * 16); a.needsUpdate = true; }
     }
   }
 
@@ -822,11 +878,15 @@ export class NycProps {
     for (const sp of TREE_SPECIES) {
       const N = this.nearTrees[sp.id];
       if (!N) continue;
-      let has = false;
+      let has0 = false, has1 = false;
       const set = `tree_${sp.id}`;
-      for (const t of this.nearNow.values()) { if (t.set === set) { has = true; break; } }
-      N.bark.visible = has;
-      N.leaves.visible = has;
+      for (const t of this.nearNow.values()) {
+        if (t.set !== set) continue;
+        if (t.tier === 0) has0 = true;
+        else has1 = true;
+      }
+      N.bark.visible = N.leaves.visible = has0;
+      N.barkMid.visible = N.leavesMid.visible = has1;
     }
     this.flush();
   }
@@ -868,8 +928,14 @@ export class NycProps {
   }
 
   setTileBuildings(key: string, boxes: BuildingColliderBox[] | undefined, z = 0) {
-    if (!boxes || !boxes.length) { this.tileBuildings.delete(key); return; }
+    if (!boxes || !boxes.length) {
+      this.tileBuildings.delete(key);
+      this.hifi.removeTile(key);
+      return;
+    }
     this.tileBuildings.set(key, { z, boxes });
+    this.hifi.setHeightProvider(this.heightAt);
+    this.hifi.setTileBuildings(key, boxes, z);
     this.cullTreesInBuildings(key);
   }
 
@@ -929,6 +995,8 @@ export class NycProps {
       slots.forEach((slot, i) => trees.push({ set, slot, x: rows[i][0], y: rows[i][1], z: zAt(rows[i][0], rows[i][1]), scale: rows[i][3] ?? 1 }));
     }
     this.tileTrees.set(key, trees);
+    this.nature.setHeightProvider(this.heightAt);
+    this.nature.setTileTrees(key, treeRows, z);
     for (const [set, side, kName] of [[S.signalR, 1, 'signalR'], [S.signalL, -1, 'signalL']] as [InstanceSet, number, BreakableKind][]) {
       const sigRows = d.signal?.filter((r) => r[3] === side);
       const slots = set.add(key, sigRows, (r, m, mo, ex, eo) => {
@@ -972,6 +1040,8 @@ export class NycProps {
     for (const s of Object.values(this.sets)) s.remove(key);
     this.steamSet.remove(key);
     this.signs.removeTile(key);
+    this.hifi.removeTile(key);
+    this.nature.removeTile(key);
     this.tileLights.delete(key);
     this.tilePoles.delete(key);
     this.tileTrees.delete(key);
@@ -984,6 +1054,8 @@ export class NycProps {
     for (const s of Object.values(this.sets)) s.flush(hide);
     this.steamSet.flush(hide);
     this.signs.flush(hide);
+    this.hifi.flush(hide);
+    this.nature.flush(hide);
     if (lampDirty && hi >= lo) {
       // the pools mirror the lamp slots: copy and upload only the slots written since the last flush (the whole 6,000-slot
       // buffer was 384 KB per tile load, and per frame while a knocked-down lamp post falls)
@@ -1479,6 +1551,7 @@ export class NycProps {
     }
     nycTime.value = this.time;
     this.updateNearTrees();
+    this.nature.updateCamera(this.camPos.x, -this.camPos.z, Math.min(58, this.nearR));
     if (carPos && carVel && dt > 0) {
       this.checkCollisions(carPos, carVel, onImpact);
     }
@@ -1581,7 +1654,13 @@ export class NycProps {
     this.shardMesh.removeFromParent(); this.shardMesh.geometry.dispose(); (this.shardMesh.material as THREE.Material).dispose();
     this.debrisMesh.removeFromParent(); this.debrisMesh.geometry.dispose(); (this.debrisMesh.material as THREE.Material).dispose();
     this.sparkMesh.removeFromParent(); this.sparkMesh.geometry.dispose(); (this.sparkMesh.material as THREE.Material).dispose();
+    for (const N of Object.values(this.nearTrees)) {
+      if (!N) continue;
+      for (const m of [N.bark, N.leaves, N.barkMid, N.leavesMid]) { m.removeFromParent(); m.geometry.dispose(); }
+    }
     this.signs.dispose();
+    this.hifi.dispose();
+    this.nature.dispose();
     for (const s of this.lights) { s.light.removeFromParent(); s.light.dispose?.(); }
     this.root.removeFromParent();
     this.lights.length = 0;

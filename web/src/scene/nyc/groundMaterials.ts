@@ -13,7 +13,7 @@ import {
   bumpMap, normalMap, texture, length, normalWorld, uniform, mod, sin,
 } from 'three/tsl';
 import { noise01, worleyEdge } from '../../fx/noiseTex';
-import { getActiveKitMaterials, type KitMaterialSet } from '../../fx/kitMaterials';
+import { getActiveKitMaterials, useAmbientCgRoads, type KitMaterialSet } from '../../fx/kitMaterials';
 import { getGoldenTextures } from '../goldenLine/textures';
 import { SunlitGroundMaterial } from '../goldenLine/materials';
 import { getGoldenAtmosphere } from '../goldenLine/atmosphere';
@@ -85,8 +85,9 @@ const kitUV = (coord: any, s: KitMaterialSet, scale = 1) =>
 
 function road() {
   const kit = getActiveKitMaterials();
-  const dryKit = kit.dry_asphalt;
-  const wornKit = kit.worn_asphalt;
+  const preferAcg = useAmbientCgRoads();
+  const dryKit = (preferAcg ? kit.asphalt_granular : null) ?? kit.dry_asphalt;
+  const wornKit = (preferAcg ? kit.asphalt_cracked : null) ?? kit.worn_asphalt;
   const m = std(0.32);
   const wearLo = n01(P.mul(0.035));                  // ~30 m blotches
   const wearMid = n01(P.mul(0.19).add(vec2(5.3, 1.7)));   // ~5 m
@@ -137,29 +138,36 @@ function road() {
     const scanNor = mix(dryNor, wornNor, wornMix);
 
     // Puddles pool in low displacement cavities + macro basins + kerb gutters; wetness comes purely from shader.
-    const cavity = float(1).sub(smoothstep(0.32, 0.62, scanDisp));
+    const cavity = float(1).sub(smoothstep(0.30, 0.62, scanDisp));
     const pudMacro = max(
-      smoothstep(0.54, 0.72, n01(P.mul(0.068).add(vec2(3.1, 9.4))).add(cavity.mul(0.14))),
-      gutter.mul(smoothstep(0.42, 0.70, wearMid.add(cavity.mul(0.15)))),
+      smoothstep(0.56, 0.74, n01(P.mul(0.068).add(vec2(3.1, 9.4))).add(cavity.mul(0.16))),
+      gutter.mul(smoothstep(0.42, 0.70, wearMid.add(cavity.mul(0.18)))),
     ).mul(float(1).sub(manhole));
-    const wetFilm = smoothstep(0.14, 0.85, roadWetnessU);
-    const pud = clamp(pudMacro.mul(mix(0.08, 1.35, wetFilm)), 0.0, 1.0);
+    // Strictly localized wetness: dry roads (roadWetnessU <= 0.32) stay authentic matte tarmac with zero plastic sheen
+    const wetFilm = smoothstep(0.32, 0.88, roadWetnessU);
+    const pud = clamp(pudMacro.mul(mix(0.0, 1.38, wetFilm)), 0.0, 1.0);
 
     // Scanned dry asphalt darkened by porosity when wet, plus tire-track polish, repair patches and kerb AO.
-    let albedo: any = scanAlb.mul(0.82).mul(mix(0.86, 1.14, wearMid)).mul(mix(0.68, 1.0, scanAo));
+    let albedo: any = scanAlb.mul(0.84).mul(mix(0.86, 1.14, wearMid)).mul(mix(0.68, 1.0, scanAo));
     albedo = albedo.mul(mix(1.0, 0.66, patch)).mul(mix(1.0, 0.86, tireTrack)).mul(mix(1.0, 0.45, mCollar));
-    albedo = albedo.mul(mix(1.0, 0.48, wetFilm));
-    albedo = mix(albedo, ironCol, manhole).mul(mix(1.0, 0.50, pud)).mul(mix(0.52, 1.0, ao));
+    albedo = albedo.mul(mix(1.0, 0.50, wetFilm));
+    albedo = mix(albedo, ironCol, manhole).mul(mix(1.0, 0.48, pud)).mul(mix(0.52, 1.0, ao));
     m.colorNode = albedo;
 
-    let rough: any = scanRough.mul(mix(0.96, 0.42, wetFilm)).sub(tireTrack.mul(0.08)).add(patch.mul(0.04));
+    let rough: any = scanRough.mul(mix(1.04, 0.44, wetFilm)).sub(tireTrack.mul(0.08)).add(patch.mul(0.04));
     rough = mix(rough, float(0.36).sub(waffle.mul(0.12)), manhole);
     rough = mix(rough, float(0.022), pud);
     m.roughnessNode = clamp(rough, 0.02, 1.0);
     m.metalnessNode = manhole.mul(0.65);
 
-    const nScale = near.mul(0.95).mul(float(1).sub(pud.mul(0.92))).mul(float(1).sub(manhole.mul(0.75)));
-    m.normalNode = normalMap(scanNor, vec2(nScale, nScale));
+    // Dual-scale detail normal mapping (<26 m high-frequency aggregate micro-relief + animated rain puddle ripples)
+    const detailFade = float(1).sub(smoothstep(8.0, 26.0, dist));
+    const detailNor = texture(dryKit.nor, uvDry.mul(4.2)).rgb;
+    const ripple = n01(P.mul(7.2).add(vec2(time.mul(0.48), time.mul(-0.38)))).sub(0.5).mul(pud).mul(wetFilm).mul(0.18);
+    const ripVec = vec3(float(0.5).add(ripple), float(0.5).sub(ripple), float(1.0));
+    const blendedNor = mix(mix(scanNor, detailNor, detailFade.mul(0.36)), ripVec, pud.mul(0.86));
+    const nScale = near.mul(1.0).mul(float(1).sub(pud.mul(0.75))).mul(float(1).sub(manhole.mul(0.75)));
+    m.normalNode = normalMap(blendedNor, vec2(nScale, nScale));
     return m;
   }
 
@@ -326,7 +334,9 @@ function paint(base: 'marking' | 'crosswalk') {
   const dull = mix(0.7, 1.0, n01(P.mul(0.4)));
   m.colorNode = col.mul(dull);
   m.emissiveNode = col.mul(0.035);   // glass-bead paint: reads a little at night even away from lamps
-  m.roughnessNode = float(0.4).add(wear.mul(0.35));
+  m.roughnessNode = float(0.42).add(wear.mul(0.35)).mul(mix(1.0, 0.55, smoothstep(0.24, 0.88, roadWetnessU)));
+  // Asphalt aggregate grain bleed-through so painted stripes conform to tarmac relief rather than floating flat
+  m.normalNode = bumpMap(n01(P.mul(14.0)).mul(0.55).add(wear.mul(0.45)), near.mul(0.22));
   return m;
 }
 
@@ -372,17 +382,18 @@ function plaza() {
 }
 
 function grass() {
-  // Golden Line SunlitGroundMaterial: low-sun lift + grazing specular suppression + tileable macro turf breakup
+  // Golden Line SunlitGroundMaterial + CC0 scanned park turf KTX2 (ambientCG Grass004) when available
   const atm = getGoldenAtmosphere();
+  const kit = getActiveKitMaterials();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const glNoise: any = texture(getGoldenTextures().noise);
   const big = glNoise.sample(positionWorld.xz.div(128.0)).r;
-  const mid = glNoise.sample(positionWorld.xz.div(32.0)).g;
+  const mid = glNoise.sample(positionWorld.xz.div(32.0).add(vec2(0.0, 0.0))).g;
   const fine = n01(P.mul(14.0));
   const mud = smoothstep(0.68, 0.86, glNoise.sample(positionWorld.xz.div(64.0).add(vec2(0.31, 0.17))).a);
   const green = mix(vec3(0.038, 0.078, 0.024), vec3(0.088, 0.138, 0.038), mid.mul(0.6).add(big.mul(0.4)));
   const dry = mix(green, vec3(0.135, 0.115, 0.048), smoothstep(0.52, 0.88, big).mul(0.55));
-  const albedo = mix(dry, vec3(0.055, 0.044, 0.032), mud).mul(float(0.84).add(fine.mul(0.32).mul(near))).mul(mix(1.0, 0.72, roadWetnessU));
+  let albedo: any = mix(dry, vec3(0.055, 0.044, 0.032), mud).mul(float(0.84).add(fine.mul(0.32).mul(near))).mul(mix(1.0, 0.72, roadWetnessU));
   const m = new SunlitGroundMaterial(
     {
       lift: float(0.24),
@@ -390,9 +401,20 @@ function grass() {
     },
     { roughness: 0.92, metalness: 0 },
   );
+  if (kit.park_grass) {
+    const gk = kit.park_grass;
+    const uvG = kitUV(P, gk, 1.15);
+    const gDiff = texture(gk.diff, uvG).rgb;
+    const gArm = texture(gk.arm, uvG);
+    const gNor = texture(gk.nor, uvG).rgb;
+    albedo = mix(albedo, gDiff.mul(0.46).mul(mix(0.72, 1.15, mid)).mul(mix(0.7, 1.0, gArm.r)).mul(mix(1.0, 0.72, roadWetnessU)), near.mul(0.72));
+    m.roughnessNode = clamp(mix(float(0.90), gArm.g, near.mul(0.7)).mul(mix(1.0, 0.65, roadWetnessU)), 0.35, 0.96);
+    m.normalNode = normalMap(gNor, vec2(near.mul(0.85), near.mul(0.85)));
+  } else {
+    m.roughnessNode = clamp(float(0.90).sub(mud.mul(0.14)).mul(mix(1.0, 0.65, roadWetnessU)), 0.35, 0.96);
+    m.normalNode = bumpMap(fine.mul(0.5).add(mid.mul(0.3)), near.mul(0.5));
+  }
   m.colorNode = albedo;
-  m.roughnessNode = clamp(float(0.90).sub(mud.mul(0.14)).mul(mix(1.0, 0.65, roadWetnessU)), 0.35, 0.96);
-  m.normalNode = bumpMap(fine.mul(0.5).add(mid.mul(0.3)), near.mul(0.5));
   if (atm) m.emissiveNode = albedo.mul(atm.uniforms.bounce);
   return m;
 }
@@ -425,9 +447,10 @@ function rail() {
 }
 
 function terrain() {
-  // Golden Line SunlitGroundMaterial + Mediterranean mountain terrain (Crete Lefka Ori / Imbros Gorge):
-  // stratified limestone cliffs, maquis scrub, golden-hour low-sun lift & specular veil suppression.
+  // Golden Line SunlitGroundMaterial + Mediterranean mountain terrain (Crete Lefka Ori / Imbros Gorge)
+  // blended with CC0 scanned cliff rock PBR (`Rock050`) for realistic strata & close-range limestone detail.
   const atm = getGoldenAtmosphere();
+  const kit = getActiveKitMaterials();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const glNoise: any = texture(getGoldenTextures().noise);
   const macro = glNoise.sample(positionWorld.xz.div(128.0)).r;
@@ -435,12 +458,10 @@ function terrain() {
   const fine = n01(P.mul(1.8));
   const rockMask = smoothstep(0.87, 0.68, normalWorld.y).max(smoothstep(0.68, 0.84, macro));
   const strata = sin(positionWorld.y.mul(0.55).add(macro.mul(5.0)).add(mid.mul(1.6))).mul(0.5).add(0.5);
-  const limestone = mix(vec3(0.15, 0.14, 0.125), vec3(0.28, 0.255, 0.22), strata.mul(0.55).add(mid.mul(0.45)));
+  let limestone: any = mix(vec3(0.15, 0.14, 0.125), vec3(0.28, 0.255, 0.22), strata.mul(0.55).add(mid.mul(0.45)));
   const earth = mix(vec3(0.11, 0.095, 0.07), vec3(0.17, 0.145, 0.105), mid);
   const maquis = mix(vec3(0.045, 0.068, 0.030), vec3(0.082, 0.102, 0.042), mid.mul(0.6).add(macro.mul(0.4)));
   const slopeGround = mix(maquis, earth, smoothstep(0.42, 0.72, macro));
-  let col: any = mix(slopeGround, limestone, rockMask).mul(float(0.84).add(fine.mul(0.32).mul(near)));
-  col = col.mul(mix(1.0, 0.72, roadWetnessU));
   const m = new SunlitGroundMaterial(
     {
       lift: mix(float(0.26), float(0.10), rockMask),
@@ -448,6 +469,25 @@ function terrain() {
     },
     { roughness: 0.86, metalness: 0 },
   );
+  if (kit.cliff_rock) {
+    const rk = kit.cliff_rock;
+    const uvR = kitUV(vec2(positionWorld.x.add(positionWorld.z.mul(0.5)), positionWorld.y.add(positionWorld.z.mul(0.5))), rk, 1.3);
+    const rDiff = texture(rk.diff, uvR).rgb;
+    const rArm = texture(rk.arm, uvR);
+    const rNor = texture(rk.nor, uvR).rgb;
+    limestone = mix(limestone, rDiff.mul(0.62).mul(mix(0.68, 1.0, rArm.r)), near.mul(0.75));
+    let col: any = mix(slopeGround, limestone, rockMask).mul(float(0.86).add(fine.mul(0.28).mul(near))).mul(mix(1.0, 0.72, roadWetnessU));
+    m.colorNode = col;
+    const rough = mix(float(0.92), mix(float(0.76), rArm.g, near.mul(0.75)), rockMask).mul(mix(1.0, 0.62, roadWetnessU));
+    m.roughnessNode = clamp(rough, 0.32, 0.96);
+    const procN: any = bumpMap(strata.mul(0.35).mul(rockMask).add(mid.mul(0.4)).add(fine.mul(0.45)), near.mul(0.55));
+    const rockN: any = normalMap(rNor, vec2(near.mul(0.9), near.mul(0.9)));
+    m.normalNode = mix(procN, rockN, rockMask.mul(near).mul(0.75)) as any;
+    if (atm) m.emissiveNode = col.mul(atm.uniforms.bounce);
+    return m;
+  }
+  let col: any = mix(slopeGround, limestone, rockMask).mul(float(0.84).add(fine.mul(0.32).mul(near)));
+  col = col.mul(mix(1.0, 0.72, roadWetnessU));
   m.colorNode = col;
   const rough = mix(float(0.92), float(0.76), rockMask).mul(mix(1.0, 0.62, roadWetnessU));
   m.roughnessNode = clamp(rough, 0.32, 0.96);
@@ -457,11 +497,23 @@ function terrain() {
 }
 
 function shoulder() {
-  // Compacted pale limestone gravel roadside shoulder
+  // Compacted pale limestone gravel roadside shoulder (CC0 ambientCG Gravel023 when available)
+  const kit = getActiveKitMaterials();
   const m = std(0.84);
   const big = n01(P.mul(0.18).add(vec2(1.4, 7.2)));
   const grain = n01(P.mul(7.5));
   const pebble = n01(P.mul(22.0));
+  if (kit.road_gravel) {
+    const gk = kit.road_gravel;
+    const uvG = kitUV(P, gk, 1.0);
+    const gDiff = texture(gk.diff, uvG).rgb;
+    const gArm = texture(gk.arm, uvG);
+    const gNor = texture(gk.nor, uvG).rgb;
+    m.colorNode = gDiff.mul(0.55).mul(mix(0.82, 1.14, big)).mul(mix(0.68, 1.0, gArm.r)).mul(mix(0.62, 1.0, ao)).mul(mix(1.0, 0.66, roadWetnessU));
+    m.roughnessNode = clamp(gArm.g.mul(mix(1.0, 0.62, roadWetnessU)), 0.35, 0.95);
+    m.normalNode = normalMap(gNor, vec2(near.mul(0.95), near.mul(0.95)));
+    return m;
+  }
   let col: any = mix(vec3(0.11, 0.105, 0.095), vec3(0.19, 0.18, 0.16), big).mul(float(0.86).add(grain.mul(0.28).mul(near)));
   col = col.mul(mix(0.62, 1.0, ao)).mul(mix(1.0, 0.66, roadWetnessU));
   m.colorNode = col;

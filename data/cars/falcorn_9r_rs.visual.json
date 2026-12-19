@@ -11,7 +11,7 @@
     0.824
   ],
   "cg_in_model_m": [
-    0.0,
+    0,
     0.491,
     -0.007
   ],
@@ -21,7 +21,7 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": 0,
   "collision_box": {
     "size_m": [
       1.934,
@@ -29,9 +29,9 @@
       4.528
     ],
     "centre_in_model_m": [
-      0.0,
+      0,
       0.675,
-      0.0
+      0
     ],
     "end_lift_m": 0.12,
     "end_lift_start_m": 1.705,
@@ -50,7 +50,7 @@
     ]
   ],
   "engine_smoke_in_model_m": [
-    0.0,
+    0,
     0.83,
     -1.92
   ],
@@ -90,7 +90,7 @@
   ],
   "exhaust_nozzles": [
     {
-      "x": 0.0,
+      "x": 0,
       "y": 0.368,
       "z": -2.277,
       "r": 0.055
@@ -114,5 +114,6 @@
       "r": 0.055
     }
   ],
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Porsche GT3 RS' by Black Snow (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.243, rear -1.217 (wheelbase 2.460), hub y 0.389."
+  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Porsche GT3 RS' by Black Snow (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.243, rear -1.217 (wheelbase 2.460), hub y 0.389.",
+  "lod1_model": "res://assets/cars/v5/falcorn_9r_rs_lod1.glb"
 }

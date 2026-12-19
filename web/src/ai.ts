@@ -384,9 +384,8 @@ export class AiTraffic {
     const lim = limitsOf(phys);
     // Same mass, wheel hubs and chassis material as the core gives this car (rs_create), so a rival crumples like the player's car
     const dmgSetup = damageSetupFromCar(phys);
-    // Traffic LOD model (~28k triangles, 1k textures) cloned per rival; each car gets its own
-    // VehicleDamageRig with GPU vertex-shader Dents (zero per-hit CPU cost, early-outs when undamaged).
-    const gltf = await loadGLTF(assetUrl(cfg.lod_model ?? cfg.model));
+    // Prefer dedicated per-car LOD1 (Stage 2, <=25k-60k tris, Meshopt+KTX2), falling back to lod_model / model.
+    const gltf = await loadGLTF(assetUrl(cfg.lod1_model ?? cfg.lod_model ?? cfg.model));
     const blackMat = new THREE.MeshStandardMaterial({ name: 'ai_black', color: 0x000000, roughness: 0.6, metalness: 0 });
     // Black paint: reduced base specular + a thin, sharp clear coat (measured in the night test).
     const blackPaint = new THREE.MeshPhysicalMaterial({

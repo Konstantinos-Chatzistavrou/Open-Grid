@@ -15,7 +15,8 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { equirectUV, mix, positionWorldDirection, texture, uniform } from 'three/tsl';
 import { pubUrl } from '../assetBase';
 
-export interface KitHdriEntry { id: string; name: string; file: string; role: 'night' | 'overcast'; strength: number; licence: string }
+export type KitHdriRole = 'night' | 'overcast' | 'dawn' | 'day' | 'day_urban' | 'dusk';
+export interface KitHdriEntry { id: string; name: string; file: string; role: KitHdriRole; strength: number; licence: string }
 
 const BASE = pubUrl('/assets/kit/hdri/');
 
@@ -57,9 +58,13 @@ export class KitSky {
   private texNode: any;   // the TSL typings do not chain texture nodes (the shader files use `any` the same way)
   private wrapped: unknown = null;
   private weather: 'dry' | 'rain' = 'dry';
+  private activeSlot: 'night' | 'dawn' | 'day' | 'dusk' = 'night';
   private cache = new Map<string, Promise<THREE.DataTexture | null>>();
   private listP: Promise<KitHdriEntry[]> | null = null;
   private overcastP: Promise<void> | null = null;
+  private todTex = new Map<string, THREE.DataTexture>();
+  private todEntry = new Map<string, KitHdriEntry>();
+  private todLoading = new Set<string>();
 
   private constructor(
     private list: KitHdriEntry[],
@@ -160,23 +165,71 @@ export class KitSky {
     this.wrapped = node;
   }
 
-  /** rain reflects the overcast sky (lazy-loaded on first rain), dry nights the city's night HDRI */
+  private applyActiveTex() {
+    if (this.weather === 'rain' && this.overcast && this.overcastEntry) {
+      this.texNode.value = this.overcast;
+      this.strength.value = this.overcastEntry.strength;
+      return;
+    }
+    if (this.activeSlot !== 'night') {
+      const t = this.todTex.get(this.activeSlot);
+      const e = this.todEntry.get(this.activeSlot);
+      if (t && e) {
+        this.texNode.value = t;
+        this.strength.value = e.strength;
+        return;
+      }
+    }
+    this.texNode.value = this.night;
+    this.strength.value = this.nightEntry.strength;
+  }
+
+  /**
+   * Sync reflected HDRI to 24-hour `worldClock.hour` (lazy-loads dawn/day/dusk CC0 Poly Haven HDRIs on demand).
+   * Rain still switches to the overcast HDRI for soft diffuse storm reflections.
+   */
+  setTimeOfDay(hour: number, cityId?: string) {
+    const h = ((hour % 24) + 24) % 24;
+    const slot: 'night' | 'dawn' | 'day' | 'dusk' =
+      h >= 5.2 && h < 7.8 ? 'dawn'
+      : h >= 7.8 && h < 16.8 ? 'day'
+      : h >= 16.8 && h < 19.6 ? 'dusk'
+      : 'night';
+    if (slot === this.activeSlot) return;
+    this.activeSlot = slot;
+    if (slot !== 'night' && !this.todTex.has(slot) && !this.todLoading.has(slot)) {
+      const isMetro = !cityId || !['crete', 'paris', 'lisbon', 'barcelona', 'amsterdam'].includes(cityId);
+      const entry =
+        slot === 'day'
+          ? (this.list.find((e) => e.role === (isMetro ? 'day_urban' : 'day')) ?? this.list.find((e) => e.role === 'day'))
+          : this.list.find((e) => e.role === slot);
+      if (entry) {
+        this.todEntry.set(slot, entry);
+        this.todLoading.add(slot);
+        void this.loadCached(entry).then((tex) => {
+          this.todLoading.delete(slot);
+          if (tex) {
+            this.todTex.set(slot, tex);
+            if (this.activeSlot === slot) this.applyActiveTex();
+          }
+        });
+      }
+    }
+    this.applyActiveTex();
+  }
+
+  /** rain reflects the overcast sky (lazy-loaded on first rain), dry sessions follow time-of-day HDRI */
   setWeather(w: 'dry' | 'rain') {
     this.weather = w;
     if (w === 'rain' && !this.overcast && this.overcastEntry && !this.overcastP) {
       this.overcastP = this.loadCached(this.overcastEntry).then((t) => {
         if (t) {
           this.overcast = t;
-          if (this.weather === 'rain' && this.overcastEntry) {
-            this.texNode.value = t;
-            this.strength.value = this.overcastEntry.strength;
-          }
+          if (this.weather === 'rain' && this.overcastEntry) this.applyActiveTex();
         }
       });
     }
-    const rain = w === 'rain' && this.overcast && this.overcastEntry;
-    this.texNode.value = rain ? this.overcast! : this.night;
-    this.strength.value = rain ? this.overcastEntry!.strength : this.nightEntry.strength;
+    this.applyActiveTex();
   }
 
   /** run `fn` (a capture render) with the HDRI as the sky */

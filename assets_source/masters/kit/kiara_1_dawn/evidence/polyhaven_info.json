@@ -1,0 +1,56 @@
+{
+ "evs_cap": 10,
+ "type": 0,
+ "date_published": 1522879200,
+ "name": "Kiara 1 Dawn",
+ "old_id": 207,
+ "categories": [
+  "outdoor",
+  "skies",
+  "nature",
+  "sunrise-sunset",
+  "partly cloudy",
+  "medium contrast",
+  "natural light"
+ ],
+ "coords": [
+  -28.508926,
+  28.5664
+ ],
+ "date_taken": 1472012400,
+ "authors": {
+  "Greg Zaal": "All"
+ },
+ "backplates": true,
+ "tags": [
+  "mountain",
+  "valley",
+  "rock",
+  "backplates"
+ ],
+ "files_hash": "526e35c2ff1a82f02f565c4e5f61b05514621763",
+ "max_resolution": [
+  16384,
+  8192
+ ],
+ "sponsors": [
+  "10485422",
+  "3237733",
+  "32966849"
+ ],
+ "description": "Free 16K unclipped HDRI of a rocky mountain valley at dawn, soft pastel sunrise glow, partly cloudy sky, medium-contrast natural light with cool violet tones.",
+ "category_id": "8bc2e77f-89ff-5514-9fbe-dbb20af3d7a7",
+ "category": "Mountains & Hills/Valleys/Arid & Rocky Valleys",
+ "attributes": {
+  "time_of_day": "sunrise",
+  "weather": "partly_cloudy",
+  "light_type": "natural",
+  "contrast": "medium",
+  "backplates": true,
+  "environment": "outdoor",
+  "sky_view": "open"
+ },
+ "img_version": "53299e21",
+ "download_count": 454378,
+ "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/kiara_1_dawn.png?width=256&height=256&format=webp&v=53299e21"
+}

@@ -139,19 +139,24 @@ class Builder {
   }
 }
 
-/** Bark and leaf geometry of one species (deterministic). */
-export function buildTree(sp: TreeSpecies): { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry; bark_kind: Habit['bark'] } {
+/** Bark and leaf geometry of one species (deterministic). `detail`: 'near' (LOD0) or 'mid' (LOD1, ~4x fewer tris). */
+export function buildTree(sp: TreeSpecies, detail: 'near' | 'mid' = 'near'): { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry; bark_kind: Habit['bark'] } {
   if (sp === 'palm') return buildPalm(HABIT.palm);
   const h = HABIT[sp], R = rng(7919 * (sp.length + 3) + sp.charCodeAt(0) * 131);
+  const isMid = detail === 'mid';
   const B = new Builder(), L = new Builder();
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const radTrunk = isMid ? 6 : 10;
+  const radLimb = isMid ? 4 : 6;
+  const cardCount = isMid ? Math.max(120, Math.round(h.cards * 0.26)) : h.cards;
+  const cardScale = isMid ? 1.48 : 1.0;
   // trunk with a slight lean and flare
   const lean = V((R() - 0.5) * 0.15, 0, (R() - 0.5) * 0.15);
   const trunk = [V(0, 0, 0), V(lean.x * 0.3, h.trunkH * 0.35, lean.z * 0.3), V(lean.x * 0.7, h.trunkH * 0.7, lean.z * 0.7), V(lean.x, h.trunkH, lean.z)];
-  B.tube([V(0, 0, 0), V(0, 0.35, 0)], h.trunkR * 1.35, h.trunkR * 1.05, 10);
-  B.tube(trunk, h.trunkR, h.trunkR * 0.78, 10);
+  if (!isMid) B.tube([V(0, 0, 0), V(0, 0.35, 0)], h.trunkR * 1.35, h.trunkR * 1.05, radTrunk);
+  B.tube(trunk, h.trunkR, h.trunkR * 0.78, radTrunk);
   const top = trunk[trunk.length - 1].clone();
-  if (h.leader) B.tube([top, V(top.x, (h.crown.y0 + h.crown.y1) / 2, top.z), V(top.x * 1.2, h.crown.y1 - 0.4, top.z * 1.2)], h.trunkR * 0.78, 0.04, 7);
+  if (h.leader) B.tube([top, V(top.x, (h.crown.y0 + h.crown.y1) / 2, top.z), V(top.x * 1.2, h.crown.y1 - 0.4, top.z * 1.2)], h.trunkR * 0.78, 0.04, isMid ? 5 : 7);
   const tips: THREE.Vector3[] = [];
   const crownC = V(0, (h.crown.y0 + h.crown.y1) / 2, 0);
   for (let i = 0; i < h.limbs; i++) {
@@ -163,45 +168,45 @@ export function buildTree(sp: TreeSpecies): { bark: THREE.BufferGeometry; leaves
     const end = V(Math.cos(ang) * rr, ty, Math.sin(ang) * rr);
     const mid = start.clone().lerp(end, 0.5); mid.y += 0.5 - h.droop;
     const r0 = h.trunkR * (h.leader ? 0.38 : 0.58) * (0.85 + 0.3 * R());
-    B.tube([start, mid, end], r0, r0 * 0.4, 6);
-    // sub-branches and twigs towards the crown shell
-    for (let j = 0; j < 3; j++) {
+    B.tube([start, mid, end], r0, r0 * 0.4, radLimb);
+    // sub-branches and twigs towards the crown shell (reduced on LOD1 mid trees)
+    const subCount = isMid ? 1 : 3;
+    for (let j = 0; j < subCount; j++) {
       const s0 = start.clone().lerp(end, 0.45 + 0.25 * j);
       const a2 = ang + (R() - 0.5) * 1.4, y2 = s0.y + (R() - 0.25) * 1.6;
       const r2 = Math.max(0.4, crownR(h, y2) * (0.85 + 0.15 * R()));
       const e2 = V(Math.cos(a2) * r2, Math.max(h.crown.y0, Math.min(h.crown.y1, y2)), Math.sin(a2) * r2);
       const m2 = s0.clone().lerp(e2, 0.5); m2.y += 0.25 - h.droop * 0.6;
-      B.tube([s0, m2, e2], r0 * 0.45, 0.025, 5);
+      B.tube([s0, m2, e2], r0 * 0.45, 0.025, isMid ? 4 : 5);
       tips.push(e2);
     }
     tips.push(end);
   }
-  // Leaf clumps: at every branch tip, plus points on the crown shell (0.7-0.95 of the envelope) up to h.clumps, each joined to
-  // the nearest tip by a twig. Cards gather around the clump centres (denser at the core), face outward with scatter.
   const ext = h.crown.y1 - h.crown.y0;
+  const targetClumps = isMid ? Math.max(16, Math.round(h.clumps * 0.45)) : h.clumps;
   const clumps: { c: THREE.Vector3; r: number }[] = tips.map((t) => ({ c: t.clone(), r: 0.75 + 0.35 * R() }));
-  for (let k = 0; clumps.length < h.clumps && k < h.clumps * 40; k++) {
+  for (let k = 0; clumps.length < targetClumps && k < targetClumps * 40; k++) {
     const y = h.crown.y0 + ext * (0.05 + 0.92 * R()), cr = crownR(h, y);
     if (cr < 0.35) continue;
     const a = R() * Math.PI * 2, d = cr * (0.7 + 0.25 * R());
     const c = V(Math.cos(a) * d, y, Math.sin(a) * d);
     if (clumps.some((q) => q.c.distanceToSquared(c) < 0.8)) continue;
-    let near = tips[0], nd = Infinity;
-    for (const t of tips) { const dd = t.distanceToSquared(c); if (dd < nd) { nd = dd; near = t; } }
-    const mid = near.clone().lerp(c, 0.5); mid.y += 0.2 - h.droop * 0.4;
-    B.tube([near, mid, c], 0.035, 0.012, 4);
+    if (!isMid) {
+      let near = tips[0], nd = Infinity;
+      for (const t of tips) { const dd = t.distanceToSquared(c); if (dd < nd) { nd = dd; near = t; } }
+      const mid = near.clone().lerp(c, 0.5); mid.y += 0.2 - h.droop * 0.4;
+      B.tube([near, mid, c], 0.035, 0.012, 4);
+    }
     clumps.push({ c, r: 0.65 + 0.4 * R() });
   }
-  for (let n = 0; n < h.cards; n++) {
+  for (let n = 0; n < cardCount; n++) {
     const cl = clumps[n % clumps.length];
-    // a point in the clump (radius^0.7: denser towards the core), clamped into the crown envelope
     const u = R() * 2 - 1, th = R() * Math.PI * 2, rr = cl.r * Math.pow(R(), 0.7), sq = Math.sqrt(1 - u * u);
     const c = cl.c.clone().add(V(sq * Math.cos(th) * rr, u * rr * 0.8, sq * Math.sin(th) * rr));
     const out = c.clone().sub(V(0, (h.crown.y0 + h.crown.y1) / 2 - 0.6, 0)).normalize();
     const nrm = out.clone().add(V((R() - 0.5) * 1.1, (R() - 0.3) * 1.0, (R() - 0.5) * 1.1)).normalize();
-    // shade: clump interior and crown interior darker (light reaches the outer leaves)
     const inClump = rr / cl.r, cr = Math.max(0.3, crownR(h, c.y)), inCrown = Math.min(1, Math.hypot(c.x, c.z) / cr);
-    L.card(c, nrm, R() * Math.PI * 2, h.cardSize * (0.8 + 0.4 * R()), h.cell, crownC, 0.35 + 0.35 * inClump + 0.3 * inCrown);
+    L.card(c, nrm, R() * Math.PI * 2, h.cardSize * cardScale * (0.8 + 0.4 * R()), h.cell, crownC, 0.35 + 0.35 * inClump + 0.3 * inCrown);
   }
   return { bark: B.geometry(), leaves: L.geometry(), bark_kind: h.bark };
 }

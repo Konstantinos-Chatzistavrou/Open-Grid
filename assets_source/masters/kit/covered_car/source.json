@@ -1,0 +1,24 @@
+{
+  "name": "Covered Car",
+  "url": "https://polyhaven.com/a/covered_car",
+  "author": "MP",
+  "licence": "CC0-1.0",
+  "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "downloaded": "2026-12-19",
+  "master_release": "kit-masters-v1",
+  "files": [
+    "covered_car.bin",
+    "covered_car_1k.gltf",
+    "textures/covered_car_arm_1k.jpg",
+    "textures/covered_car_diff_1k.jpg",
+    "textures/covered_car_nor_gl_1k.jpg"
+  ],
+  "sha256": {
+    "covered_car.bin": "dcbd7bf82d415e30d02c3e7056013b44729de7b712868b5ab9bf29f2b3b8bc57",
+    "covered_car_1k.gltf": "80b210b08673833a8085812b9ee71286213b2af92654886e5a1a368977265aa7",
+    "textures/covered_car_arm_1k.jpg": "e77f73234311701dd8088ec572e61d4ec7838bd28e9ea13ffe5e28f79da8e085",
+    "textures/covered_car_diff_1k.jpg": "c4616a5c7c1327e4bc127b600e59d9dcb2123f8926f1570a1ca4a068d97f4d34",
+    "textures/covered_car_nor_gl_1k.jpg": "6769694abe28c53e5c35ad1cefdd462b56416e7d89a6bcf5a9d9f6c922b46d05"
+  },
+  "notes": "Poly Haven 3D photogrammetry model (1k glTF master); simplified (ratio=0.15), Meshopt-packed and KTX2-compressed for web runtime."
+}

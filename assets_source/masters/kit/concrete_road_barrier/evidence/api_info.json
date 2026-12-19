@@ -1,0 +1,62 @@
+{
+  "attributes": {
+    "condition": [
+      "weathered"
+    ],
+    "lods": true,
+    "material": [
+      "concrete",
+      "metal"
+    ]
+  },
+  "authors": {
+    "Amal Kumar": "All"
+  },
+  "categories": [
+    "industrial",
+    "structures",
+    "collection: hidden_alley"
+  ],
+  "category": "Industrial & Infrastructure/Traffic & Safety/Road Barriers",
+  "category_id": "94693eae-944f-56f4-9456-e7315e67cf46",
+  "collections": [
+    "hidden_alley"
+  ],
+  "date_published": 1692316800,
+  "description": "Free 8K model, weathered concrete road barrier with chipped black-and-white checker paint, dirt streaks, eroded rough edges and rusted metal lifting loops.",
+  "dimensions": [
+    1545.3570485115051,
+    640.9457623958588,
+    835.279269143939
+  ],
+  "donated": true,
+  "download_count": 19618,
+  "files_hash": "bc3dfafc1abfc83dfa19710745d6f0beba9d2368",
+  "img_version": "2d7473f3",
+  "info": null,
+  "lods": true,
+  "max_resolution": [
+    8192,
+    8192
+  ],
+  "name": "Concrete Road Barrier",
+  "polycount": 80776,
+  "sponsors": [
+    "146648879"
+  ],
+  "staging": null,
+  "tags": [
+    "road barrier",
+    "traffic barrier",
+    "safety barrier",
+    "wall",
+    "road",
+    "road block",
+    "blockade",
+    "partition",
+    "infrastructure"
+  ],
+  "texel_density": 3727.608964011354,
+  "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/concrete_road_barrier.png?width=256&height=256&format=webp&v=2d7473f3",
+  "type": 2
+}

@@ -1,0 +1,16 @@
+{
+  "name": "Asphalt 016",
+  "url": "https://ambientcg.com/a/Asphalt016",
+  "author": "Lennart Demes (ambientCG)",
+  "licence": "CC0-1.0",
+  "licence_url": "https://ambientcg.com/license",
+  "downloaded": "2026-12-19",
+  "files": [
+    "Asphalt016_2K-JPG.zip"
+  ],
+  "notes": "ambientCG PBR material (2K-JPG, 28.3 MB zip) via official v2 API; licence verified CC0 1.0 on 2026-12-19 (evidence/). Master stored on GitHub release kit-masters-v2 (gitignored).",
+  "sha256": {
+    "Asphalt016_2K-JPG.zip": "0abcec2c41797d4531bacdd8684de9e938486f59b72f4c7930d875f25258c526"
+  },
+  "master_release": "kit-masters-v2"
+}

@@ -1,0 +1,59 @@
+{
+  "attributes": {
+    "condition": [
+      "weathered"
+    ],
+    "lods": true,
+    "material": [
+      "stone"
+    ]
+  },
+  "authors": {
+    "Greg Zaal": "Photography",
+    "Rico Cilliers": "modeling"
+  },
+  "categories": [
+    "nature",
+    "rocks",
+    "collection: namaqualand"
+  ],
+  "category": "Nature/Rocks & Stone/Desert Boulders",
+  "category_id": "c6a45865-4d6c-5d8e-95fd-e5c3a03d3abf",
+  "collections": [
+    "namaqualand"
+  ],
+  "date_published": 1728345600,
+  "description": "Free 8K model of Namaqualand boulders - realistic Karoo sandstone rocks with layered, weathered surfaces, perfect for desert, geological, and landscaping scenes.",
+  "dimensions": [
+    2533.2456827163696,
+    1234.761118888855,
+    883.3709806203842
+  ],
+  "download_count": 49117,
+  "files_hash": "a8226fbda59ed50a4686c9354fdb3d4eea061706",
+  "img_version": "25de3813",
+  "lods": true,
+  "max_resolution": [
+    8192,
+    8192
+  ],
+  "name": "Namaqualand Boulder 02",
+  "polycount": 183681,
+  "sponsors": [
+    "121968951"
+  ],
+  "staging": null,
+  "tags": [
+    "karoo",
+    "desert",
+    "south africa",
+    "boulders",
+    "rocks",
+    "geological",
+    "rock",
+    "landscaping"
+  ],
+  "texel_density": 2361.4387234162673,
+  "thumbnail_url": "https://cdn.polyhaven.com/asset_img/thumbs/namaqualand_boulder_02.png?width=256&height=256&format=webp&v=25de3813",
+  "type": 2
+}

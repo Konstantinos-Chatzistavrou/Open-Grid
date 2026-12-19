@@ -48,6 +48,9 @@ const EXH = /exhaust|tailpipe|muffler/i;
 export interface CarVisualConfig extends DamageVisualConfig {
   model: string;
   lod_model: string;
+  /** Optional dedicated LOD1/LOD2 glTF paths (Stage 2 multi-tier vehicle LODs; falls back cleanly to lod_model). */
+  lod1_model?: string;
+  lod2_model?: string;
   cg_in_model_m: [number, number, number];
   wheel_nodes: { fl: string; fr: string; rl: string; rr: string };
   /** driver's hip point in model space (x = left, y = up, z = forward) and figure scale */
@@ -138,6 +141,185 @@ function metallicFlake() {
   flakeTex.anisotropy = 4;
   flakeTex.needsUpdate = true;
   return flakeTex;
+}
+
+/**
+ * De-branded high-performance tyre tread & vulcanized rubber micro-grain detail normal map (256x256 tileable).
+ * Adds crisp diagonal water-evacuation grooves, circumferential ribs, and sidewall rubber grain without extra polygons.
+ */
+let tyreNormalTex: THREE.DataTexture | null = null;
+function tyreDetailNormal() {
+  if (tyreNormalTex) return tyreNormalTex;
+  const N = 256, h = new Float32Array(N * N);
+  let seed = 424242;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let y = 0; y < N; y++) {
+    const v = y / N;
+    for (let x = 0; x < N; x++) {
+      const u = x / N;
+      // 3 main circumferential rain grooves + asymmetric V-chevron sipes + fine vulcanized rubber micro-grain
+      const g1 = Math.abs(u - 0.25) < 0.032 ? -0.85 : 0;
+      const g2 = Math.abs(u - 0.50) < 0.036 ? -0.95 : 0;
+      const g3 = Math.abs(u - 0.75) < 0.032 ? -0.85 : 0;
+      const side = u < 0.5 ? 1 : -1;
+      const diag = ((v * 14 + side * u * 3.4) % 1 + 1) % 1;
+      const sipe = diag < 0.14 ? -0.58 * Math.sin((diag / 0.14) * Math.PI) : 0;
+      const grain = (rnd() - 0.5) * 0.14;
+      h[y * N + x] = Math.min(g1, g2, g3) + sipe * 0.65 + grain;
+    }
+  }
+  const px = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)];
+    const dy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
+    const nx = -dx * 2.4, ny = -dy * 2.4, l = Math.hypot(nx, ny, 1), i = (y * N + x) * 4;
+    px[i] = (nx / l * 0.5 + 0.5) * 255;
+    px[i + 1] = (ny / l * 0.5 + 0.5) * 255;
+    px[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+    px[i + 3] = 255;
+  }
+  tyreNormalTex = new THREE.DataTexture(px, N, N, THREE.RGBAFormat);
+  tyreNormalTex.wrapS = tyreNormalTex.wrapT = THREE.RepeatWrapping;
+  tyreNormalTex.repeat.set(6, 6);
+  tyreNormalTex.generateMipmaps = true;
+  tyreNormalTex.minFilter = THREE.LinearMipmapLinearFilter;
+  tyreNormalTex.magFilter = THREE.LinearFilter;
+  tyreNormalTex.anisotropy = 8;
+  tyreNormalTex.needsUpdate = true;
+  return tyreNormalTex;
+}
+
+/**
+ * 2x2 twill automotive carbon-fiber weave albedo + detail normal maps (128x128 tileable).
+ * Applied cleanly to any `carbon` material lacking embedded textures (zero extra polygons).
+ */
+let carbonMapsCache: { map: THREE.DataTexture; normalMap: THREE.DataTexture } | null = null;
+function carbonWeaveMaps() {
+  if (carbonMapsCache) return carbonMapsCache;
+  const N = 128;
+  const col = new Uint8Array(N * N * 4);
+  const h = new Float32Array(N * N);
+  const cell = 8; // 8 px per fiber tow -> 4x4 twill repeat = 32 px -> 4 full repeats per 128 px
+  for (let y = 0; y < N; y++) {
+    const cy = Math.floor(y / cell), ly = (y % cell) / cell;
+    for (let x = 0; x < N; x++) {
+      const cx = Math.floor(x / cell), lx = (x % cell) / cell;
+      const phase = (cx + cy) & 3;
+      const warp = phase < 2; // 2-over-2 twill pattern
+      const profile = warp ? Math.sin(lx * Math.PI) : Math.sin(ly * Math.PI);
+      const cross = warp ? Math.sin(ly * Math.PI) : Math.sin(lx * Math.PI);
+      const relief = (0.35 + 0.65 * profile) * (0.72 + 0.28 * cross);
+      h[y * N + x] = relief;
+      const shade = warp ? 26 + relief * 28 : 16 + relief * 20;
+      const i = (y * N + x) * 4;
+      col[i] = Math.round(shade);
+      col[i + 1] = Math.round(shade * 1.02);
+      col[i + 2] = Math.round(shade * 1.07);
+      col[i + 3] = 255;
+    }
+  }
+  const nor = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)];
+    const dy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
+    const nx = -dx * 2.2, ny = -dy * 2.2, l = Math.hypot(nx, ny, 1), i = (y * N + x) * 4;
+    nor[i] = (nx / l * 0.5 + 0.5) * 255;
+    nor[i + 1] = (ny / l * 0.5 + 0.5) * 255;
+    nor[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+    nor[i + 3] = 255;
+  }
+  const map = new THREE.DataTexture(col, N, N, THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(18, 18);
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+
+  const normalMap = new THREE.DataTexture(nor, N, N, THREE.RGBAFormat);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(18, 18);
+  normalMap.generateMipmaps = true;
+  normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  normalMap.magFilter = THREE.LinearFilter;
+  normalMap.anisotropy = 8;
+  normalMap.needsUpdate = true;
+
+  carbonMapsCache = { map, normalMap };
+  return carbonMapsCache;
+}
+
+/**
+ * Cross-drilled & radially slotted brushed-steel ventilated brake rotor maps (256x256).
+ * Preserves live thermal incandescence (`rotorGlow`) while giving rotors realistic close-up mechanical detail.
+ */
+let rotorMapsCache: { map: THREE.DataTexture; normalMap: THREE.DataTexture } | null = null;
+function brakeRotorMaps() {
+  if (rotorMapsCache) return rotorMapsCache;
+  const N = 256;
+  const col = new Uint8Array(N * N * 4);
+  const h = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) {
+    const dy = (y / (N - 1)) * 2 - 1;
+    for (let x = 0; x < N; x++) {
+      const dx = (x / (N - 1)) * 2 - 1;
+      const r = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      // Concentric pad-wear lathe grooves + 10 curved ventilation slots + 4-row cross-drilled cooling holes
+      const brushed = 0.5 + 0.5 * Math.sin(r * 210) * 0.6 + 0.25 * Math.sin(r * 92);
+      const inBand = r > 0.44 && r < 0.94;
+      let hole = 0;
+      let slot = 0;
+      if (inBand) {
+        const sector = ((ang / (Math.PI * 2)) * 10 + 10) % 1;
+        const curved = ((sector - (r - 0.44) * 0.55) % 1 + 1) % 1;
+        if (curved < 0.038) slot = 1;
+        for (const hr of [0.54, 0.66, 0.78, 0.88]) {
+          const ha = ((ang + hr * 1.15) / (Math.PI * 2) * 18 + 18) % 1;
+          const d = Math.hypot((r - hr) * 1.1, (ha - 0.5) * 0.22);
+          if (d < 0.026) hole = 1;
+        }
+      }
+      const recessed = Math.max(hole, slot * 0.85);
+      h[y * N + x] = (inBand ? brushed * 0.22 : 0.05) - recessed * 0.95;
+      const baseLum = r < 0.42 ? 58 : inBand ? 148 + brushed * 32 : 90;
+      const lum = Math.round(baseLum * (1 - recessed * 0.78));
+      const i = (y * N + x) * 4;
+      col[i] = lum;
+      col[i + 1] = Math.min(255, Math.round(lum * 1.01));
+      col[i + 2] = Math.min(255, Math.round(lum * 1.04));
+      col[i + 3] = 255;
+    }
+  }
+  const nor = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)];
+    const dy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
+    const nx = -dx * 3.0, ny = -dy * 3.0, l = Math.hypot(nx, ny, 1), i = (y * N + x) * 4;
+    nor[i] = (nx / l * 0.5 + 0.5) * 255;
+    nor[i + 1] = (ny / l * 0.5 + 0.5) * 255;
+    nor[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+    nor[i + 3] = 255;
+  }
+  const map = new THREE.DataTexture(col, N, N, THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+
+  const normalMap = new THREE.DataTexture(nor, N, N, THREE.RGBAFormat);
+  normalMap.generateMipmaps = true;
+  normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  normalMap.magFilter = THREE.LinearFilter;
+  normalMap.anisotropy = 4;
+  normalMap.needsUpdate = true;
+
+  rotorMapsCache = { map, normalMap };
+  return rotorMapsCache;
 }
 
 /**
@@ -345,16 +527,16 @@ export function setupCarMaterials(model: THREE.Object3D, cfg: CarVisualConfig, p
         if (!glassMat) {
           glassMat = new THREE.MeshPhysicalMaterial({
             name: 'glass',
-            color: new THREE.Color(0x06080c),
+            color: new THREE.Color(0x070a10),
             transparent: true,
-            opacity: 0.64,
-            roughness: 0.015,
-            metalness: 0.04,
+            opacity: 0.56,
+            roughness: 0.012,
+            metalness: 0.05,
             ior: 1.52,
-            specularIntensity: 1.0,
+            specularIntensity: 1.05,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.01,
-            envMapIntensity: 1.9,
+            clearcoatRoughness: 0.008,
+            envMapIntensity: 2.05,
             depthWrite: false,
           });
         }
@@ -364,19 +546,20 @@ export function setupCarMaterials(model: THREE.Object3D, cfg: CarVisualConfig, p
       if (mat.name === 'carbon') {
         if (!carbonMat) {
           const std = mat as THREE.MeshStandardMaterial;
+          const cw = (!std.map && !std.normalMap) ? carbonWeaveMaps() : null;
           carbonMat = new THREE.MeshPhysicalMaterial({
             name: 'carbon',
-            color: std.color ? std.color.clone() : new THREE.Color(0x101215),
-            map: std.map ?? null,
-            normalMap: std.normalMap ?? null,
-            normalScale: std.normalScale ? std.normalScale.clone() : new THREE.Vector2(0.4, 0.4),
+            color: std.color ? std.color.clone() : new THREE.Color(cw ? 0xffffff : 0x101215),
+            map: std.map ?? cw?.map ?? null,
+            normalMap: std.normalMap ?? cw?.normalMap ?? null,
+            normalScale: std.normalMap ? std.normalScale.clone() : new THREE.Vector2(0.45, 0.45),
             roughnessMap: std.roughnessMap ?? null,
             aoMap: std.aoMap ?? null,
-            metalness: 0.24,
-            roughness: 0.28,
-            clearcoat: 0.82,
-            clearcoatRoughness: 0.06,
-            envMapIntensity: 1.35,
+            metalness: 0.28,
+            roughness: 0.25,
+            clearcoat: 0.90,
+            clearcoatRoughness: 0.045,
+            envMapIntensity: 1.45,
           });
           carbonMat.userData.aero = installAero(carbonMat);      // garage aero finishes
         }
@@ -388,22 +571,54 @@ export function setupCarMaterials(model: THREE.Object3D, cfg: CarVisualConfig, p
         std.color?.setHex(0xf2f6ff);
         std.metalness = 1.0;
         std.roughness = 0.015;
-        std.envMapIntensity = 1.8;
-      } else if (/^tyre/i.test(mat.name)) {
+        std.envMapIntensity = 1.85;
+      } else if (/^tyre|^tire/i.test(mat.name)) {
         const std = mat as THREE.MeshStandardMaterial;
         if (std.color && std.color.r < 0.025) std.color.setRGB(0.036, 0.038, 0.042);
         std.metalness = 0.0;
-        std.roughness = Math.min(Math.max(std.roughness ?? 0.78, 0.68), 0.82);
+        std.roughness = Math.min(Math.max(std.roughness ?? 0.78, 0.70), 0.84);
+        if (!std.normalMap) {
+          std.normalMap = tyreDetailNormal();
+          std.normalScale = new THREE.Vector2(0.55, 0.55);
+        }
+        std.envMapIntensity = 0.85;
       } else if (/^rim/i.test(mat.name)) {
         const std = mat as THREE.MeshStandardMaterial;
-        std.metalness = Math.max(std.metalness ?? 0.9, 0.88);
-        std.roughness = Math.min(std.roughness ?? 0.22, 0.24);
-        std.envMapIntensity = 1.5;
-      } else if (mat.name === 'disc') {
+        std.metalness = Math.max(std.metalness ?? 0.92, 0.90);
+        std.roughness = Math.min(std.roughness ?? 0.20, 0.22);
+        std.envMapIntensity = 1.65;
+      } else if (mat.name === 'disc' || /^brake_?disc|^rotor/i.test(mat.name)) {
         const std = mat as THREE.MeshStandardMaterial;
-        std.metalness = 0.92;
-        std.roughness = 0.26;
-        std.envMapIntensity = 1.35;
+        std.metalness = 0.94;
+        std.roughness = 0.24;
+        std.envMapIntensity = 1.50;
+        if (!std.map && !std.normalMap) {
+          const rm = brakeRotorMaps();
+          std.map = rm.map;
+          std.normalMap = rm.normalMap;
+          std.normalScale = new THREE.Vector2(0.6, 0.6);
+        }
+      } else if (/^caliper/i.test(mat.name)) {
+        const phys = mat as THREE.MeshPhysicalMaterial;
+        phys.metalness = Math.max(phys.metalness ?? 0.45, 0.45);
+        phys.roughness = Math.min(phys.roughness ?? 0.28, 0.28);
+        if ('clearcoat' in phys) {
+          phys.clearcoat = 0.78;
+          phys.clearcoatRoughness = 0.12;
+        }
+        if (!phys.normalMap) {
+          phys.normalMap = orangePeel();
+          phys.normalScale = new THREE.Vector2(0.08, 0.08);
+        }
+        phys.envMapIntensity = 1.4;
+      } else if (/lens|headlight_glass|lamp_glass/i.test(mat.name)) {
+        const phys = mat as THREE.MeshPhysicalMaterial;
+        phys.roughness = Math.min(phys.roughness ?? 0.03, 0.03);
+        if ('clearcoat' in phys) {
+          phys.clearcoat = 1.0;
+          phys.clearcoatRoughness = 0.015;
+        }
+        phys.envMapIntensity = 1.9;
       }
       if (mat.name === 'light_beam') m.visible = false;   // fake beams: replaced by real spot lights
     });
