@@ -301,9 +301,11 @@ function facadeGraph() {
     const rpDiff = texture(rp.diff, uvRP).rgb;
     const roughPlast = smoothstep(0.40, 0.72, era);
     const plDiff = mix(spDiff, rpDiff, roughPlast);
-    const plAo = mix(float(0.92), stArm.r, roughPlast.mul(0.45));
+    const plAo = mix(float(0.94), float(0.86), roughPlast);
     const plRough = mix(float(0.76), float(0.92), roughPlast);
-    const plNor = mix(vec3(0.5, 0.5, 1.0), stNor, mix(0.2, 0.55, roughPlast));
+    // Keep plaster normals flat-neutral here (fine stucco micro-grain is added via close-range detail bump below)
+    // instead of leaking coarse stone-wall block joints onto smooth stucco/rendered facades.
+    const plNor = vec3(0.5, 0.5, 1.0);
     const nonBrickDiff = mix(stDiff, plDiff, plasterW);
     const nonBrickAo = mix(stArm.r, plAo, plasterW);
     const nonBrickRough = mix(stArm.g, plRough, plasterW);
@@ -430,19 +432,24 @@ function facadeGraph() {
     return mix(eU, eG, g);
   })();
 
-  // ---- 3D World-Space Exterior Architectural Glass Reflections -----------------------------------------------------------------------
+  // ---- 3D World-Space Exterior Architectural Glass Reflections (Time-of-Day Aware: Day Sky + Golden Hour + Night Neon) --------------
   const paneWarp = sin(fx.mul(3.14159)).mul(sin(wl.mul(3.14159))).mul(h2.sub(0.5)).mul(0.06);
   const Nglass = Nw.add(Tw.mul(paneWarp.mul(0.12))).normalize();
   const R = reflect(V, Nglass);
-  const fres = clamp(float(0.06).add(pow(float(1).sub(clamp(dot(V.negate(), Nglass), 0, 1)), 4.0).mul(0.65)), 0, 1);
-  // Smooth 3D Manhattan night sky + warm streetlamp horizon reflection along reflected ray R (no hard checkerboard!)
+  const fres = clamp(float(0.06).add(pow(float(1).sub(clamp(dot(V.negate(), Nglass), 0, 1)), 4.0).mul(0.68)), 0, 1);
+  const nightW = facadeNight;
+  const dayW = float(1).sub(nightW);
   const horizonBand = smoothstep(-0.22, 0.04, R.y).mul(float(1).sub(smoothstep(0.02, 0.38, R.y)));
   const neonBand = sin(R.x.mul(5.5).add(R.z.mul(6.5))).mul(0.5).add(0.5);
-  const horizonCol = mix(v3(0.42, 0.24, 0.12), v3(0.18, 0.34, 0.55), neonBand);
-  const skyEnv = mix(v3(0.04, 0.05, 0.08), v3(0.015, 0.025, 0.055), clamp(R.y.mul(2.0).add(0.2), 0, 1));
-  const envReflCol = skyEnv.add(horizonCol.mul(horizonBand).mul(0.55));
+  const nightHorizon = mix(v3(0.42, 0.24, 0.12), v3(0.18, 0.34, 0.55), neonBand);
+  const nightSkyEnv = mix(v3(0.04, 0.05, 0.08), v3(0.015, 0.025, 0.055), clamp(R.y.mul(2.0).add(0.2), 0, 1))
+    .add(nightHorizon.mul(horizonBand).mul(0.55));
+  // Crisp daytime sky & sunlit cloud band reflection on glass towers and shopfronts
+  const daySkyEnv = mix(v3(0.55, 0.68, 0.84), v3(0.18, 0.38, 0.72), clamp(R.y.mul(1.8).add(0.15), 0, 1))
+    .add(v3(0.75, 0.72, 0.66).mul(horizonBand).mul(0.42));
+  const envReflCol = mix(daySkyEnv, nightSkyEnv, nightW);
   const glassMask = mix(win, shopGlass.mul(float(1).sub(shut)), gAA);
-  const refl = envReflCol.mul(fres).mul(mix(0.35, 1.15, k3)).mul(glassMask);
+  const refl = envReflCol.mul(fres).mul(mix(0.38, 1.18, k3)).mul(glassMask).mul(mix(0.55, 1.0, nightW).add(dayW.mul(0.28)));
 
   // ---- Compose + Physical Normal Map Relief ------------------------------------------------------------------------------------------
   const glassKind = mix(v3(0.012, 0.016, 0.024), tint.mul(0.85), k3);
@@ -479,17 +486,20 @@ function facadeGraph() {
   const flood = v3(1.0, 0.74, 0.46).mul(isMon).mul(mix(float(0.16), float(0.05), smoothstep(0.0, 90.0, v))).mul(tint.add(0.15));
   const extEmissive = emissiveSplit.mul(night).mul(float(1).sub(balcony.mul(0.75))).add(flood.mul(night))
     .add(glow.mul(night)).add(crownGlow.mul(night)).add(faaBeacon.mul(night)).add(refl.mul(night.mul(0.85).add(0.25)));
-  const extColor = albedo.mul(ao.mul(aoG));
+  const extColor = albedo.mul(ao.mul(aoG)).mul(mix(0.84, 1.0, smoothstep(0.0, 1.35, v)));
   const wallRoughBase = kitWallRough ? mix(mix(0.88, 0.68, float(1).sub(isBrick)), kitWallRough, mfade.mul(0.85)) : mix(0.88, 0.68, float(1).sub(isBrick));
   const extRough = mix(wallRoughBase, mix(0.09, 0.035, k3), winMask);
   const extMetal = mix(float(0.0), mix(0.22, 0.45, k3), winMask);
 
-  const hUpper = stoneMix.mul(0.35).sub(joint.mul(0.24)).sub(win.mul(0.45)).add(rail.add(munt).mul(0.22)).add(paneWarp.mul(win));
-  const hGround = cornice.mul(0.38).sub(shopGlass.mul(0.42)).add(shut.mul(ribs).mul(0.25)).add(sign.mul(0.18));
+  // Close-range masonry/plaster micro-grain detail normal (<28 m, zero extra polygons)
+  const detailFade = float(1).sub(smoothstep(10.0, 28.0, dist)).mul(float(1).sub(winMask));
+  const microGrain = hash12(floor(U.mul(22.0))).mul(0.55).add(hash12(floor(U.mul(48.0))).mul(0.45));
+  const hUpper = stoneMix.mul(0.38).sub(joint.mul(0.26)).sub(win.mul(0.48)).add(rail.add(munt).mul(0.24)).add(paneWarp.mul(win)).add(microGrain.mul(detailFade).mul(0.16));
+  const hGround = cornice.mul(0.42).sub(shopGlass.mul(0.46)).add(shut.mul(ribs).mul(0.28)).add(sign.mul(0.18)).add(microGrain.mul(detailFade).mul(0.14));
   const heightField = mix(hUpper, hGround, gAA);
-  const procNormal: any = bumpMap(heightField, dfade.mul(0.52));
+  const procNormal: any = bumpMap(heightField, dfade.mul(0.56));
   const scanNormal: any = kitWallNor ? normalMap(kitWallNor, vec2(mfade.mul(0.75), mfade.mul(0.75))) : null;
-  const wallBlend = float(1).sub(winMask).mul(mfade).mul(float(1).sub(k3.mul(0.8)));
+  const wallBlend = float(1).sub(winMask).mul(mfade).mul(float(1).sub(k3.mul(0.8))).mul(float(1).sub(plasterW.mul(0.72)));
   const normal = scanNormal ? normalize(mix(procNormal, scanNormal, wallBlend) as any) : procNormal;
 
   return { color: extColor, emissive: extEmissive, rough: extRough, metal: extMetal, normal };

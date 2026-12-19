@@ -17,6 +17,7 @@ import { attribute, instancedBufferAttribute, instanceIndex, hash, uv, float, ve
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
+import { HiFiStreetDressing } from './hifiProps';
 import { instanceSlots } from '../instancing';
 import { PROP_DETAIL_LAYER } from '../../fx/roadReflections';
 
@@ -570,6 +571,7 @@ const _inv = new THREE.Quaternion(), _quat2 = new THREE.Quaternion(), _axis = ne
 export class NycProps {
   readonly root = new THREE.Group();
   readonly signs: NycSigns;
+  private readonly hifi: HiFiStreetDressing;
   readonly meshes: THREE.Mesh[] = [];
   private sets: Record<string, InstanceSet> = {};
   private pools: THREE.InstancedMesh;
@@ -727,6 +729,10 @@ export class NycProps {
 
     this.signs = new NycSigns(this.root);
     this.meshes.push(this.signs.set.mesh);
+    this.hifi = new HiFiStreetDressing(this.root, {
+      hydrant: this.sets.hydrant?.mesh,
+      waste: this.sets.waste?.mesh,
+    });
     // Strip high-poly trees, small sidewalk clutter, pools, steam, shards & sparks out of planar road reflections
     // and cubemap reflection probes (Layer 2: drawn in main view & rear-view mirror, skipped on Layer-0 reflection passes).
     // Streetlamps, traffic signals, subway/bus/kiosk glow, and neon signs stay on Layer 0 so wet asphalt reflects them.
@@ -868,8 +874,14 @@ export class NycProps {
   }
 
   setTileBuildings(key: string, boxes: BuildingColliderBox[] | undefined, z = 0) {
-    if (!boxes || !boxes.length) { this.tileBuildings.delete(key); return; }
+    if (!boxes || !boxes.length) {
+      this.tileBuildings.delete(key);
+      this.hifi.removeTile(key);
+      return;
+    }
     this.tileBuildings.set(key, { z, boxes });
+    this.hifi.setHeightProvider(this.heightAt);
+    this.hifi.setTileBuildings(key, boxes, z);
     this.cullTreesInBuildings(key);
   }
 
@@ -972,6 +984,7 @@ export class NycProps {
     for (const s of Object.values(this.sets)) s.remove(key);
     this.steamSet.remove(key);
     this.signs.removeTile(key);
+    this.hifi.removeTile(key);
     this.tileLights.delete(key);
     this.tilePoles.delete(key);
     this.tileTrees.delete(key);
@@ -984,6 +997,7 @@ export class NycProps {
     for (const s of Object.values(this.sets)) s.flush(hide);
     this.steamSet.flush(hide);
     this.signs.flush(hide);
+    this.hifi.flush(hide);
     if (lampDirty && hi >= lo) {
       // the pools mirror the lamp slots: copy and upload only the slots written since the last flush (the whole 6,000-slot
       // buffer was 384 KB per tile load, and per frame while a knocked-down lamp post falls)
@@ -1582,6 +1596,7 @@ export class NycProps {
     this.debrisMesh.removeFromParent(); this.debrisMesh.geometry.dispose(); (this.debrisMesh.material as THREE.Material).dispose();
     this.sparkMesh.removeFromParent(); this.sparkMesh.geometry.dispose(); (this.sparkMesh.material as THREE.Material).dispose();
     this.signs.dispose();
+    this.hifi.dispose();
     for (const s of this.lights) { s.light.removeFromParent(); s.light.dispose?.(); }
     this.root.removeFromParent();
     this.lights.length = 0;
