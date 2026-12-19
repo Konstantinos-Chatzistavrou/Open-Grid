@@ -2,6 +2,7 @@
 // The damage maths itself (the two-layer energy model of core/src/damage.cpp) is in coreDamageSim.ts, which has no three.js in it
 // so Node can test it against the C++ core (web/tools/damage_parity.mjs). Re-exported here so existing imports keep working.
 import * as THREE from 'three/webgpu';
+import type { Damage } from './physics/core';
 import { Dents } from './scene/dents';
 import { Particles } from './scene/damage';
 import { materialsOf } from './scene/city';
@@ -28,19 +29,22 @@ export interface RoadObstacle {
   isBlock?: boolean;
 }
 
-/** Shared instanced smoke + spark pool for all AI racers and Police Interceptors (only 2 draw calls total for the entire city!). */
+/** Shared instanced smoke + fire + spark pool for all AI racers, Police Interceptors, and crashed traffic (3 draw calls total for the entire city!). */
 export class SharedDamageVfx {
   readonly smoke: Particles;
+  readonly fire: Particles;
   readonly sparks: Particles;
   private tmpPos = new THREE.Vector3();
   private tmpVel = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
-    this.smoke = new Particles(140, { additive: false, gravity: 1.4, grow: 1.8, drag: 1.4, style: 'smoke', opacity: 0.65 });
+    this.smoke = new Particles(180, { additive: false, gravity: 1.4, grow: 1.8, drag: 1.4, style: 'smoke', opacity: 0.68 });
     this.smoke.color.setHex(0x8a929e);
-    this.sparks = new Particles(120, { additive: true, gravity: -9.8, grow: -0.4, drag: 1.8, style: 'soft' });
+    this.fire = new Particles(90, { additive: true, gravity: 2.2, grow: 0.45, drag: 1.5, style: 'fire', heat: 1.15, opacity: 0.9 });
+    this.fire.color.setHex(0xffffff);
+    this.sparks = new Particles(150, { additive: true, gravity: -9.8, grow: -0.4, drag: 1.8, style: 'soft' });
     this.sparks.color.setHex(0xffc966);
-    scene.add(this.smoke.sprite, this.sparks.sprite);
+    scene.add(this.smoke.sprite, this.fire.sprite, this.sparks.sprite);
   }
 
   emitSparks(worldPos: THREE.Vector3, count: number, intensity = 1) {
@@ -65,13 +69,24 @@ export class SharedDamageVfx {
     this.smoke.emit(worldPos, this.tmpVel, 1.2 + Math.random() * 0.9, dark ? 0.65 : 0.48);
   }
 
+  emitHoodFire(worldPos: THREE.Vector3, intensity = 1) {
+    this.tmpPos.copy(worldPos).addScaledVector(
+      this.tmpVel.set(Math.random() - 0.5, Math.random() * 0.15, Math.random() - 0.5),
+      0.32,
+    );
+    this.tmpVel.set((Math.random() - 0.5) * 0.6, 1.6 + Math.random() * 1.4, (Math.random() - 0.5) * 0.6);
+    this.fire.emit(this.tmpPos, this.tmpVel, 0.38 + Math.random() * 0.32, (0.42 + Math.random() * 0.32) * Math.max(0.45, intensity));
+  }
+
   update(dt: number) {
     this.smoke.update(dt);
+    this.fire.update(dt);
     this.sparks.update(dt);
   }
 
   clear() {
     this.smoke.clear();
+    this.fire.clear();
     this.sparks.clear();
   }
 }
@@ -85,6 +100,10 @@ export class VehicleDamageRig {
   readonly dents = new Dents();
   readonly hoodLocal = new THREE.Vector3(0, 0.82, 1.45);
   private smokeAcc = 0;
+  private fireAcc = 0;
+  private lastCoreImpacts = 0;
+  private coreHeadlightsBroken = false;
+  private coreHeadlightFlickerT = 0;
   private tmpWorld = new THREE.Vector3();
   private tmpLocal = new THREE.Vector3();
 
@@ -153,6 +172,74 @@ export class VehicleDamageRig {
     }
   }
 
+  /**
+   * Sync GPU vertex dents, zone crush, sparks, and headlight failure directly from C++20 `rs_core` Damage
+   * (exact 1:1 parity with the player's DamageVisuals). `cgInModel` maps CG-origin `d.lastPoint` to model space.
+   * Returns `true` if a new impact was registered.
+   */
+  syncCoreDamage(
+    d: Damage,
+    dt: number,
+    cgInModel: THREE.Vector3,
+    modelObj: THREE.Object3D,
+    carRoot: THREE.Object3D,
+    vfx?: SharedDamageVfx | null,
+  ): boolean {
+    if (this.coreHeadlightFlickerT > 0) {
+      this.coreHeadlightFlickerT = Math.max(0, this.coreHeadlightFlickerT - dt);
+    }
+    if (!this.coreHeadlightsBroken && (d.crush[0] >= CORE_DAMAGE_PARAMS.lightsCrush || (d.lastZone === 0 && d.lastKj >= CORE_DAMAGE_PARAMS.headlightKj))) {
+      this.coreHeadlightsBroken = true;
+      this.coreHeadlightFlickerT = CORE_DAMAGE_PARAMS.flickerS;
+    }
+
+    let newHit = false;
+    if (d.impacts > this.lastCoreImpacts) {
+      this.lastCoreImpacts = d.impacts;
+      newHit = true;
+      const zone = Math.max(0, Math.min(3, Math.round(d.lastZone)));
+      const depth = Math.min(0.45, 0.055 + Math.sqrt(Math.max(0, d.lastKj)) * 0.036);
+      const radius = Math.min(1.18, 0.45 + depth * 1.4);
+      // d.lastPoint is in CG-origin three frame; model space = lastPoint + cgInModel
+      this.tmpLocal.set(d.lastPoint[0] + cgInModel.x, d.lastPoint[1] + cgInModel.y, d.lastPoint[2] + cgInModel.z);
+      this.dents.add(this.tmpLocal, INWARD[zone] ?? INWARD[0], depth, radius);
+      this.dents.setCrush(d.crush[0], d.crush[1], d.crush[2], d.crush[3]);
+      if (vfx && d.lastKj > 1.2) {
+        this.tmpWorld.set(d.lastPoint[0], d.lastPoint[1], d.lastPoint[2]).applyMatrix4(carRoot.matrixWorld);
+        vfx.emitSparks(this.tmpWorld, 5 + d.lastKj * 0.42, Math.min(1.5, 0.6 + d.lastKj * 0.03));
+      }
+    }
+
+    // Ongoing hood steam / dark smoke / engine fire matching player thresholds
+    if (vfx && (d.severity >= CORE_DAMAGE_PARAMS.overheatSeverity * 0.85 || d.smoulder > 0 || d.fire > 0)) {
+      const rate = d.fire > 0 ? 14 : d.totaled ? 11 : 4 + d.severity * 7;
+      this.smokeAcc += dt * rate;
+      if (this.smokeAcc >= 1) {
+        this.smokeAcc -= Math.floor(this.smokeAcc);
+        this.tmpWorld.copy(this.hoodLocal).applyMatrix4(modelObj.matrixWorld);
+        vfx.emitHoodSmoke(this.tmpWorld, d.fire > 0 || d.totaled || d.severity > 0.72);
+      }
+      if (d.fire > 0) {
+        this.fireAcc += dt * (8 + d.fire * 14);
+        if (this.fireAcc >= 1) {
+          this.fireAcc -= Math.floor(this.fireAcc);
+          this.tmpWorld.copy(this.hoodLocal).applyMatrix4(modelObj.matrixWorld);
+          vfx.emitHoodFire(this.tmpWorld, 0.55 + d.fire * 0.75);
+        }
+      }
+    }
+    return newHit;
+  }
+
+  /** Headlight multiplier from live C++20 `rs_core` damage state. */
+  coreHeadlightFactor(): number {
+    if (!this.coreHeadlightsBroken) return 1;
+    if (this.coreHeadlightFlickerT > 0) {
+      return Math.sin(this.coreHeadlightFlickerT * 42) > 0.15 ? 0.7 : 0.05;
+    }
+    return 0;
+  }
+
   /** Headlight multiplier accounting for frontal impact flicker & failure. */
   headlightFactor(sim: CoreDamageSim): number {
     if (!sim.headlightsBroken) return 1;
@@ -165,5 +252,9 @@ export class VehicleDamageRig {
   clear() {
     this.dents.clear();
     this.smokeAcc = 0;
+    this.fireAcc = 0;
+    this.lastCoreImpacts = 0;
+    this.coreHeadlightsBroken = false;
+    this.coreHeadlightFlickerT = 0;
   }
 }

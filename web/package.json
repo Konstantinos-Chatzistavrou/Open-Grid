@@ -18,6 +18,7 @@
     "test:freeroam": "node tools/test_freeroam.mjs",
     "test:traffic": "node tools/test_traffic.mjs",
     "test:damage": "node tools/damage_parity.mjs",
+    "test:physics-parity": "node tools/equal_physics_parity.mjs",
     "measure:drift": "node tools/rapier_drift.mjs"
   },
   "dependencies": {

@@ -122,9 +122,11 @@ jobs:
           npm run test:lab
           npm run test:freeroam
           npm run test:traffic
-      - name: "Crash damage parity: the AI / cops TypeScript twin against the C++ core (WASM)"
+      - name: "Crash damage & equal-physics parity (Player, AI rivals, Police Interceptors, Roadblocks & 3D Aero Wake)"
         working-directory: web
-        run: npm run test:damage
+        run: |
+          npm run test:damage
+          npm run test:physics-parity
       - name: Typecheck & Test Cloudflare Worker Backend
         working-directory: cloud
         run: |

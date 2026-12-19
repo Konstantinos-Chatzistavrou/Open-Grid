@@ -809,14 +809,15 @@ async function main() {
   const ensureCopsVisuals = () => {
     if (copsVisualsLoaded) return;
     copsVisualsLoaded = true;
+    const copPhys = physics.falcorn_hellhound ?? physics.vela_gt ?? physics[catalog[0].id];
     void loadGLTF(pubUrl('/assets/kit/models/sketchfab_cop_cruiser/model.glb')).then((g) => {
-      cops.setupVisuals(g.scene, scene, pw);
+      cops.setupVisuals(g.scene, scene, pw, copPhys);
     }).catch(() => {
       void loadGLTF(pubUrl('/assets/cars/v5/falcorn_hellhound_hero.glb')).then((g) => {
-        cops.setupVisuals(g.scene, scene, pw);
+        cops.setupVisuals(g.scene, scene, pw, copPhys);
       }).catch(() => {
         void loadGLTF(pubUrl('/assets/cars/v3/vela_gt_traffic.glb')).then((g) => {
-          cops.setupVisuals(g.scene, scene, pw);
+          cops.setupVisuals(g.scene, scene, pw, copPhys);
         }).catch(() => { /* pursuit & roadblock logic still runs even without cruiser mesh */ });
       });
     });
@@ -1930,9 +1931,6 @@ async function main() {
       garageWalk.joyX = x;
       garageWalk.joyY = y;
     },
-    garageWalkView: (mode) => {
-      garageWalk.viewMode = mode;
-    },
     garageWalkCrouch: (on) => {
       garageWalk.crouch = on;
     },
@@ -2924,7 +2922,7 @@ async function main() {
   function specTargets(): SpecTarget[] {
     const order = rank(standings()).map((x) => x.name);
     const list: SpecTarget[] = [];
-    if (sel.mode === 'race') for (const c of ai.cars) list.push({ name: c.name, body: c.body, root: c.root, ground: true, speed: () => c.v });
+    if (sel.mode === 'race') for (const c of ai.cars) list.push({ name: c.name, body: c.body, root: c.root, ground: false, speed: () => c.v });
     if (remote && party) for (const id of remote.ids()) {
       const r = remote.get(id);
       if (r) list.push({ name: party.members.find((m) => m.id === id)?.name ?? 'Driver', body: r.body, root: r.root, ground: false, speed: () => 0 });
@@ -4054,6 +4052,7 @@ async function main() {
         const aiDt = Math.min(0.05, simDt);
         const copObs = cops.active || cops.roadblockWorld ? cops.obstacleList() : undefined;
         ai.tick(aiDt, physPos, copObs);
+        cops.physicsTick(aiDt);
         remote?.tick(now, aiDt);
         const t0 = performance.now();
         pw.world.timestep = aiDt;
@@ -4133,6 +4132,7 @@ async function main() {
       if (inShowroom) { car.body.setLinvel({ x: 0, y: Math.min(0, car.body.linvel().y), z: 0 }, true); car.body.setAngvel({ x: 0, y: 0, z: 0 }, true); settledShowroom++; }   // parked for the showroom
       const copObs = cops.active || cops.roadblockWorld ? cops.obstacleList() : undefined;
       ai.tick(DT, car.body.translation(), copObs);
+      cops.physicsTick(DT);
       if (trafficOn) cityTraffic?.physicsTick(DT);
       remote?.tick(tickTimeMs, DT);   // other players' bodies at this tick's time
       if (remote?.colliders.size || obstacles || nyc || ai.mode !== 'off' || cops.active || cops.roadblockWorld) { const lv = car.body.linvel(), av = car.body.angvel(); preV.set(lv.x, lv.y, lv.z); preW.set(av.x, av.y, av.z); }
@@ -4263,30 +4263,47 @@ async function main() {
       const spd = Math.hypot(lv.x, lv.z);
       if (live) {
         let draftingFactor = 0;
-        const aeroNearby: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; fx: number; fy: number; fz: number }[] = [];
+        const fwdX = 2 * (quat.x * quat.z + quat.w * quat.y);
+        const fwdZ = 1 - 2 * (quat.x * quat.x + quat.y * quat.y);
+        const allAeroCars: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; fx: number; fy: number; fz: number }[] = [
+          { px: pos.x, py: pos.y, pz: pos.z, vx: lv.x, vy: lv.y, vz: lv.z, fx: fwdX, fy: 0, fz: fwdZ },
+        ];
+        const aeroNearby: typeof allAeroCars = [];
         if (ai.mode !== 'off' && ai.cars.length) {
-          const fwdX = 2 * (quat.x * quat.z + quat.w * quat.y);
-          const fwdZ = 1 - 2 * (quat.x * quat.x + quat.y * quat.y);
           for (const rival of ai.cars) {
+            if (!rival.body.isEnabled()) continue;
+            const rlv = rival.body.linvel();
+            const rq = rival.quat;
+            const rfx = 2 * (rq.x * rq.z + rq.w * rq.y);
+            const rfz = 1 - 2 * (rq.x * rq.x + rq.y * rq.y);
+            const entry = {
+              px: rival.pos.x, py: rival.pos.y, pz: rival.pos.z,
+              vx: rlv.x, vy: rlv.y, vz: rlv.z,
+              fx: rfx, fy: 0, fz: rfz,
+            };
+            allAeroCars.push(entry);
             const dx = rival.pos.x - pos.x, dz = rival.pos.z - pos.z;
             const d = Math.hypot(dx, dz);
-            if (d > 1.5 && d < 60 && aeroNearby.length < 16) {
-              const yaw = rival.root.rotation.y;
-              const rfx = Math.sin(yaw), rfz = Math.cos(yaw);
-              const rv = rival.parked || ai.held ? 0 : (rival.v || 0);
-              aeroNearby.push({
-                px: rival.pos.x, py: rival.pos.y, pz: rival.pos.z,
-                vx: rfx * rv, vy: 0, vz: rfz * rv,
-                fx: rfx, fy: 0, fz: rfz,
-              });
-            }
+            if (d > 1.5 && d < 60 && aeroNearby.length < 16) aeroNearby.push(entry);
             if (ai.mode === 'race' && spd > 8 && d > 2.5 && d < 24) {
               const align = (dx * fwdX + dz * fwdZ) / d;
               if (align > 0.85) draftingFactor = Math.max(draftingFactor, (1 - d / 24) * align);
             }
           }
         }
-        core.setAeroTraffic(aeroNearby, ticks * DT);
+        if (cops.active) {
+          const prevLen = allAeroCars.length;
+          cops.appendAeroSources(allAeroCars);
+          for (let k = prevLen; k < allAeroCars.length && aeroNearby.length < 16; k++) {
+            const c = allAeroCars[k];
+            const d = Math.hypot(c.px - pos.x, c.pz - pos.z);
+            if (d > 1.5 && d < 60) aeroNearby.push(c);
+          }
+        }
+        const simTimeS = ticks * DT;
+        core.setAeroTraffic(aeroNearby, simTimeS);
+        ai.setAeroTraffic(allAeroCars, simTimeS);
+        cops.setAeroTraffic(allAeroCars, simTimeS);
         // the damage report DamageVisuals reads from the core at 20 Hz (no core call + 4 arrays per frame here)
         const dmg = damage.last;
         const damageLevel = dmg ? Math.min(1, Math.max(dmg.severity ?? 0, (dmg.zone[0] + dmg.zone[1] + dmg.zone[2] + dmg.zone[3]) * 0.3)) : 0;
@@ -4336,6 +4353,7 @@ async function main() {
       }
       if (!inShowroom || settledShowroom <= 40) {
         ai.update(alpha, camera, live ? frame : 0);
+        cops.renderSync(alpha);
         if (trafficOn && cityTraffic) cityTraffic.update(live ? frame : 0, pos.x, pos.z);
         if (trafficOn && cityPeople) cityPeople.update(live ? frame : 0, pos.x, pos.z);
         damage.update(live ? frame : 0, () => core.damage());
@@ -4507,9 +4525,15 @@ async function main() {
         }
         workerAirC = tAir; workerTrackC = tTrack; workerHumidity = tHum;
         p2Core?.setRoadWater(tWaterMm);
+        ai.setRoadWater(tWaterMm);
+        ai.setAtmosphere(tAir, tTrack, 15, tHum);
+        cops.setRoadWater(tWaterMm);
+        cops.setAtmosphere(tAir, tTrack, 15, tHum);
         audio.roadWaterMm = tWaterMm;
         core.setStreetSurface(1, tRain, true);
         p2Core?.setStreetSurface(1, tRain, true);
+        ai.setStreetSurface(1, tRain, true);
+        cops.setStreetSurface(1, tRain, true);
         const effWet = Math.max(worldClock.wetness, tWet);
         setGroundWetness(effWet);
         post.setRoadWetness(effWet);

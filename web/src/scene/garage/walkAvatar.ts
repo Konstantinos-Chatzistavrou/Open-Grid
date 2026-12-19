@@ -40,7 +40,8 @@ export interface GarageWalkControllerState {
   /** Analog mobile touch joystick input (-1..1). Pulling past 0.78 auto-sprints! */
   joyX: number;
   joyY: number;
-  viewMode: 'third' | 'first';
+  /** Walkable garage is strictly first-person only (no 3rd-person or alternate camera modes). */
+  readonly viewMode: 'first';
   holds: Record<WalkHoldAction, boolean>;
 }
 
@@ -57,7 +58,7 @@ export function createGarageWalkState(): GarageWalkControllerState {
     customizingAvatar: false,
     joyX: 0,
     joyY: 0,
-    viewMode: 'third',
+    viewMode: 'first',
     holds: {
       fwd: false,
       back: false,
@@ -363,37 +364,24 @@ export class GarageWalkAvatar {
     this.rig.headAim.rotation.y = THREE.MathUtils.clamp(headYawRel, -1.15, 1.15);
     this.rig.headAim.rotation.x = -state.pitch * 0.75;
 
-    const eyeY = state.crouch ? 1.02 : 1.58;
+    // Strictly first-person eye-level camera (no 3rd-person or alternate walk camera modes)
+    this.root.visible = false;
+    if (mag > 0.04) {
+      this.walkPhase += clampedDt * (isRunning ? 10.5 : 7.2);
+    }
+    const baseEyeY = state.crouch ? 1.02 : 1.58;
+    const bobAmp = mag > 0.04 ? (isRunning ? 0.032 : 0.018) * mag : 0;
+    const eyeY = baseEyeY + Math.sin(this.walkPhase * 2) * bobAmp;
     const lookDirX = Math.sin(state.yaw) * Math.cos(state.pitch);
     const lookDirY = Math.sin(state.pitch);
     const lookDirZ = Math.cos(state.yaw) * Math.cos(state.pitch);
 
-    if (state.viewMode === 'first') {
-      this.root.visible = false;
-      camera.position.set(state.pos.x, eyeY, state.pos.z);
-      camera.lookAt(
-        state.pos.x + lookDirX * 6,
-        eyeY + lookDirY * 6,
-        state.pos.z + lookDirZ * 6,
-      );
-    } else {
-      this.root.visible = true;
-      const shoulderY = eyeY + 0.14;
-      const followDist = state.crouch ? 1.85 : 2.35;
-      const camPos = new THREE.Vector3(
-        state.pos.x - lookDirX * followDist + rx * 0.28,
-        Math.max(0.45, shoulderY - lookDirY * followDist * 0.68),
-        state.pos.z - lookDirZ * followDist + rz * 0.28,
-      );
-      const targetPos = new THREE.Vector3(
-        state.pos.x + lookDirX * 3.2 + rx * 0.18,
-        Math.max(0.25, eyeY - 0.08 + lookDirY * 3.2),
-        state.pos.z + lookDirZ * 3.2 + rz * 0.18,
-      );
-      clampCamera?.(targetPos, camPos);
-      camera.position.copy(camPos);
-      camera.lookAt(targetPos);
-    }
+    camera.position.set(state.pos.x, eyeY, state.pos.z);
+    camera.lookAt(
+      state.pos.x + lookDirX * 6,
+      eyeY + lookDirY * 6,
+      state.pos.z + lookDirZ * 6,
+    );
   }
 
   dispose(): void {
