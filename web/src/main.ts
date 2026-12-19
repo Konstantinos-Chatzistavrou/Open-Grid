@@ -397,8 +397,14 @@ async function main() {
   };
   const physics: Record<string, unknown> = {};
   const catalogP = fetch(pubUrl('/data/cars/catalog.json')).then((r) => r.json() as Promise<{ cars: CatalogCar[] }>).then(async (j) => {
-    await Promise.all(j.cars.map((c) => fetch(pubUrl(`/data/${c.physics}`)).then((r) => r.json()).then((d) => { physics[c.id] = d; })));
-    return j.cars;
+    const seen = new Set<string>();
+    const uniqueCars = j.cars.filter((c) => {
+      if (seen.has(c.id)) return false;
+      seen.add(c.id);
+      return true;
+    });
+    await Promise.all(uniqueCars.map((c) => fetch(pubUrl(`/data/${c.physics}`)).then((r) => r.json()).then((d) => { physics[c.id] = d; })));
+    return uniqueCars;
   });
   // Merge any extra 1:1 cities ingested via tools/pipeline/ingest_city.py (zero TS edits!)
   await loadExtraCities();
@@ -1241,21 +1247,6 @@ async function main() {
       syncShowPreset();
       fitAuthored(visual, visualPath, true);
       if (visualPath === DEFAULT_VISUAL && authoredP) await authoredP;
-      // Park 2 friends' cars in the background bays of the Garage showroom.
-      void loadGLTF(pubUrl('/assets/cars/v3/vela_gt_traffic.glb')).then((gl) => {
-        const baySpecs = [
-          { x: -6.2, z: -5.4, yaw: 0.42 },
-          { x: 6.4, z: -5.8, yaw: -0.48 },
-        ];
-        for (const b of baySpecs) {
-          const fc = gl.scene.clone(true);
-          fc.position.set(b.x, 0, b.z);
-          fc.rotation.y = b.yaw;
-          fc.scale.setScalar(0.98);
-          gInst.scene.add(fc);
-        }
-        gInst.dirtyEnv = true;
-      }).catch(() => {});
       const wasInGarage = inGarage;
       setGarage(true);
       await compileFor(gInst.scene, showPost.sceneTarget);

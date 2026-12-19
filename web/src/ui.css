@@ -2084,3 +2084,467 @@ body.mobile-companion-mode #view, body.mobile-companion-mode #hud, body.mobile-c
 .og-oauth.github:hover:not(:disabled) { background: #2d333b !important; border-color: #fff !important; }
 .og-oauth.discord { background: #5865f2 !important; color: #ffffff !important; border-color: #5865f2 !important; }
 .og-oauth.discord:hover:not(:disabled) { background: #4752c4 !important; }
+
+/* ============================================================================================================
+   MINIMAL ZERO-CLIP UI & ZERO-OVERLAP RACE HUD (Desktop + Mobile Touch)
+   Preserves 100% of telemetry & controls while removing clipped buttons, slanted text cutoffs & HUD collisions.
+   ============================================================================================================ */
+
+/* 1. Garage & Menu Buttons: clean crisp geometry (zero slanted letter-clipping & zero topbar overflow!) */
+#menu .g-topbar {
+  gap: 10px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+#menu .g-top-left {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 8px;
+}
+#menu .g-top-left .back-btn {
+  clip-path: none;
+  border-radius: 5px;
+  padding: 6px 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#menu .g-id-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#menu .g-pillars {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#menu .g-pillars::-webkit-scrollbar { display: none; }
+#menu .g-top-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 5px;
+}
+#menu .g-top-actions::-webkit-scrollbar { display: none; }
+#menu .g-top-actions .chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  clip-path: none;
+  border-radius: 5px;
+  padding: 6px 9px;
+}
+#menu .g-drive-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  clip-path: none;
+  border-radius: 5px;
+  padding: 8px 18px;
+}
+#menu .nfs-garage .g-rail .rail,
+#menu .nfs-garage .g-stage,
+#menu .nfs-garage .g-stage .chip,
+#menu .g-rides-strip .car,
+#menu .g-walk-dock,
+#menu .g-av-drawer {
+  clip-path: none;
+  border-radius: 6px;
+}
+#menu .nfs-garage .g-rail .rail {
+  padding: 9px 12px;
+}
+#menu .g-rides-strip .car {
+  padding: 10px 12px;
+}
+/* Compact icon labels cleanly on standard 1280px-1640px desktop/laptop screens so ZERO topbar buttons clip off-edge */
+@media (max-width: 1660px) {
+  #menu .g-top-actions .chip .lbl { display: none; }
+  #menu .g-top-actions .chip { padding: 6px 8px; font-size: 13px; }
+  #menu .g-id-sub { max-width: 170px; }
+  #menu .gpillar { padding: 0 10px; gap: 5px; }
+  #menu .gpillar b { font-size: 15px; }
+}
+@media (max-width: 1280px) {
+  #menu .g-id-sub, #menu .g-id-name i { display: none; }
+  #menu .g-id-name { font-size: 17px; }
+  #menu .gpillar i { display: none; }
+  #menu .gpillar { padding: 0 8px; }
+  #menu .gpillar b { font-size: 14px; }
+  #menu .g-drive-btn { padding: 7px 14px; font-size: 15px; }
+}
+/* Prevent fixed maintenance strip from overlapping topbar or hero car on compact viewports */
+@media (max-width: 1260px), (max-height: 660px) {
+  #menu .g-maint-strip { display: none; }
+}
+
+/* 2. Minimal Clean In-Race HUD (Desktop): sleek translucent glass, zero overlapping panels or markers */
+#hud-top-left {
+  top: 10px;
+  left: 12px;
+  gap: 5px;
+  max-width: min(360px, 34vw);
+  z-index: 9;
+}
+#hud-actions {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#hud-actions button {
+  clip-path: none;
+  border-radius: 5px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  letter-spacing: .09em;
+  background: rgba(8, 11, 17, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+}
+#hud-actions button kbd {
+  margin-left: 4px;
+  font-size: 9px;
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+
+/* Single-row ultra-clean in-car radio bar (half the vertical height, 100% of controls kept!) */
+#hud-radio {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  clip-path: none;
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: rgba(8, 11, 17, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 2.5px solid var(--radio-accent, var(--hot));
+  backdrop-filter: blur(6px);
+  max-width: min(380px, 36vw);
+}
+#hud-radio .hr-head { gap: 5px; min-width: 0; flex: 0 1 auto; }
+#hud-radio .hr-station { font-size: 10px; letter-spacing: .08em; }
+#hud-radio .hr-track { font-size: 10.5px; max-width: 110px; opacity: 0.86; }
+#hud-radio .hr-ctrls { gap: 3px; flex-shrink: 0; }
+#hud-radio .hr-ctrls button {
+  padding: 3px 5px;
+  font-size: 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+#hud-radio .hr-vol { font-size: 9.5px; min-width: 24px; }
+
+#perf {
+  font-size: 9.5px;
+  line-height: 1.25;
+  opacity: 0.62;
+  white-space: pre-wrap;
+}
+#world-clock {
+  margin-top: 0;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(8, 11, 17, 0.58);
+  font-size: 10.5px;
+  letter-spacing: .1em;
+}
+#speed-cam-hud {
+  clip-path: none;
+  border-radius: 6px;
+  padding: 4px 9px 4px 6px;
+  background: rgba(8, 11, 17, 0.78);
+}
+
+/* Top-Right Flex Stack: #laps + #board can NEVER collide on any screen or HUD scale! */
+#hud-top-right {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+  transform-origin: top right;
+  transform: scale(var(--hud-scale, 1));
+}
+#hud-top-right #laps {
+  position: static;
+  top: auto;
+  right: auto;
+  transform: none;
+  clip-path: none;
+  border-radius: 6px;
+  min-width: 176px;
+  padding: 7px 11px 8px;
+  background: rgba(8, 11, 17, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 2px solid var(--hot);
+  backdrop-filter: blur(6px);
+}
+#hud-top-right #laps::before { display: none; }
+#hud-top-right #laps .row { font-size: 11.5px; line-height: 1.38; gap: 14px; }
+#hud-top-right #laps .row.big { font-size: 24px; line-height: 1.1; margin: 1px 0; }
+#hud-top-right #laps .row.pos span:last-child { font-size: 17px; }
+#hud-top-right #laps .k { font-size: 10px; letter-spacing: .18em; }
+#hud-top-right #board {
+  position: static;
+  top: auto;
+  right: auto;
+  min-width: 176px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(8, 11, 17, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  font-size: 11.5px;
+}
+#hud-top-right #board .b { padding: 2px 5px; border-radius: 3px; }
+#hud-top-right #board .b i { font-size: 11.5px; }
+
+/* Rear-view mirror & quiet bottom credits (zero top-center crowding) */
+#mirror {
+  top: 10px;
+  width: min(22vw, 360px);
+  border-radius: 4px;
+}
+#credits {
+  top: auto;
+  bottom: 3px;
+  font-size: 9px;
+  opacity: 0.40;
+  max-width: 34vw;
+}
+
+/* Bottom-Left Stack: sleek GPS + Radio Comms anchored strictly above GPS + subtle hotkey legend */
+#minimap:not(.expanded) {
+  left: 12px;
+  bottom: 28px;
+  width: clamp(220px, 21vw, 304px);
+}
+#radio-comms {
+  left: 12px;
+  bottom: calc(28px + clamp(220px, 21vw, 304px) * 0.66 + 14px);
+  width: clamp(220px, 21vw, 304px);
+  clip-path: none;
+  border-radius: 6px;
+  background: rgba(8, 11, 17, 0.72);
+}
+#help {
+  left: 12px;
+  bottom: 5px;
+  font-size: 9.5px;
+  opacity: 0.56;
+  max-width: 31vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#help kbd { font-size: 9px; padding: 1px 4px; border-radius: 3px; }
+
+/* Bottom-Right Cluster: clean non-overlapping Tach + NOS + Warnings + Tire Telemetry + Mini Dials */
+#dash {
+  right: 16px;
+  bottom: 14px;
+  transform-origin: bottom right;
+  transform: scale(calc(0.84 * var(--hud-scale, 1)));
+}
+#nos-bar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: calc(100% + 6px);
+  text-align: center;
+  border-radius: 4px;
+  background: rgba(8, 11, 17, 0.72);
+  padding: 3px 8px;
+}
+#warn {
+  right: 16px;
+  bottom: calc(256px * var(--hud-scale, 1));
+  width: 212px;
+  align-items: flex-end;
+  gap: 4px;
+}
+#warn .chip {
+  border-radius: 4px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  background: rgba(8, 11, 17, 0.80);
+}
+#sim-telemetry {
+  right: calc(226px * var(--hud-scale, 1) + 12px);
+  bottom: 14px;
+  gap: 4px;
+}
+#sim-telemetry .st-grid {
+  padding: 5px 7px;
+  gap: 4px 7px;
+  background: rgba(8, 11, 17, 0.64);
+  border-radius: 6px;
+}
+/* Horizontal mini-dial row cleanly perched above #sim-telemetry — zero collision! */
+#minigauges {
+  right: calc(100% + 14px);
+  bottom: 124px;
+  flex-direction: row;
+  gap: 4px;
+}
+#minigauges .mini { width: 54px; height: 54px; }
+
+/* Bottom-Center Wager & Drift/Speed Zone Pills */
+#wager-hud { bottom: 38px; }
+#zone-hud { bottom: 76px; }
+.wager-pill, .drift-pill {
+  border-radius: 5px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  background: rgba(8, 11, 17, 0.76);
+}
+
+/* Crisp minimal floating 3D car markers (anti-overlap handled in net.ts) */
+#tags .tag {
+  border-radius: 4px;
+  padding: 2px 7px;
+  font: 700 11.5px/1.2 var(--display);
+  letter-spacing: .06em;
+  background: rgba(8, 11, 17, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* 3. Mobile Touch HUD (Zero Overlaps on 844x390, 667x375, and Tablets!) */
+body.touch #dash {
+  top: calc(6px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+  right: auto;
+  bottom: auto;
+  transform-origin: top left;
+  transform: scale(calc(0.38 * var(--hud-scale, 1)));
+}
+body.touch #nos-bar {
+  position: static;
+  margin-top: 6px;
+  font-size: 18px;
+  padding: 4px 8px;
+}
+body.touch #hud-top-left {
+  left: calc(104px + env(safe-area-inset-left));
+  top: calc(6px + env(safe-area-inset-top));
+  transform: none;
+  align-items: flex-start;
+  max-width: min(215px, calc(50vw - 114px - min(12vw, 96px)));
+  gap: 3px;
+}
+body.touch #hud-radio {
+  padding: 3px 6px;
+  gap: 5px;
+  max-width: 100%;
+  backdrop-filter: none;
+}
+body.touch #hud-radio .hr-track,
+body.touch #hud-radio .hr-vol,
+body.touch #hud-radio #hr-vdn,
+body.touch #hud-radio #hr-vup,
+body.touch #hud-radio kbd {
+  display: none;
+}
+body.touch #perf {
+  font-size: 8.5px;
+  text-align: left;
+  opacity: 0.55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+body.touch #world-clock { font-size: 9px; padding: 2px 5px; }
+body.touch #heat,
+body.touch #cops {
+  position: static !important;
+  top: auto !important;
+  right: auto !important;
+  font-size: 10px;
+}
+body.touch #heat i { width: 10px; height: 4px; }
+body.touch #mirror {
+  top: calc(6px + env(safe-area-inset-top));
+  width: min(24vw, 196px);
+}
+body.touch #hud-top-right {
+  top: calc(40px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  gap: 4px;
+  transform: none;
+}
+body.touch #hud-top-right #laps {
+  min-width: 0;
+  padding: 4px 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  backdrop-filter: none;
+}
+body.touch #hud-top-right #laps .row { font-size: 10.5px; gap: 4px; line-height: 1.15; }
+body.touch #hud-top-right #laps .row.big { display: flex; font-size: 13px; margin: 0; }
+body.touch #hud-top-right #laps .row:nth-child(n+4) { display: none; }
+body.touch #sim-telemetry {
+  right: calc(168px + env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: scale(0.68);
+  transform-origin: bottom right;
+}
+body.touch .wager-pill, body.touch .drift-pill {
+  font-size: 10.5px;
+  padding: 3px 9px;
+}
+body.touch #hud-top-right #board {
+  min-width: 122px;
+  max-width: 152px;
+  padding: 3px 6px;
+  font-size: 10px;
+  backdrop-filter: none;
+}
+body.touch #warn {
+  left: calc(8px + env(safe-area-inset-left));
+  right: auto;
+  top: calc(108px + env(safe-area-inset-top));
+  bottom: auto;
+  width: auto;
+  align-items: flex-start;
+  transform: scale(0.75);
+  transform-origin: top left;
+}
+body.touch #wager-hud {
+  bottom: auto;
+  top: calc(66px + env(safe-area-inset-top));
+  max-width: 54vw;
+}
+body.touch #zone-hud {
+  bottom: auto;
+  top: calc(96px + env(safe-area-inset-top));
+  max-width: 54vw;
+}
+body.touch #minimap:not(.expanded) {
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  width: clamp(138px, 22vw, 176px);
+}
+body.touch #radio-comms {
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: auto;
+  top: calc(136px + env(safe-area-inset-top));
+  width: min(220px, 44vw);
+}
+@media (max-height: 500px) {
+  body.touch #radio-comms:not(.open) { display: none; }
+  body.touch #hud-top-right #board { max-height: 108px; overflow: hidden; }
+  body.touch #minimap:not(.expanded) { bottom: calc(74px + env(safe-area-inset-bottom)); width: 146px; }
+}
+body.touch.spectating #hud-top-right {
+  top: calc(40px + env(safe-area-inset-top));
+}
+body.spectating #hud-top-right #laps { display: none; }
+

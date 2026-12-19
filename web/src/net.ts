@@ -245,9 +245,10 @@ export class RemoteCars {
     }
   }
 
-  /** Per frame: draw the remote cars at their predicted poses, move their name tags. */
+  /** Per frame: draw the remote cars at their predicted poses, move their name tags with 2D anti-overlap separation. */
   update(now: number, camera: THREE.Camera) {
     const w = innerWidth, h = innerHeight;
+    const placed: { el: HTMLDivElement; x: number; y: number; d: number }[] = [];
     for (const r of this.remotes.values()) {
       if (!r.seen) continue;
       const root = r.root;
@@ -256,11 +257,39 @@ export class RemoteCars {
       (root.userData.cz as CarCustomizer | undefined)?.sync(root.position, root.quaternion);
       if (r.tag) {
         const d = root.position.distanceTo(camera.position);
-        this.v.copy(root.position).setY(root.position.y + 1.6).project(camera);
-        const show = d < TAG_RANGE && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
+        this.v.copy(root.position).setY(root.position.y + 1.65).project(camera);
+        const show = d < TAG_RANGE && this.v.z < 1 && Math.abs(this.v.x) < 1.04 && Math.abs(this.v.y) < 1.04;
         r.tag.style.display = show ? '' : 'none';
-        if (show) r.tag.style.transform = `translate(${((this.v.x + 1) / 2) * w}px, ${((1 - this.v.y) / 2) * h}px) translate(-50%, -100%)`;
+        if (show) {
+          const sx = Math.max(48, Math.min(w - 48, ((this.v.x + 1) / 2) * w));
+          const sy = Math.max(28, Math.min(h - 24, ((1 - this.v.y) / 2) * h));
+          placed.push({ el: r.tag, x: sx, y: sy, d });
+        }
       }
+    }
+    if (placed.length > 1) {
+      // Nearest car keeps its exact anchor; farther overlapping tags gently stack upward so markers never clip over each other
+      placed.sort((a, b) => a.d - b.d);
+      const minW = w < 720 ? 78 : 96;
+      const minH = w < 720 ? 20 : 24;
+      for (let i = 1; i < placed.length; i++) {
+        const cur = placed[i];
+        for (let pass = 0; pass < 4; pass++) {
+          let moved = false;
+          for (let j = 0; j < i; j++) {
+            const o = placed[j];
+            if (Math.abs(cur.x - o.x) < minW && Math.abs(cur.y - o.y) < minH) {
+              cur.y = Math.max(26, o.y - minH);
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+      }
+    }
+    for (const p of placed) {
+      p.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      p.el.style.opacity = p.d > TAG_RANGE * 0.72 ? '0.68' : '1';
     }
   }
 }
