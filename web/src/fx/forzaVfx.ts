@@ -623,7 +623,9 @@ class RainStreakPool {
     // Active above 90 km/h (25 m/s) when roadWetness > 0.25
     const speedFactor = THREE.MathUtils.smoothstep(speedMps, 25.0, 62.0);
     const wetFactor = THREE.MathUtils.smoothstep(roadWetness, 0.25, 0.72);
-    const strength = active ? speedFactor * wetFactor : 0;
+    // Keep gentle falling rain streaks visible even at low speed/idle during active rainstorms, ramping into wind-warp streaks at speed
+    const idleRain = THREE.MathUtils.smoothstep(roadWetness, 0.45, 0.85) * 0.65;
+    const strength = active ? Math.max(idleRain, speedFactor * wetFactor) : 0;
 
     if (strength <= 0.01) {
       if (this.sprite.visible) this.sprite.visible = false;
