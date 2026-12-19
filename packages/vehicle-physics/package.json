@@ -1,6 +1,6 @@
 {
   "name": "open-grid-physics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Realistic vehicle physics for the web: Open Grid's C++ core (Pacejka tyres, drivetrain, assists, damage) compiled to WebAssembly, with a bot API and a headless race harness.",
   "type": "module",
   "main": "./index.js",
