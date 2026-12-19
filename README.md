@@ -60,13 +60,23 @@
 
 ## Visual Showcase (`v0.2.0` WebGPU)
 
-| 1:1 Tokyo Shibuya — Midnight Rain & Neon | 1:1 New York Midtown — Midday Sunlight |
-|---|---|
-| ![1:1 Tokyo Shibuya rain-wet neon street racing with JDM rotary coupe](docs/media/showcase_tokyo_night.jpg) | ![1:1 New York Midtown midday sunlight with Valenza Icona SP3](docs/media/showcase_nyc_day.jpg) |
-| **Crete Imbros Pass — Golden Hour Mountain Pass** | **True Modular Garage — Doors, Hood & Engine Bay** |
-| ![Crete Imbros Pass golden-hour Mediterranean mountain pass](docs/media/showcase_crete_golden.jpg) | ![Modular garage with real opening door, hydraulic hood struts, engine bay and rear hatch](docs/media/showcase_garage_modular.jpg) |
-| **Exotic Dihedral Doors & Walkable Showroom** | **Clean Mobile Touch Mode (844×390 Landscape)** |
-| ![Aether Borealis R megacar with dihedral doors lifted in the showroom](docs/media/showcase_garage_exotic.jpg) | ![Minimal zero-overlap mobile landscape touch HUD in rain-wet NYC](docs/media/showcase_mobile_hud.jpg) |
+### 1:1 Tokyo Shibuya — Midnight Rain & Neon
+![1:1 Tokyo Shibuya rain-wet neon street racing with JDM rotary coupe](docs/media/showcase_tokyo_night.jpg)
+
+### 1:1 New York Midtown — Midday Sunlight
+![1:1 New York Midtown midday sunlight with Valenza Icona SP3](docs/media/showcase_nyc_day.jpg)
+
+### Crete Imbros Pass — Golden Hour Mountain Pass
+![Crete Imbros Pass golden-hour Mediterranean mountain pass](docs/media/showcase_crete_golden.jpg)
+
+### True Modular Garage — Doors, Hood & Engine Bay
+![Modular garage with real opening door, hydraulic hood struts, engine bay and rear hatch](docs/media/showcase_garage_modular.jpg)
+
+### Exotic Dihedral Doors & First-Person Walkable Showroom
+![Aether Borealis R megacar with dihedral doors lifted in the showroom](docs/media/showcase_garage_exotic.jpg)
+
+### Clean Mobile Touch Mode (844×390 Landscape)
+![Minimal zero-overlap mobile landscape touch HUD in rain-wet NYC](docs/media/showcase_mobile_hud.jpg)
 
 Desktop Chrome or Edge recommended (keyboard, controller, or force-feedback wheel); phones and tablets get the same game in a lighter touch mode ([docs/platforms.md](docs/platforms.md)).
 
