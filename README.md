@@ -33,6 +33,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Konstantinos-Chatzistavrou/Open-Grid/releases/latest"><img src="https://img.shields.io/github/v/release/Konstantinos-Chatzistavrou/Open-Grid?style=flat-square&color=ff1111&label=release" alt="Latest Release" /></a>
   <a href="https://github.com/Konstantinos-Chatzistavrou/Open-Grid/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Konstantinos-Chatzistavrou/Open-Grid/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0%20%2F%20CC%20BY--NC-181c24?style=flat-square" alt="License" /></a>
   <img src="https://img.shields.io/badge/physics-C%2B%2B20%20400%20Hz-ff1111?style=flat-square" alt="C++20 400 Hz Physics" />
@@ -51,9 +52,23 @@
 
 <p align="center">
   <a href="https://open-grid.racing/">
-    <img src="docs/media/hero_gameplay.jpg" alt="Open Grid — Midnight rain street racing in 1:1 New York Midtown" width="100%" />
+    <img src="docs/media/hero_gameplay.jpg" alt="Open Grid v0.2.0 — WebGPU midnight rain street racing in 1:1 New York Midtown" width="100%" />
   </a>
 </p>
+
+<p align="center">
+  <em>Captured live in Chrome WebGPU (<code>v0.2.0</code>) — real-time wet-asphalt planar reflections, dual-layer metallic flake paint, live GPS head unit, and minimal zero-overlap HUD. See <a href="CHANGELOG.md">CHANGELOG.md</a> for everything new in <code>v0.2.0</code>.</em>
+</p>
+
+## Visual Showcase (`v0.2.0` WebGPU)
+
+| 1:1 Tokyo Shibuya — Midnight Rain & Neon | 1:1 New York Midtown — Midday Sunlight |
+|---|---|
+| <img src="docs/media/showcase_tokyo_night.jpg" alt="1:1 Tokyo Shibuya rain-wet neon street racing with JDM rotary coupe" width="100%" /> | <img src="docs/media/showcase_nyc_day.jpg" alt="1:1 New York Midtown midday sunlight with Valenza Icona SP3" width="100%" /> |
+| **Crete Imbros Pass — Golden Hour Mountain Pass** | **True Modular Garage — Doors, Hood & Engine Bay** |
+| <img src="docs/media/showcase_crete_golden.jpg" alt="Crete Imbros Pass golden-hour Mediterranean mountain pass" width="100%" /> | <img src="docs/media/showcase_garage_modular.jpg" alt="Modular garage with real opening door, hydraulic hood struts, engine bay and rear hatch" width="100%" /> |
+| **Exotic Dihedral Doors & Walkable Showroom** | **Clean Mobile Touch Mode (844×390 Landscape)** |
+| <img src="docs/media/showcase_garage_exotic.jpg" alt="Aether Borealis R megacar with dihedral doors lifted in the showroom" width="100%" /> | <img src="docs/media/showcase_mobile_hud.jpg" alt="Minimal zero-overlap mobile landscape touch HUD in rain-wet NYC" width="100%" /> |
 
 Desktop Chrome or Edge recommended (keyboard, controller, or force-feedback wheel); phones and tablets get the same game in a lighter touch mode ([docs/platforms.md](docs/platforms.md)).
 
@@ -67,7 +82,7 @@ Desktop Chrome or Edge recommended (keyboard, controller, or force-feedback whee
 |---|---|
 | **C++20 Physics Core (`core/`)** | Engine-independent `rs_core` (131 CTests, GCC + MSVC + WASM): Pacejka Magic Formula tyres (MF 5.2 base + MF 6.1/6.2 extensions, fitted PAC2002 data; fixed 400 Hz step by default, 1000 / 360 / 240 Hz supported) with 24-node deformable carcass ring, 3-zone tyre thermals & pressure, 16-point contact patch, explicit 3D double-wishbone/MacPherson suspension kinematics, per-car transmissions (`manual`, `dct`, `auto_tc`, `sequential`), physics-up Controller Steering Filter (`Off/Sim/Assisted`, wheels always 1:1) & Corner Braking Assist (`Off/Low/High`), driveline torsional compliance, aero/active aero (DRS & airbrake on declared cars), brake thermals/boil, fuel load, dynamic weather, per-panel crash damage, FIA Race Control (`race_control.cpp`), server-authoritative anti-cheat (`authority.cpp`), and Neural Driver + Frenet quintic race AI (`125/125` laps on track across all 25 cars × 5 circuits). See **[docs/physics.md](docs/physics.md)** and **[docs/validation.md](docs/validation.md)**. |
 | **Unreal Engine 5.8 Target (`ue5/`, `ue5_plugin/`)** | Native `OpenGridPhysics` plugin (`UOpenGridVehicleComponent`, `AsyncVehicleBridge` @ 400–1000 Hz, single-unit `RsCoreUnity.cpp` verified on Windows MSVC every push), `AOpenGridCarPawn`, customization/damage/MetaSound/race/online C++ components, 1-click Editor importer (`tools/ue5/ue5_import_all.py`), 3D Tokyo Night LUTs, and Nanite high-poly car & 14-part modular GLB exporters. See **[docs/ue5_roadmap.md](docs/ue5_roadmap.md)** and **[docs/ue5_first_session.md](docs/ue5_first_session.md)**. |
-| **WebGPU Browser Build (`web/`)** | Three.js r187 (WebGPU with automatic WebGL 2 fallback), Rapier 3D rigid bodies, WebAssembly `rs_core.wasm`, 25 de-branded cars, 5 real-scale 1:1 cities (NYC Midtown, London, Paris, Tokyo, LA), destructible street furniture & building breaches, tactical police AI, 2-player local Split-Screen, Walkable Garage, CS2-style live Auction House, 4K Photo Mode (`[P]`), 5-minute Cinematic Replay (`[T]`), and client-side Race Spotter. |
+| **WebGPU Browser Build (`web/`)** | Three.js r187 (WebGPU with automatic WebGL 2 fallback), MRT GTAO + TRAA, localized wet-asphalt reflections & scalable GPU rain, Rapier 3D rigid bodies, WebAssembly `rs_core.wasm`, 24 modular de-branded cars (real hinged doors/hoods/trunks + contoured liners & engine bays), 1:1 real-scale cities & mountain passes (NYC Midtown, Tokyo, London, Paris, LA, Crete Imbros Pass) with CC-BY 4.0 iconic landmarks & Poly Haven 3D photogrammetry, realistic illegal street-racing police AI, copyright-free in-car radio, 2-player local Split-Screen, Walkable Garage with skeletal human avatar, CS2-style live Auction House, minimal zero-overlap desktop & mobile HUD, 4K Photo Mode (`[P]`), 5-minute Cinematic Replay (`[T]`), and client-side Race Spotter. |
 | **Live A/B Audio Engine** | Switch live in **Settings** or **Garage** between **43 ear-verified real recorded CC BY 3.0 supercar stems** (Corvette Z06, Mustang, Ferrari 458/F12/812, GT3, Huracán, GT-R, Supra, RX-7, etc.) and our **Thermodynamic Engine-Sim + 192-Tap Exhaust Muffler IR** WebAssembly synth (`engine_audio.cpp`), plus UE 5.8 MetaSound stems (`docs/ue5_audio_metasounds.md`). |
 | **Community Online Network (`cloud/`)** | Live at `https://opengrid.opengrid-racing.workers.dev` (custom domain ready: `api.open-grid.racing`) on Cloudflare Workers + D1 + Durable Objects (**100% free & ad-free, best-effort** on the Cloudflare free plan — zero paywalls, zero trials; optional support on **[Patreon](https://www.patreon.com/Open_Grid)**). Features real Email+Password PBKDF2-SHA256 & Google/GitHub/Discord OAuth2 login, automated Glicko-2 Driver Rating (DR), Fault-Aware Safety Rating (SR `0.00–4.99` with `0x Victim Shield`), License Ladder (`R → PRO`), Scheduled Community SOF Splits, Seasonal Championships (best 8 of 12 rounds), Season Disconnect Jokers, Global Hotlap Leaderboards, Endurance Teams, Hosted Private Leagues, PeerJS WebRTC P2P voice chat, and a free automated GitHub Actions C++20 deterministic replay verifier (`opengrid_replay_verifier`). See **[cloud/README.md](cloud/README.md)**. |
 | **Standalone Package & Bots (`packages/vehicle-physics/`)** | `open-grid-physics`: drop-in WebAssembly vehicle physics package for any JS/TS engine, plus a headless **[Bot API](docs/bots.md)** running at 100× real time. |
