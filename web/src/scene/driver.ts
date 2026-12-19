@@ -6,6 +6,55 @@ import * as THREE from 'three/webgpu';
 import { Fn, abs, float, mix, positionLocal, smoothstep, uniform, vec3 } from 'three/tsl';
 import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
 import { mergeStaticMeshes } from './merge';
+import { loadGLTF } from './loaders';
+import { pubUrl } from '../assetBase';
+
+let cockpitKitP: Promise<{ wheel: THREE.Object3D | null; seat: THREE.Object3D | null }> | null = null;
+function loadCockpitKit() {
+  if (!cockpitKitP) {
+    const prep = (url: string, targetMax: number, stripLogo = false) =>
+      loadGLTF(pubUrl(url))
+        .then((g) => {
+          const root = g.scene;
+          root.updateMatrixWorld(true);
+          const bb = new THREE.Box3().setFromObject(root);
+          const sz = new THREE.Vector3(), ctr = new THREE.Vector3();
+          bb.getSize(sz); bb.getCenter(ctr);
+          const mx = Math.max(0.05, sz.x, sz.y, sz.z);
+          const sc = targetMax / mx;
+          const wrap = new THREE.Group();
+          root.scale.setScalar(sc);
+          root.position.set(-ctr.x * sc, -ctr.y * sc, -ctr.z * sc);
+          root.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            m.castShadow = false;
+            m.receiveShadow = true;
+            m.layers.set(PROP_DETAIL_LAYER);
+            if (stripLogo) {
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mt of mats) {
+                const std = mt as THREE.MeshStandardMaterial;
+                if (std && /logo|badge|emblem|brand|lambo/i.test(std.name || '')) {
+                  std.map = null;
+                  std.color.setHex(0x181a20);
+                  std.metalness = 0.7;
+                  std.roughness = 0.25;
+                }
+              }
+            }
+          });
+          wrap.add(root);
+          return wrap;
+        })
+        .catch(() => null);
+    cockpitKitP = Promise.all([
+      prep('/assets/kit/models/sketchfab_cockpit_wheel/model.glb', 0.30, true),
+      prep('/assets/kit/models/sketchfab_bucket_seat/model.glb', 0.94, false),
+    ]).then(([wheel, seat]) => ({ wheel, seat }));
+  }
+  return cockpitKitP;
+}
 /** a colour uniform as an rgb node (the typings keep 'color' and 'vec3' apart; the shader does not) */
 const rgb = (u: THREE.UniformNode<'color', THREE.Color>) => u as unknown as THREE.Node<'vec3'>;
 
@@ -56,6 +105,7 @@ export class Driver {
   readonly root = new THREE.Group();
   private arms = new THREE.Group();
   private head = new THREE.Group();
+  private wheelPivot = new THREE.Group();
   private mixer: THREE.AnimationMixer;
   private steerLeftAct: THREE.AnimationAction;
   private steerRightAct: THREE.AnimationAction;
@@ -133,6 +183,25 @@ export class Driver {
     this.root.matrixAutoUpdate = false;
     this.setSkin(SKINS[0]);
 
+    // Mount live-rotating CC-BY 4.0 carbon GT3 steering wheel & motorsport bucket seat inside every hero car cabin
+    this.wheelPivot.name = 'cockpit_steering_wheel';
+    this.wheelPivot.position.set(0, 0.37, 0.36);
+    this.wheelPivot.rotation.x = -0.32;
+    this.root.add(this.wheelPivot);
+    void loadCockpitKit().then(({ wheel, seat }) => {
+      if (wheel) {
+        const w = wheel.clone(true);
+        this.wheelPivot.add(w);
+      }
+      if (seat) {
+        const s = seat.clone(true);
+        s.position.set(0, 0.32, -0.07);
+        s.updateMatrix();
+        s.matrixAutoUpdate = false;
+        this.root.add(s);
+      }
+    });
+
     // Three.js AnimationMixer + makeClipAdditive pose layers for organic cockpit breathing, steering & cornering g-force head lean
     this.mixer = new THREE.AnimationMixer(this.root);
     const qOf = (rx: number, ry: number, rz: number) => {
@@ -184,6 +253,7 @@ export class Driver {
     this.steerRightAct.setEffectiveWeight(Math.max(0, -this.steer));
     this.leanLeftAct.setEffectiveWeight(Math.max(0, this.roll));
     this.leanRightAct.setEffectiveWeight(Math.max(0, -this.roll));
+    this.wheelPivot.rotation.z = -this.steer * 1.45;
     this.mixer.update(safeDt);
   }
 }
