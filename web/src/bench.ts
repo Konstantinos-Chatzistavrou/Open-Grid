@@ -77,8 +77,15 @@ function root() {
   }
   return el;
 }
-export function benchProgress(text: string) { root().innerHTML = `<div class="card"><h3>BENCHMARK</h3><div>${text}</div><div class="dim">keep this tab in front; the screen must stay on</div></div>`; }
-export function benchClose() { if (el) el.innerHTML = ''; }
+export function benchProgress(text: string, onCancel?: () => void) {
+  const r = root();
+  r.innerHTML = `<div class="card"><h3>BENCHMARK</h3><div>${text}</div><div class="dim">keep this tab in front; the screen must stay on</div>${onCancel ? '<div class="row"><button data-b="cancel">Cancel</button></div>' : ''}</div>`;
+  r.onclick = onCancel ? (e) => {
+    const b = (e.target as HTMLElement).closest('[data-b]') as HTMLElement | null;
+    if (b?.dataset.b === 'cancel') onCancel();
+  } : null;
+}
+export function benchClose() { if (el) { el.innerHTML = ''; el.onclick = null; } }
 
 const f1 = (x: number) => x.toFixed(1);
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);   // the GPU name comes from the device
