@@ -4909,7 +4909,10 @@ async function main() {
     const activeCapInterval = bench.active ? (bench.uncap ? 0 : bench.capInterval) : capInterval;
     if (activeCapInterval === 0 || tuning || now - lastRenderAt >= activeCapInterval - 2) {
       lastRenderAt = activeCapInterval && now - lastRenderAt < activeCapInterval * 1.5 ? lastRenderAt + activeCapInterval : now;
-      const hasCasters = ai.mode !== 'off' || remote !== null || cops.active || damage.debrisCount > 0;
+      // Loose parts of the player's own car are not casters: the car's meshes have castShadow = false (scene/car.ts), and a
+      // detached part keeps that flag. Counting them forced a headlight shadow-map pass every Nth frame for the 30 s each
+      // piece lives, which is a render cost after a crash with nothing to draw into the map.
+      const hasCasters = ai.mode !== 'off' || remote !== null || cops.active;
       const se = params.has('se') ? num('se', 2) : PRESETS[post.preset].shadowEvery;
       // Stagger headlight shadow updates onto odd frames (1, 5, 9...) so they never collide with planar road reflection (even) or rear-view mirror (3, 7, 11...)
       if (hasCasters && (++frameNo + (se >= 2 ? 1 : 0)) % se === 0) for (const sh of headShadows) sh.needsUpdate = true;
