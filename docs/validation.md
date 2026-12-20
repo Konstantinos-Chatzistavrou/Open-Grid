@@ -118,6 +118,29 @@ About 70 more test cases in `core/tests/` check the parts on their own, for exam
     **53.20 m (1.452×)** at 3.0 mm tread and **66.92 m (1.827×)** at 1.6 mm legal minimum.
   - **7 mm deep-water aquaplaning**: straight-line float speed (`wet_grip_factor <= 0.33`) **79.7 km/h** new
     (ADAC 2024: 78.5 km/h; ADAC 2025: 83.7 km/h), dropping to **47.9 km/h** at 3.0 mm and **37.7 km/h** at 1.6 mm.
+- **Whole car against Project Chrono 10** (`core/tests/test_layer2_chrono.cpp`, `tools/physics/chrono_layer2/`,
+  `data/reference/chrono-layer2/iso4138_circle.json`): the ISO 4138 constant-radius circle (R = 100 m, 0.25 m/s² ramp,
+  fit over 0.25-0.55 g) run on the **same vehicle files** in PyChrono (BSD-3) and in the core. Chrono's Audi, HMMWV and
+  Nissan Patrol are converted by `tools/physics/chrono_to_cars.mjs`; both sides read Chrono's own Pac02 `.tir`, so the
+  tyre data is shared and the difference is chassis, suspension, load transfer and tyre dynamics. The converter had a
+  7.6 cm wheelbase error on the HMMWV and Patrol (it ignored the spindle's x offset in the suspension file); the
+  comparison found it and it is fixed.
+
+  | car | K_us core / Chrono | roll gradient core / Chrono | β at 0.5 g core / Chrono | limit a_y core / Chrono |
+  |---|---|---|---|---|
+  | Audi | 0.67 / 0.57 deg/g | 1.56 / 2.63 deg/g (0.59×) | -1.43 / -1.93° | 0.755 / 0.831 g (0.91×) |
+  | HMMWV | 4.47 / 5.53 deg/g | 1.12 / 2.79 deg/g (0.40×) | -3.70 / -4.20° | 0.535 / 0.692 g (0.77×) |
+  | Nissan Patrol | 0.62 / 0.18 deg/g | 0.48 / 1.01 deg/g (0.48×) | -0.62 / -0.67° | 0.848 / 0.922 g (0.92×) |
+
+  **This is not agreement.** Understeer gradient is within about 1 deg/g and both rank the three cars the same way for
+  limit grip, but the core's body roll is 41-60 % below Chrono on all three cars and its limit lateral acceleration
+  is 8-23 % lower. The roll gap has a located cause: the core applies the spring rate to the ground-contact
+  compression and uses the tyre's vertical stiffness only to modulate load afterwards (`Vehicle::step`, the
+  suspension loop), so roll, heave and pitch stiffness are the springs alone, where Chrono and physics put the tyre
+  in series. Static theory for the Audi (wheel rate, track, CG height, tyre in series) gives 2.7 deg/g, Chrono gives
+  2.63, and the core gives 1.56; running the core's Audi with the series wheel rate (92 kN/m instead of 137 kN/m)
+  gives 2.36. The limit-grip gap has no explanation yet. The test bands are a guard that the gaps do not grow, not
+  a claim that the car is right. Chrono itself is not ground truth: its maintainers validate one vehicle (FED-Alpha).
 
 ## 4. Not validated yet
 
@@ -126,10 +149,14 @@ Honest list. These need data we do not have yet, or human drivers:
 - **Feel**: steering weight and force feedback, how the rear lets go on throttle, how catchable a slide is, kerbs.
   Numbers cannot test this; drivers on wheels can. See the [testing program](testing_program.md).
 - **Transient handling against real data**: step steer (ISO 7401) is only compared between our own cars, the sine
-  with dwell only against the regulation's pass marks, and there is no lane change (ISO 3888-2) yet. None of them is
+  with dwell only against the regulation's pass marks. The ISO 3888-2 moose test exists
+  (`iso3888_moose_test` in `core/tests/test_iso_handling.cpp`) but is **not registered in CTest, so CI never runs
+  it, and it fails today**: with the closed-loop driver neither the Vela GT nor the Mistra 200T stays inside the cone
+  corridor at 70 km/h (it is not yet separated whether the driver model or the physics is at fault). None of these is
   compared with a measured real car.
-- **Full-vehicle comparison against an independent simulator (Layer 2)**: tyres are now cross-checked against VDSim,
-  but full-car manoeuvres have not yet been run side-by-side in Project Chrono.
+- **Full-vehicle comparison against an independent simulator (Layer 2)**: one manoeuvre (the ISO 4138 circle, section 3)
+  has been run side-by-side with Project Chrono, and it shows the roll-stiffness gap described there. Step steer,
+  braking in a turn, the sine with dwell and a lane change have not been run in Chrono.
 - **Tyre wear rates, fuel consumption rates, crash damage**: modelled and tested for direction (worn tyres grip less,
   heavy hits deform parts), not yet against measured long-stint wear or fuel numbers.
 
@@ -141,7 +168,11 @@ core/build/rs_tests reference      # section 1 (RWD Corvette-class Vela GT)
 core/build/rs_tests reference_fwd  # section 1 (FWD Golf GTI-class Mistra 200T)
 core/build/rs_tests characters     # section 2
 core/build/rs_tests adac_braking   # section 3 (ADAC / UNECE R117 dry/wet braking)
+core/build/rs_tests layer2_chrono_iso4138   # section 3 (whole car vs the committed Project Chrono results)
 ctest --test-dir core/build        # everything
+# regenerate the Chrono results (PyChrono 10 from conda; the PyPI package called "pychrono" is an unrelated timer library):
+micromamba create -n chrono -c projectchrono -c conda-forge pychrono=10.0.0 python=3.12
+micromamba run -n chrono python -I tools/physics/chrono_layer2/iso4138_circle.py all data/reference/chrono-layer2/iso4138_circle.json
 python3 tools/tyre/crosscheck_vdsim.py --tir data/tires/audi_245_40R18_pac2002.tir --mf-dump core/build/mf_dump
 ```
 
