@@ -58,6 +58,12 @@ double coulomb(double w1, double a1, double i1, double w2, double a2, double i2,
     return clamp(t_req, -capacity, capacity);
 }
 
+double ext_torque_mag(const Ctx& x, int n) {
+    const Node& nd = x.nodes[n];
+    if (nd.wheel >= 0) return std::abs(x.ext[nd.wheel]);
+    return ext_torque_mag(x, nd.a) + ext_torque_mag(x, nd.b);
+}
+
 void distribute(const Ctx& x, int n, double torque) {
     const Node& nd = x.nodes[n];
     if (nd.wheel >= 0) {
@@ -66,12 +72,31 @@ void distribute(const Ctx& x, int n, double torque) {
     }
     double ta = nd.split * torque, tb = (1 - nd.split) * torque;
     const DiffParams& p = *nd.diff;
-    if (p.type != "open") {
+    if (p.type == "viscous") {
+        // Viscous LSD: smooth silicone-fluid shear coupling proportional to relative speed |w_a - w_b|,
+        // bounded by exact Coulomb lock torque so it never overshoots zero slip.
+        const double ia = inertia(x, nd.a), ib = inertia(x, nd.b);
+        const double wa = speed(x, nd.a), wb = speed(x, nd.b);
+        const double limit = p.preload + p.viscous_coeff_nms_per_rads * std::abs(wa - wb);
+        const double t_lock = coulomb(wa, free_accel(x, nd.a) + ta / ia, ia,
+                                      wb, free_accel(x, nd.b) + tb / ib, ib, x.h, limit);
+        ta -= t_lock;
+        tb += t_lock;
+    } else if (p.type != "open") {
         double limit = std::numeric_limits<double>::infinity();          // locked
         if (p.type == "lsd") {
             // Clutch-pack LSD: locking capacity = preload + ramp * |input torque|.
             bool on_power = torque * speed(x, n) >= 0;
             limit = p.preload + (on_power ? p.power_ramp : p.coast_ramp) * std::abs(torque);
+        } else if (p.type == "torsen") {
+            // Torsen ATB worm-gear differential: torque bias ratio TBR = T_high / T_low.
+            // Transfers up to ((TBR-1)/(TBR+1))*|T_in|, strictly limited by 0.5*(TBR-1)*min(|T_ext_a|, |T_ext_b|):
+            // if one wheel lifts completely off the ground (T_ext = 0, preload = 0), a pure Torsen goes OPEN!
+            const double tbr = clamp(p.torque_bias_ratio, 1.0, 6.0);
+            const double min_ext = std::min(ext_torque_mag(x, nd.a), ext_torque_mag(x, nd.b));
+            const double cap_in = ((tbr - 1.0) / (tbr + 1.0)) * std::abs(torque);
+            const double cap_tr = 0.5 * (tbr - 1.0) * min_ext;
+            limit = p.preload + std::min(cap_in, cap_tr);
         }
         double ia = inertia(x, nd.a), ib = inertia(x, nd.b);
         double t_lock = coulomb(speed(x, nd.a), free_accel(x, nd.a) + ta / ia, ia,
@@ -543,7 +568,6 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
             const double eff_thr_for_boost = keep_boost_loaded ? std::max(thr, in.throttle) : thr;
             const double exhaust_flow = clamp((rpm_norm - 0.18) / 0.55, 0.0, 1.0) * eff_thr_for_boost;
             const double target_boost = eff_thr_for_boost > 0.15 ? exhaust_flow * max_boost : -0.35 * (1.0 - eff_thr_for_boost);
-            const double tau_spool = (target_boost > systems.boost_bar) ? (0.14 + 0.05 * systems.turbo_stage) : 0.065;
             if (eff_thr_for_boost < 0.12 && systems.boost_bar > 0.25) {
                 systems.surge_boost_bar = systems.bov_venting
                                         ? std::max(systems.surge_boost_bar, systems.boost_bar)
@@ -551,7 +575,34 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
                 systems.bov_venting = true;
                 systems.bov_timer_s = 0.22;
             }
-            systems.boost_bar += (target_boost - systems.boost_bar) * std::min(1.0, h / tau_spool);
+            if (systems.turbo_ode_enabled) {
+                // Physics-based 1-DOF turbocharger rotor speed ODE + optional 48V/MGU-H eBoost anti-lag:
+                //   I_turbo * d(omega_t)/dt = tau_exhaust + tau_eboost - tau_compressor - tau_bearing
+                const double w_idle_t = 2200.0;   // ~21,000 RPM idle spin
+                const double w_max_t = 15800.0;   // ~151,000 RPM peak shaft speed
+                const double w_t = clamp(systems.turbo_rotor_omega_rads, w_idle_t, w_max_t);
+                const double i_t = std::max(systems.turbo_inertia_kgm2, 1.0e-5);
+                // Wastegate bleeds exhaust energy smoothly as boost approaches target ceiling
+                const double wg_open = clamp((systems.boost_bar - 0.90 * max_boost) / std::max(0.15 * max_boost, 0.08), 0.0, 1.0);
+                const double exhaust_p_w = 18000.0 * (0.20 + 0.80 * exhaust_flow) * eff_thr_for_boost * (1.0 - 0.78 * wg_open);
+                const double eboost_p_w = (eff_thr_for_boost > 0.15 && systems.boost_bar < max_boost * 0.95)
+                                        ? (std::max(0.0, systems.turbo_eboost_kw) * 1000.0) : 0.0;
+                const double tau_drive = (exhaust_p_w + eboost_p_w) / std::max(w_t, 1200.0);
+                const double u_t = (w_t - w_idle_t) / (w_max_t - w_idle_t);
+                // Compressor aerodynamic load scales ~w_t^2 (higher flow/PR) + viscous journal bearing drag
+                const double tau_comp = (1.15 * u_t * u_t + 0.08) * (eff_thr_for_boost < 0.15 ? 1.85 : 1.0);
+                const double tau_bear = 1.6e-5 * w_t;
+                const double w_next = clamp(w_t + h * (tau_drive - tau_comp - tau_bear) / i_t, w_idle_t, w_max_t);
+                systems.turbo_rotor_omega_rads = w_next;
+                const double u_next = clamp((w_next - w_idle_t) / (w_max_t - w_idle_t), 0.0, 1.0);
+                const double boost_from_rotor = eff_thr_for_boost > 0.15
+                                              ? (max_boost * std::min(1.0, 1.15 * u_next * u_next))
+                                              : (-0.35 * (1.0 - eff_thr_for_boost));
+                systems.boost_bar += (boost_from_rotor - systems.boost_bar) * std::min(1.0, h / 0.025);
+            } else {
+                const double tau_spool = (target_boost > systems.boost_bar) ? (0.14 + 0.05 * systems.turbo_stage) : 0.065;
+                systems.boost_bar += (target_boost - systems.boost_bar) * std::min(1.0, h / tau_spool);
+            }
             if (systems.bov_timer_s > 0.0 && eff_thr_for_boost < 0.35) {
                 systems.bov_timer_s = std::max(0.0, systems.bov_timer_s - h);
                 if (systems.bov_timer_s <= 0.0) {
@@ -659,9 +710,20 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
             }
         }
 
+        // ---- MVEM Intake Manifold Plenum Filling/Emptying ODE (single-TB ~45 ms vs ITB ~12 ms throttle transient)
+        double eff_thr_torque = thr;
+        if (systems.mvem_plenum_enabled) {
+            const double p_wot = 1.0 + std::max(0.0, systems.boost_bar);
+            constexpr double p_vac = 0.32;
+            const double target_map = lerp(p_vac, p_wot, thr);
+            const double tau_eff = clamp(systems.plenum_tau_s, 0.004, 0.12) / (0.60 + 0.80 * rpm_frac);
+            systems.manifold_pressure_bar += (target_map - systems.manifold_pressure_bar) * std::min(1.0, h / tau_eff);
+            eff_thr_torque = clamp((systems.manifold_pressure_bar - p_vac) / std::max(p_wot - p_vac, 0.1), 0.0, 1.0);
+        }
+
         const double ebr_scale = clamp(in.engine_braking_scale, 0.35, 1.75);
-        t_engine = thr * engine_torque_full(rpm) * in.engine_power_scale * turbo_mult * nos_mult * health_mult
-                   - (1 - thr) * ebr_scale * (e.friction_const + e.friction_linear * engine_omega);
+        t_engine = eff_thr_torque * engine_torque_full(rpm) * in.engine_power_scale * turbo_mult * nos_mult * health_mult
+                   - (1 - eff_thr_torque) * ebr_scale * (e.friction_const + e.friction_linear * engine_omega);
 
         // ---- BSFC Fuel Consumption (~250 g/kWh under load + idle flow) + Physical Fuel Tank Leak Drain
         if (systems.fuel_liters > 0.0) {
@@ -969,14 +1031,19 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
         }
     }
 
-    // ---- engine speed
+    // ---- engine speed & crankshaft angular acceleration (feeds longitudinal engine roll reaction torque)
     if (!stalled) {
+        const double prev_w_e = engine_omega;
         engine_omega += h * (t_engine - clutch_torque) / e.inertia;
+        systems.crank_accel_rads2 = (h > 1e-9) ? ((engine_omega - prev_w_e) / h) : 0.0;
         if (engine_omega < 0.3 * idle_w) {                // dragged below ~300 rpm: stall
             stalled = true;
             engine_omega = 0;
             systems.clutch_locked = false;
+            systems.crank_accel_rads2 = 0.0;
         }
+    } else {
+        systems.crank_accel_rads2 = 0.0;
     }
 
     // ---- Hybrid ERS / MGU-K electric deployment, Brake-by-Wire (BBW) regen & Dynamic Brake Migration (BMIG)
@@ -991,52 +1058,80 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
     systems.hybrid_bbw_active = false;
 
     const HybridParams& hy = cfg_.drivetrain.hybrid;
+    systems.hybrid_abs_regen_cut = false;
     if (hy.enabled) {
         const int w0 = hy.front_axle_motor ? FL : RL;
         const int w1 = hy.front_axle_motor ? FR : RR;
         const double w_ax = 0.5 * (wheel_omega[w0] + wheel_omega[w1]);
         const double abs_w_ax = std::max(std::abs(w_ax), 1.0);
         const double cap_j = std::max(hy.battery_capacity_mj * 1.0e6, 2.0e5);
-        // Thermal derating above 58 C (protects HV lithium cells during repeated hot laps)
+        // Thermal derating: HV lithium cells (> 58 C) and SiC/IGBT inverter junction (> 95 C)
         const double batt_derate = systems.hybrid_battery_temp_c > 58.0
                                  ? clamp(1.0 - (systems.hybrid_battery_temp_c - 58.0) / 28.0, 0.35, 1.0) : 1.0;
+        const double inv_derate = systems.hybrid_inverter_temp_c > 95.0
+                                ? clamp(1.0 - (systems.hybrid_inverter_temp_c - 95.0) / 40.0, 0.40, 1.0) : 1.0;
+        systems.hybrid_inverter_derate = inv_derate;
+        // Open-circuit pack voltage (800V nominal EV/LMH pack: 720 V @ 0% SoC .. 840 V @ 100% SoC)
+        const double v_oc = 720.0 + 120.0 * clamp(systems.hybrid_soc, 0.0, 1.0);
+        constexpr double r_int_ohm = 0.065;
+        const double eff_derate = std::min(batt_derate, inv_derate);
 
-        // 1. Electric motor deployment (e-AWD front motor or rear MGU-K)
+        // 1. Electric motor deployment (e-AWD front motor or rear MGU-K) with battery I*R_int voltage sag
         const bool speed_ok = (!hy.front_axle_motor) || (in.airspeed_mps >= hy.front_deploy_min_speed_mps);
         const double deploy_cmd = clamp(in.hybrid_deploy_mode, 0.0, 1.0) * clamp(in.throttle, 0.0, 1.0);
+        double pack_current_a = 0.0;
         if (speed_ok && deploy_cmd > 0.05 && in.brake < 0.05 && systems.hybrid_soc > 0.02 && in.gear >= 2) {
-            const double p_max_w = hy.max_deploy_kw * 1000.0 * batt_derate * deploy_cmd;
-            const double t_ax = std::min(hy.max_torque_nm * deploy_cmd * batt_derate, p_max_w / abs_w_ax);
+            const double p_req_w = hy.max_deploy_kw * 1000.0 * eff_derate * deploy_cmd;
+            const double i_est = p_req_w / std::max(v_oc, 400.0);
+            const double v_sag = std::min(v_oc * 0.35, i_est * r_int_ohm);
+            const double v_scale = clamp((v_oc - v_sag) / 800.0, 0.65, 1.05);
+            const double p_max_w = p_req_w * std::min(1.0, v_scale);
+            const double t_ax = std::min(hy.max_torque_nm * deploy_cmd * eff_derate, p_max_w / abs_w_ax);
             hybrid_drive_nm[w0] = 0.5 * t_ax;
             hybrid_drive_nm[w1] = 0.5 * t_ax;
             const double p_act_w = t_ax * std::max(0.0, w_ax);
             systems.hybrid_deploy_kw = p_act_w * 0.001;
+            pack_current_a = (p_act_w / 0.92) / std::max(v_oc - v_sag, 400.0);
             systems.hybrid_soc = clamp(systems.hybrid_soc - (p_act_w / 0.92) * h / cap_j, 0.0, 1.0);
         }
 
         // 2. MGU-K regenerative braking harvest & Brake-by-Wire hydraulic torque blending
+        // Instant ABS-triggered regen cut: if ABS is actively dumping pressure on the regen axle (< 0.90),
+        // cut electric regen immediately to zero so hydraulic ABS has lag-free anti-lock authority!
         if (in.brake > 0.03 && systems.hybrid_soc < 0.995 && w_ax > 2.5) {
-            const double p_reg_max_w = hy.max_regen_kw * 1000.0 * batt_derate * clamp(in.brake, 0.0, 1.0);
-            const double ax_share = hy.front_axle_motor ? bias : (1.0 - bias);
-            const double req_ax_brake_nm = in.brake * cfg_.brake_torque_total * ax_share * in.brake_power_scale;
-            // Respect per-wheel ABS pressure reduction so regen never locks the axle over bumps!
             const double abs_min = std::min(in.brake_scale[w0], in.brake_scale[w1]);
-            const double t_reg_ax = std::min({hy.max_torque_nm * batt_derate, p_reg_max_w / abs_w_ax, req_ax_brake_nm * abs_min});
-            if (t_reg_ax > 1.0) {
-                hybrid_regen_nm[w0] = 0.5 * t_reg_ax;
-                hybrid_regen_nm[w1] = 0.5 * t_reg_ax;
-                const double p_harv_w = t_reg_ax * w_ax;
-                systems.hybrid_regen_kw = p_harv_w * 0.001;
-                systems.hybrid_soc = clamp(systems.hybrid_soc + (p_harv_w * 0.88) * h / cap_j, 0.0, 1.0);
-                systems.hybrid_bbw_active = hy.brake_by_wire;
+            if (abs_min < 0.90) {
+                systems.hybrid_abs_regen_cut = true;
+            } else {
+                const double p_reg_max_w = hy.max_regen_kw * 1000.0 * eff_derate * clamp(in.brake, 0.0, 1.0);
+                const double ax_share = hy.front_axle_motor ? bias : (1.0 - bias);
+                const double req_ax_brake_nm = in.brake * cfg_.brake_torque_total * ax_share * in.brake_power_scale;
+                const double t_reg_ax = std::min({hy.max_torque_nm * eff_derate, p_reg_max_w / abs_w_ax, req_ax_brake_nm * abs_min});
+                if (t_reg_ax > 1.0) {
+                    hybrid_regen_nm[w0] = 0.5 * t_reg_ax;
+                    hybrid_regen_nm[w1] = 0.5 * t_reg_ax;
+                    const double p_harv_w = t_reg_ax * w_ax;
+                    systems.hybrid_regen_kw = p_harv_w * 0.001;
+                    pack_current_a = -(p_harv_w * 0.88) / std::max(v_oc, 400.0);
+                    systems.hybrid_soc = clamp(systems.hybrid_soc + (p_harv_w * 0.88) * h / cap_j, 0.0, 1.0);
+                    systems.hybrid_bbw_active = hy.brake_by_wire;
+                }
             }
         }
 
-        // 3. HV battery pack thermal balance (I^2*R ohmic heating vs coolant loop)
+        // Terminal HV pack voltage & ohmic voltage sag telemetry
+        systems.hybrid_voltage_sag_v = std::max(0.0, pack_current_a * r_int_ohm);
+        systems.hybrid_pack_voltage_v = clamp(v_oc - pack_current_a * r_int_ohm, 480.0, 900.0);
+
+        // 3. HV battery pack & SiC/IGBT inverter thermal balance
         const double batt_amb = in.atmosphere_enabled ? in.ambient_air_c : 25.0;
-        const double p_loss_kw = (systems.hybrid_deploy_kw + systems.hybrid_regen_kw) * 0.09;
+        const double p_tot_kw = systems.hybrid_deploy_kw + systems.hybrid_regen_kw;
+        const double p_loss_kw = p_tot_kw * 0.09;
         const double d_tb = (p_loss_kw * 0.85 - (0.04 + 0.0012 * std::abs(in.airspeed_mps)) * (systems.hybrid_battery_temp_c - batt_amb)) * h;
         systems.hybrid_battery_temp_c = clamp(systems.hybrid_battery_temp_c + d_tb, batt_amb, 90.0);
+        // Inverter heats much faster than the battery pack (smaller thermal mass, ~4.5% switching loss)
+        const double d_tinv = (p_tot_kw * 0.045 * 4.2 - (0.09 + 0.0025 * std::abs(in.airspeed_mps)) * (systems.hybrid_inverter_temp_c - (batt_amb + 12.0))) * h;
+        systems.hybrid_inverter_temp_c = clamp(systems.hybrid_inverter_temp_c + d_tinv, batt_amb, 145.0);
     }
 
     // ---- wheels: semi-implicit I dw/dt = T_drive + T_tyre(w_n) - J_slip*(w_{n+1} - w_n), then brakes/rolling/bearing drag
