@@ -92,7 +92,9 @@ void Vehicle::add_contact(std::uint64_t id, const Vec3& point_body, double impul
 double Vehicle::current_mass() const {
     const EngineSystemState& sys = drivetrain_.systems;
     const double burnt_l = std::max(0.0, sys.fuel_capacity_liters - sys.fuel_liters);
-    return std::max(0.5 * cfg_.mass, cfg_.mass - burnt_l * 0.745);
+    const double shed_kg = (damage_enabled && chassis_dyn_.damage_mass_shedding_enabled)
+                         ? damage_model_.shed_mass_kg() : 0.0;
+    return std::max(0.5 * cfg_.mass, cfg_.mass - burnt_l * 0.745 - shed_kg);
 }
 
 Vec3 Vehicle::current_inertia() const {
@@ -168,10 +170,17 @@ void Vehicle::reset_motion(double v, int gear) {
         puncture_deflate_[w] = 0.0;
         mr_damper_scale_[w] = 1.0;
         prev_wheel_steer_[w] = 0.0;
+        damper_oil_temp_c_[w] = 45.0;
     }
     ebd_rear_scale_ = 1.0;
     prev_ay_mps2_ = 0.0;
     prev_yaw_rate_ = 0.0;
+    chassis_twist_rad_ = 0.0;
+    chassis_twist_vel_rads_ = 0.0;
+    slosh_x_m_ = slosh_y_m_ = 0.0;
+    slosh_vx_mps_ = slosh_vy_mps_ = 0.0;
+    prev_accel_body_ = {};
+    launch_clutch_state_ = 0.0;
     disc_init_ = true;
     EngineSystemState& sys = drivetrain_.systems;
     sys.clutch_temp_c = 40.0;
@@ -892,16 +901,35 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 mr_damper_scale_[w] = 1.0;
             }
             out.wheels[w].mr_damper_scale = mr_scale;
-            double c = (comp_rate[w] > 0 ? ax.damper_bump : ax.damper_rebound) * damage_.damper_scale[w] * mr_scale;
+            // Damper oil thermal viscosity fade (above 80 C, viscous damping drops up to -35%)
+            double oil_visc_scale = 1.0;
+            if (chassis_dyn_.damper_thermal_fade_enabled) {
+                oil_visc_scale = clamp(1.0 - 0.35 * std::max(0.0, damper_oil_temp_c_[w] - 80.0) / 80.0, 0.65, 1.0);
+            }
+            double c = (comp_rate[w] > 0 ? ax.damper_bump : ax.damper_rebound) * damage_.damper_scale[w] * mr_scale * oil_visc_scale;
             if (comp_rate[w] < 0.0 && comp[w] < 0.008) {
                 const double droop_u = clamp((0.008 - comp[w]) / 0.008, 0.0, 1.0);
                 c *= (1.0 + 1.15 * droop_u * droop_u);
             }
             const double v = std::abs(comp_rate[w]), knee = ax.damper_knee_mps;
-            f += sign(comp_rate[w]) * c * (v <= knee ? v : knee + ax.damper_high_speed_ratio * (v - knee));
+            double f_damp = sign(comp_rate[w]) * c * (v <= knee ? v : knee + ax.damper_high_speed_ratio * (v - knee));
             if (ax.damper_hysteresis_n > 0.0) {
-                f += ax.damper_hysteresis_n * rs::det::tanh(comp_rate[w] / 0.015);
+                f_damp += ax.damper_hysteresis_n * rs::det::tanh(comp_rate[w] / 0.015);
             }
+            // MacPherson lateral-load strut stiction: bending moment from cornering Fy binds the strut rod seal
+            if (chassis_dyn_.damper_thermal_fade_enabled && ax.kinematics.type == SuspensionType::MacPherson) {
+                f_damp += 0.035 * std::abs(prev_fy_[w]) * rs::det::tanh(comp_rate[w] / 0.015);
+            }
+            f += f_damp;
+            if (chassis_dyn_.damper_thermal_fade_enabled && dt > 0.0) {
+                const double p_visc_w = std::abs(f_damp * comp_rate[w]);
+                const double amb_d_c = atmosphere_.enabled ? atmosphere_.ambient_air_c : 25.0;
+                const double v_air_d = length(s.velocity);
+                // Shrouded shock tube inside wheel well (A ~ 0.045 m^2): h*A ~ 1.2 + 0.06*v (W/K), C_th ~ 340 J/K
+                const double q_cool_w = (1.2 + 0.06 * v_air_d) * (damper_oil_temp_c_[w] - amb_d_c);
+                damper_oil_temp_c_[w] = clamp(damper_oil_temp_c_[w] + dt * (p_visc_w - q_cool_w) / 340.0, amb_d_c, 185.0);
+            }
+            out.wheels[w].damper_oil_temp_c = damper_oil_temp_c_[w];
         }
         int other = w ^ 1;                              // FL<->FR, RL<->RR
         double other_comp = touching[other] ? comp[other] : 0.0;
@@ -952,7 +980,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             const double k_t = std::max(80000.0, k_t_eff); // N/m radial tire carcass stiffness (pressure-coupled)
             const double c_t = std::max(800.0, tp_s.vertical_damping); // N s/m radial tire carcass damping
             // Unsprung mass sits between suspension force pushing down (susp_force[w]) and tire carcass pushing up
-            const double sub_dt = has_flat ? std::min(dt, 0.0005) : std::min(dt, 0.002);
+            const double sub_dt = has_flat ? std::min(dt, 0.0005) : std::min(dt, max_substep);
             const int u_steps = std::max(1, (int)std::ceil(dt / sub_dt));
             const double hu = dt / u_steps;
             double uz = unsprung_z_[w], uv = unsprung_vz_[w];
@@ -992,10 +1020,21 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     }
     for (int w = 0; w < 4; ++w) dz_[w] = touching[w] ? comp[w] - cfg_.wheels[w].static_compression : dz_[w] * 0.9;
     if (chassis_dyn_.chassis_flex_enabled) {
+        // Dynamic split front/rear sprung roll inertia coupled by finite torsional stiffness K_body:
+        //   I_tw * theta_ddot + c_tw * theta_dot + k_tw * theta = M_front - M_rear
         const double front_roll_m = (susp_force[FR] - susp_force[FL]) * 0.5 * cfg_.front.track;
         const double rear_roll_m = (susp_force[RR] - susp_force[RL]) * 0.5 * cfg_.rear.track;
-        const double k_ch = std::max(4000.0, chassis_dyn_.torsional_stiffness_nm_per_deg);
-        out.chassis_twist_deg = clamp((front_roll_m - rear_roll_m) / k_ch, -6.0, 6.0);
+        const double m_diff = front_roll_m - rear_roll_m;
+        const double k_ch_deg = std::max(4000.0, chassis_dyn_.torsional_stiffness_nm_per_deg * damage_.chassis_stiffness);
+        const double k_tw_rad = k_ch_deg * (180.0 / kPi);
+        const double i_tw = std::max(0.25 * cfg_.inertia_xx, 40.0); // reduced roll inertia I_f*I_r/(I_f+I_r)
+        const double c_tw = 2.0 * 0.14 * std::sqrt(i_tw * k_tw_rad); // structural weld/joint damping (~0.14 zeta)
+        if (dt > 0.0) {
+            const double denom = 1.0 + (dt / i_tw) * (c_tw + dt * k_tw_rad);
+            chassis_twist_vel_rads_ = (chassis_twist_vel_rads_ + (dt / i_tw) * (m_diff - k_tw_rad * chassis_twist_rad_)) / denom;
+            chassis_twist_rad_ = clamp(chassis_twist_rad_ + dt * chassis_twist_vel_rads_, -0.105, 0.105);
+        }
+        out.chassis_twist_deg = clamp(chassis_twist_rad_ * (180.0 / kPi), -6.0, 6.0);
     }
 
     // ------------------------------------------------------------------ tyre kinematics
@@ -1305,16 +1344,17 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         const double s_f = cfg_.drivetrain.awd_front_split;
         return s_f * w_f + (1.0 - s_f) * w_r;
     };
-    auto apply_standing_launch_clutch = [&]() {
+    bool use_launch_clutch = false;
+    auto target_standing_launch_clutch = [&]() -> double {
         if (input_.gear >= 0 && input_.gear < (int)ratios.size() && ratios[input_.gear] != 0.0) {
             const bool low_gear_or_slow = (input_.gear <= 2) || (std::abs(out.speed) < 8.0)
                                        || (drivetrain_.engine_rpm() < cfg_.engine.idle_rpm + 450.0);
             if (low_gear_or_slow) {
                 double engage = clamp((drivetrain_.engine_rpm() - (cfg_.engine.idle_rpm + 250.0)) / 1500.0, 0.0, 1.0);
-                double launch_clutch = lerp(std::min(0.95, cfg_.drivetrain.clutch.bite_point + 0.08), 0.0, engage);
-                din.clutch = std::max(din.clutch, launch_clutch);
+                return lerp(std::min(0.95, cfg_.drivetrain.clutch.bite_point + 0.08), 0.0, engage);
             }
         }
+        return 0.0;
     };
 
     if (tx == TransmissionType::DualClutchDct) {
@@ -1344,7 +1384,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             drivetrain_.systems.auto_blip_active = false;
             drivetrain_.systems.auto_blip_throttle = 0.0;
         }
-        apply_standing_launch_clutch();
+        use_launch_clutch = true;
     } else if (tx == TransmissionType::SequentialDogBox) {
         // Pneumatic sequential dog-box: flat-foot upshift ignition cut & downshift auto-blip are handled
         // directly in Drivetrain without opening the clutch! Standing starts & anti-stall manage the clutch
@@ -1352,7 +1392,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         if (input_.gear != last_gear_) since_shift_timer_ = 0.0;
         const bool is_dog_spec = (cfg_.drivetrain.transmission == "dog_box");
         if (input_.auto_clutch || is_dog_spec) {
-            apply_standing_launch_clutch();
+            use_launch_clutch = true;
         }
     } else if (tx == TransmissionType::AutomatedManual) {
         // Single-clutch electro-hydraulic AMT (Aventador ISR / Ferrari F1): no driver clutch pedal.
@@ -1432,7 +1472,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             drivetrain_.systems.auto_blip_throttle = 0.0;
             amt_downshift_ = false;
         }
-        apply_standing_launch_clutch();
+        use_launch_clutch = true;
     } else if (input_.auto_clutch && tx != TransmissionType::AutomaticTorqueConverter) {
         // Traditional H-Pattern manual synchromesh with player AutoClutchQuality (Perfect / Normal / Poor).
         const AutoClutchQuality q = input_.auto_clutch_quality;
@@ -1491,18 +1531,32 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             din.clutch = std::max(din.clutch, frac * cfg_.drivetrain.clutch.bite_point);
         }
 
-        apply_standing_launch_clutch();
+        use_launch_clutch = true;
     } else if (tx == TransmissionType::HPatternSynchro || tx == TransmissionType::AutomaticTorqueConverter) {
         drivetrain_.systems.auto_blip_active = false;
         drivetrain_.systems.auto_blip_throttle = 0.0;
     }
     last_gear_ = input_.gear;
+    const double clutch_base_before_launch = din.clutch;
     const double throttle_after_shift = din.throttle;
     if (!disc_init_) { disc_temp_.fill(cfg_.brake_thermal.start_temp_c); disc_init_ = true; }
     for (int w = 0; w < 4; ++w) din.pad_mu[w] = brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type);
     bool missed_this_tick = false;
     double max_clunk_this_tick = 0.0;
     for (int step = 0; step < n_sub; ++step) {
+        if (use_launch_clutch) {
+            const double tgt = target_standing_launch_clutch();
+            // Instantaneous clutch disengagement (anti-stall protection), smooth 18 ms hydraulic release
+            // integrated at 1 kHz so 240 / 360 / 1000 Hz standing launches stay timestep-invariant.
+            if (tgt >= launch_clutch_state_) {
+                launch_clutch_state_ = tgt;
+            } else {
+                launch_clutch_state_ += (tgt - launch_clutch_state_) * clamp(h / 0.008, 0.0, 1.0);
+            }
+            din.clutch = std::max(clutch_base_before_launch, launch_clutch_state_);
+        } else {
+            launch_clutch_state_ = 0.0;
+        }
         std::array<double, 4> tyre_t{}, roll_t{};
         for (int w = 0; w < 4; ++w) {
             const TireParams& tp = cfg_.tire(w);
@@ -1908,7 +1962,9 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                                   - side_sign * puddle_drag_fx * scrub;
             }
         }
-        Vec3 f_susp = up * (susp_force[w] + 0.5 * axle_jack_heave[a]);
+        // PR-P4 fix: ground normal reaction acts strictly along contact surface normal k.normal (eliminates
+        // phantom +m*g*sin(pitch) horizontal coastdown thrust on pitched soft-sprung vehicles!).
+        Vec3 f_susp = k.normal * (susp_force[w] + 0.5 * axle_jack_heave[a]);
         Vec3 f_long = k.fwd * fx;
         Vec3 f_lat = k.lat * fy;
         Vec3 p_lat = k.point + up * axle_rch[a];
@@ -2138,11 +2194,53 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         out.steer_torque += -asym * 12.0 * q_norm;
     }
 
+    // ---- 2-DOF Damped Fuel Slosh Oscillator (partial tank loads 15..90%, peaks at 50% fill)
+    // Models baffled automotive fuel cell slosh (f_n ~ 1.35 Hz, zeta ~ 0.22) applying reaction force & CG-shift
+    // roll/pitch/yaw moments to the chassis; vanishes smoothly at empty (0%) and full (100%) tank loads.
+    if (chassis_dyn_.fuel_slosh_enabled && dt > 0.0) {
+        const double cap_l = std::max(drivetrain_.systems.fuel_capacity_liters, 1.0);
+        const double fill = clamp(drivetrain_.systems.fuel_liters / cap_l, 0.0, 1.0);
+        const double m_fuel = drivetrain_.systems.fuel_liters * 0.745;
+        // Free-surface slosh mass fraction peaks at 50% fill (4*f*(1-f)) and vanishes at full/empty
+        const double m_slosh = m_fuel * 0.65 * (4.0 * fill * (1.0 - fill));
+        if (m_slosh > 0.2) {
+            constexpr double kWn = 2.0 * kPi * 1.35;  // 1.35 Hz baffled tank first slosh mode
+            constexpr double kZeta = 0.22;
+            constexpr double kK = kWn * kWn;
+            constexpr double kC = 2.0 * kZeta * kWn;
+            constexpr double kMaxX = 0.20, kMaxY = 0.34;
+            const double denom = 1.0 + dt * (kC + dt * kK);
+            // Slosh lags opposite to body acceleration (-a_x, -a_y)
+            const double ax_s = clamp(prev_accel_body_.x, -25.0, 25.0);
+            const double ay_s = clamp(prev_accel_body_.y, -25.0, 25.0);
+            slosh_vx_mps_ = (slosh_vx_mps_ + dt * (-ax_s - kK * slosh_x_m_)) / denom;
+            slosh_vy_mps_ = (slosh_vy_mps_ + dt * (-ay_s - kK * slosh_y_m_)) / denom;
+            slosh_x_m_ = clamp(slosh_x_m_ + dt * slosh_vx_mps_, -kMaxX, kMaxX);
+            slosh_y_m_ = clamp(slosh_y_m_ + dt * slosh_vy_mps_, -kMaxY, kMaxY);
+            // Reaction force on tank walls (body frame) + static weight-shift moment from displaced fuel mass
+            const double fx_slosh_b = m_slosh * (kK * slosh_x_m_ + kC * slosh_vx_mps_);
+            const double fy_slosh_b = m_slosh * (kK * slosh_y_m_ + kC * slosh_vy_mps_);
+            const Vec3 f_slosh_w = s.orientation.rotate({fx_slosh_b, fy_slosh_b, 0.0});
+            const Vec3 r_tank_w = s.orientation.rotate({-1.1 + slosh_x_m_, slosh_y_m_, -0.15});
+            force += f_slosh_w;
+            torque += cross(r_tank_w, f_slosh_w);
+            // Displaced fuel weight moment (roll & pitch torque from fuel CG shift inside tank)
+            torque += s.orientation.rotate({-m_slosh * kGravity * slosh_y_m_,
+                                             m_slosh * kGravity * slosh_x_m_, 0.0});
+            out.fuel_slosh_offset_m = {slosh_x_m_, slosh_y_m_, 0.0};
+        } else {
+            slosh_x_m_ = slosh_y_m_ = slosh_vx_mps_ = slosh_vy_mps_ = 0.0;
+            out.fuel_slosh_offset_m = {};
+        }
+    }
+
     out.force = force;
     out.torque = torque;
     out.mass_kg = current_mass();
     out.effective_inertia = current_inertia();
+    out.effective_inertia_xz = cfg_.inertia_xz * (out.mass_kg / std::max(cfg_.mass, 1.0));
     out.accel = s.orientation.inv_rotate(force) / out.mass_kg;
+    prev_accel_body_ = out.accel;
     prev_ay_mps2_ += (out.accel.y - prev_ay_mps2_) * clamp(dt / 0.035, 0.0, 1.0);
     out.engine_rpm = drivetrain_.engine_rpm();
     out.gear = drivetrain_.systems.engaged_gear >= 0 ? drivetrain_.systems.engaged_gear : input_.gear;

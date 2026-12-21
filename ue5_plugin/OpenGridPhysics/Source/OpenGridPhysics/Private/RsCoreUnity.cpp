@@ -18,6 +18,7 @@ THIRD_PARTY_INCLUDES_START
 #include "src/sim.cpp"
 #include "src/controls.cpp"
 #include "src/damage.cpp"
+#include "src/contact.cpp"
 #include "src/route.cpp"
 #include "src/ai.cpp"
 #include "src/neural_driver.cpp"

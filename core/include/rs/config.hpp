@@ -390,6 +390,7 @@ struct CarConfig {
     double weight_front = 0.48;               // static front axle load fraction
     double wheelbase = 2.65;
     double inertia_xx = 550, inertia_yy = 2100, inertia_zz = 2400;   // kg m^2 about the CG
+    double inertia_xz = 0.0;                  // kg m^2 off-diagonal roll-yaw product of inertia I_xz (0 = diagonal)
     double torsional_stiffness_nm_per_deg = 0.0; // N m/deg (<= 0 falls back to ChassisDynamicsConfig default)
     double brake_bias_front = 0.62;           // fraction of total brake torque on the front axle at peak pressure
     double brake_migration_front = 0.0;       // BMIG: dynamic front bias reduction as driver trails off brake pedal (e.g. 0.04 = -4% at 0 pedal)
