@@ -170,7 +170,7 @@ double Drivetrain::synchro_torque_capacity() const {
     //   T_sync = n_cones * mu_sync * F_shift * r_cone / sin(alpha_cone)
     // Worn synchros (lower gearbox_health) lose friction effectiveness and synchronize slower.
     const SynchroParams& sp = cfg_.drivetrain.synchro;
-    const double sin_alpha = std::max(std::sin(sp.cone_angle_deg * kPi / 180.0), 0.05);
+    const double sin_alpha = std::max(rs::det::sin(sp.cone_angle_deg * kPi / 180.0), 0.05);
     const double health_eff = 0.25 + 0.75 * clamp(systems.gearbox_health, 0.0, 1.0);
     const double fork_force = (systems.transmission == TransmissionType::AutomatedManual)
                             ? std::max(sp.shift_fork_force_n, cfg_.drivetrain.amt.fork_force_n)
@@ -214,7 +214,7 @@ double AtmosphericEnvironment::air_density_kg_m3() const {
     const double p_kpa = barometric_pressure_kpa();
     const double t_k = clamp(ambient_air_c, -40.0, 65.0) + 273.15;
     // Tetens saturation vapor pressure (kPa) & moist-air density (dry air R_d = 287.05, water vapor R_v = 461.5 J/(kg K))
-    const double p_sat_kpa = 0.61078 * std::exp((17.27 * ambient_air_c) / (ambient_air_c + 237.3));
+    const double p_sat_kpa = 0.61078 * rs::det::exp((17.27 * ambient_air_c) / (ambient_air_c + 237.3));
     const double p_vapor_kpa = clamp(humidity_0_to_1, 0.0, 1.0) * p_sat_kpa;
     const double p_dry_kpa = std::max(10.0, p_kpa - p_vapor_kpa);
     return (p_dry_kpa * 1000.0) / (287.05 * t_k) + (p_vapor_kpa * 1000.0) / (461.5 * t_k);
@@ -224,7 +224,7 @@ double AtmosphericEnvironment::na_engine_power_factor() const {
     if (!enabled) return 1.0;
     // SAE J1349 dry-air mass density & charge temperature correction relative to 25 C sea level (101.325 kPa)
     const double p_kpa = barometric_pressure_kpa();
-    const double p_sat_kpa = 0.61078 * std::exp((17.27 * ambient_air_c) / (ambient_air_c + 237.3));
+    const double p_sat_kpa = 0.61078 * rs::det::exp((17.27 * ambient_air_c) / (ambient_air_c + 237.3));
     const double p_dry_kpa = std::max(10.0, p_kpa - clamp(humidity_0_to_1, 0.0, 1.0) * p_sat_kpa);
     const double t_k = clamp(ambient_air_c, -40.0, 65.0) + 273.15;
     return clamp((p_dry_kpa / 100.2) * std::sqrt(298.15 / t_k), 0.55, 1.12);
@@ -561,7 +561,7 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
                 } else {
                     const double surge_env = clamp(systems.bov_timer_s / 0.22, 0.0, 1.0)
                                            * clamp(systems.surge_boost_bar / std::max(0.5, max_boost), 0.2, 1.0);
-                    const double flutter = 0.65 + 0.35 * std::sin((0.22 - systems.bov_timer_s) * 28.0 * 2.0 * kPi);
+                    const double flutter = 0.65 + 0.35 * rs::det::sin((0.22 - systems.bov_timer_s) * 28.0 * 2.0 * kPi);
                     systems.turbo_surge = clamp(surge_env * flutter, 0.0, 1.0);
                 }
             } else {
@@ -603,7 +603,7 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
                 } else {
                     const double surge_env = clamp(systems.bov_timer_s / 0.22, 0.0, 1.0)
                                            * clamp(systems.surge_boost_bar / 0.70, 0.2, 1.0);
-                    const double flutter = 0.65 + 0.35 * std::sin((0.22 - systems.bov_timer_s) * 28.0 * 2.0 * kPi);
+                    const double flutter = 0.65 + 0.35 * rs::det::sin((0.22 - systems.bov_timer_s) * 28.0 * 2.0 * kPi);
                     systems.turbo_surge = clamp(surge_env * flutter, 0.0, 1.0);
                 }
             } else {
@@ -652,7 +652,7 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
                         * (systems.oil_temp_c > 130.0 ? clamp(1.0 - (systems.oil_temp_c - 130.0) * 0.008, 0.70, 1.0) : 1.0);
             if (systems.engine_health < 0.65) {
                 systems.misfire_phase += h * (18.0 + 25.0 * (0.65 - systems.engine_health));
-                if (std::sin(systems.misfire_phase * 2.0 * kPi) > (0.35 + 0.85 * systems.engine_health)) {
+                if (rs::det::sin(systems.misfire_phase * 2.0 * kPi) > (0.35 + 0.85 * systems.engine_health)) {
                     systems.misfiring = true;
                     health_mult *= 0.38;
                 }
@@ -711,7 +711,7 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
             systems.clutch_locked = false;
             return sign(t_req) * cap_kinetic;
         }
-        const double stribeck = std::exp(-(dv * dv) / (kStribeckVel * kStribeckVel));
+        const double stribeck = rs::det::exp(-(dv * dv) / (kStribeckVel * kStribeckVel));
         const double t_slip = cap_kinetic + (cap_static - cap_kinetic) * stribeck;
         if (t_req * dv > 0.0 && std::abs(t_req) <= t_slip) {
             // Kinetic torque would reverse slip direction within substep h -> catch cleanly into stick (zero chatter).
