@@ -287,7 +287,7 @@ std::array<WheelContactPatchRays, 4> Vehicle::wheel_contact_patch_rays(const Cha
         const double len = cfg_.axle(w).spring_rest_length + r;
         const Vec3 mount = s.position + s.orientation.rotate({g.x, g.y, g.mount_z});
         const double st = steer_angle(w);
-        const Vec3 wheel_fwd = s.orientation.rotate({std::cos(st), std::sin(st), 0.0});
+        const Vec3 wheel_fwd = s.orientation.rotate({rs::det::cos(st), rs::det::sin(st), 0.0});
         const double dx = 0.52 * r;
         out[w].longitudinal_offsets_m = {0.0, dx, -dx};
         for (int i = 0; i < 3; ++i) {
@@ -395,11 +395,11 @@ std::array<WheelFootprint16Rays, 4> Vehicle::wheel_footprint_16_rays(const Chass
         const double len = cfg_.axle(w).spring_rest_length + r;
         const Vec3 mount = s.position + s.orientation.rotate({g.x, g.y, g.mount_z});
         const double st = steer_angle(w);
-        const Vec3 wheel_fwd = s.orientation.rotate({std::cos(st), std::sin(st), 0.0});
+        const Vec3 wheel_fwd = s.orientation.rotate({rs::det::cos(st), rs::det::sin(st), 0.0});
         // Wheel lateral direction pointing from Inner rib toward Outer rib (FL/RL: outer is +Y left; FR/RR: outer is -Y right)
         const double out_sign = (w % 2 == 0) ? 1.0 : -1.0;
         out[w].outward_sign = out_sign;
-        const Vec3 wheel_outward = s.orientation.rotate({-std::sin(st) * out_sign, std::cos(st) * out_sign, 0.0});
+        const Vec3 wheel_outward = s.orientation.rotate({-rs::det::sin(st) * out_sign, rs::det::cos(st) * out_sign, 0.0});
 
         int idx = 0;
         for (int ilon = 0; ilon < 5; ++ilon) {
@@ -475,7 +475,7 @@ WheelContact Vehicle::resolve_footprint_16(const WheelFootprint16Rays& footprint
         } else {
             const double penetration_above_best = std::max(0.0, rib_min_dist[irib] - best_eff_dist);
             // Carcass lateral compliance (~0.018 m characteristic decay across ribs): a 3 cm curb step concentrates load on that rib
-            rib_w[irib] = std::exp(-penetration_above_best / 0.016);
+            rib_w[irib] = rs::det::exp(-penetration_above_best / 0.016);
         }
         rib_sum += rib_w[irib];
     }
@@ -621,7 +621,7 @@ AeroWakeState Vehicle::compute_aero_wake_field(const Vec3& my_pos, const Vec3& m
                 const double lat_f = clamp((1.0 - u_lat * u_lat) * (1.0 - 0.35 * u_lat * u_lat), 0.0, 1.0);
                 const double lon_f = (lon < 8.5)
                     ? clamp((lon - 3.2) / 5.3, 0.25, 1.0)
-                    : std::exp(-(lon - 8.5) / 24.0) * clamp((55.0 - lon) / 10.0, 0.0, 1.0);
+                    : rs::det::exp(-(lon - 8.5) / 24.0) * clamp((55.0 - lon) / 10.0, 0.0, 1.0);
                 const double tow_i = clamp(lat_f * lon_f * speed_gate * std::sqrt(drag_ref), 0.0, 1.0);
                 tow_single_max = std::max(tow_single_max, tow_i);
                 tow_sum += tow_i;
@@ -632,7 +632,7 @@ AeroWakeState Vehicle::compute_aero_wake_field(const Vec3& my_pos, const Vec3& m
                 dirty_rear_accum = 1.0 - (1.0 - dirty_rear_accum) * (1.0 - clamp(0.18 * dirty_i, 0.0, 0.22));
 
                 // Unsteady wingtip vortex buffeting (peaks along the wake shear layer & close turbulent core)
-                const double shear_boost = 0.65 + 0.55 * std::sin(clamp(u_lat, 0.0, 1.0) * kPi);
+                const double shear_boost = 0.65 + 0.55 * rs::det::sin(clamp(u_lat, 0.0, 1.0) * kPi);
                 const double turb_i = clamp(lat_f * lon_f * shear_boost * speed_gate * std::sqrt(df_ref), 0.0, 1.0);
                 wake_turb = std::max(wake_turb, turb_i);
 
@@ -643,7 +643,7 @@ AeroWakeState Vehicle::compute_aero_wake_field(const Vec3& my_pos, const Vec3& m
                 wake_asym += asym_i;
 
                 // Thermal wake (hot exhaust + radiator discharge decays faster than momentum deficit)
-                const double lon_therm = std::exp(-std::max(0.0, lon - 4.0) / 14.0) * clamp((lon - 2.8) / 3.5, 0.0, 1.0);
+                const double lon_therm = rs::det::exp(-std::max(0.0, lon - 4.0) / 14.0) * clamp((lon - 2.8) / 3.5, 0.0, 1.0);
                 const double therm_i = clamp(lat_f * lon_therm * speed_gate, 0.0, 1.0);
                 hot_air_c += 10.5 * therm_i;
                 cool_loss = std::max(cool_loss, 0.30 * therm_i);
@@ -698,7 +698,7 @@ AeroWakeState Vehicle::compute_aero_wake_field(const Vec3& my_pos, const Vec3& m
 
     // Sub-linear multi-car drafting train stacking (1 car ~ -28%, 2-car train ~ -34%, 3+ car train ~ -38%)
     const double extra_train = std::max(0.0, tow_sum - tow_single_max);
-    const double eff_train_tow = tow_single_max + 0.36 * (1.0 - std::exp(-1.1 * extra_train));
+    const double eff_train_tow = tow_single_max + 0.36 * (1.0 - rs::det::exp(-1.1 * extra_train));
 
     wake.tandem_push_drag_delta = clamp(tandem_push_delta, -0.14, 0.0);
     wake.side_draft_drag_delta = clamp(side_draft_delta, -0.06, 0.12);
@@ -851,7 +851,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             const double v = std::abs(comp_rate[w]), knee = ax.damper_knee_mps;
             f += sign(comp_rate[w]) * c * (v <= knee ? v : knee + ax.damper_high_speed_ratio * (v - knee));
             if (ax.damper_hysteresis_n > 0.0) {
-                f += ax.damper_hysteresis_n * std::tanh(comp_rate[w] / 0.015);
+                f += ax.damper_hysteresis_n * rs::det::tanh(comp_rate[w] / 0.015);
             }
         }
         int other = w ^ 1;                              // FL<->FR, RL<->RR
@@ -1028,7 +1028,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         if (!touching[w]) continue;
         const WheelContact& c = contacts[w];
         Kin& k = kin[w];
-        Vec3 heading = s.orientation.rotate({std::cos(d), std::sin(d), 0});
+        Vec3 heading = s.orientation.rotate({rs::det::cos(d), rs::det::sin(d), 0});
         k.fwd = normalized(heading - c.normal * dot(heading, c.normal));   // in the contact plane
         k.lat = cross(c.normal, k.fwd);                                    // left
         k.normal = c.normal;
@@ -1078,16 +1078,16 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         //   - Independent axles (DoubleWishbone, MacPherson, MultiLink): body roll + kinematic camber + bushing compliance + rollover.
         //   - Live SolidAxle: both wheels stay perpendicular to the rigid axle beam (beam roll = atan2(dz_L - dz_R, track)),
         //     independent of body roll relative to the axle!
-        const double roll_gamma = std::asin(clamp(dot(up, k.lat), -0.5, 0.5));
+        const double roll_gamma = rs::det::asin(clamp(dot(up, k.lat), -0.5, 0.5));
         const double rollover_gamma = tire_condition_[w].sidewall_rollover_camber_rad();
         if (ax.kinematics.type == SuspensionType::SolidAxle) {
             const int wl = a * 2, wr = a * 2 + 1;
-            const double beam_roll_rel_body = std::atan2(dz_[wl] - dz_[wr], std::max(ax.track, 0.8));
+            const double beam_roll_rel_body = rs::det::atan2(dz_[wl] - dz_[wr], std::max(ax.track, 0.8));
             k.gamma = clamp(roll_gamma - beam_roll_rel_body - side * (ks.camber_rad + damage_.camber[w])
                             + comp_camber + rollover_gamma, -0.35, 0.35);
             k.gamma_rate = -(comp_rate[wl] - comp_rate[wr]) / std::max(ax.track, 0.8);
         } else {
-            k.gamma = clamp(roll_gamma - side * (ks.camber_rad + damage_.camber[w]) + damage_.caster[w] * std::sin(d)
+            k.gamma = clamp(roll_gamma - side * (ks.camber_rad + damage_.camber[w]) + damage_.caster[w] * rs::det::sin(d)
                             + comp_camber + rollover_gamma, -0.35, 0.35);
             k.gamma_rate = -side * ks.dcamber_dz * comp_rate[w];
         }
@@ -1102,7 +1102,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     const Vec3 v_body = s.orientation.inv_rotate(s.velocity);
     const double yaw_rate = s.orientation.inv_rotate(s.angular_velocity).z;
     out.speed = v_body.x;
-    out.sideslip = std::abs(v_body.x) > 2.0 ? std::atan2(v_body.y, std::abs(v_body.x)) : 0.0;
+    out.sideslip = std::abs(v_body.x) > 2.0 ? rs::det::atan2(v_body.y, std::abs(v_body.x)) : 0.0;
     out.yaw_rate = yaw_rate;
     AssistStatus& as = out.assists;
     as.yaw_rate = yaw_rate;
@@ -1127,7 +1127,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             double band = assists_.esc_yaw_deadband + 0.1 * std::abs(r_ref);
             // Dynamic rear-axle sideslip (subtracts geometric Ackermann CG sideslip b * r / v so tight
             // low-speed zero-slip turns NEVER falsely trigger ESC oversteer braking!).
-            const double beta_rear = std::atan2(v_body.y - yaw_rate * cfg_.dist_cg_rear, v);
+            const double beta_rear = rs::det::atan2(v_body.y - yaw_rate * cfg_.dist_cg_rear, v);
             const bool sliding = std::abs(beta_rear) > assists_.esc_sideslip_limit
                               && (beta_rear * yaw_rate < 0.0 || std::abs(yaw_rate) < 0.15);
             // Oversteer: yawing faster than the reference (in either direction), or rear sliding outward.
@@ -1621,7 +1621,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                         + s.orientation.rotate({wheel_kin[w].wheel_offset.x + hub_recession_m[w], wheel_kin[w].wheel_offset.y, 0.0});
         wo.angular_velocity = drivetrain_.wheel_omega[w];
         wo.slip_ratio = kappa_[w];
-        wo.slip_angle = std::atan(tan_alpha_[w]);
+        wo.slip_angle = rs::det::atan(tan_alpha_[w]);
         wo.condition = tire_condition_[w];
         wo.brake_temp_c = disc_temp_[w];
         wo.brake_mu = brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type) * (1.0 - 0.34 * brake_water_film_[w]);
@@ -1715,7 +1715,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         }
         // ---- LMU-Grade Full 3D Kingpin Steering-Axis FFB Wrench (computed after puddle drag so ALL Fx terms unify!)
         if (w < 2 && cfg_.axle(w).max_steer_deg > 0) {
-            const double trail = wheel_kin[w].caster_trail_m + tp.radius * std::tan(damage_.caster[w]);
+            const double trail = wheel_kin[w].caster_trail_m + tp.radius * rs::det::tan(damage_.caster[w]);
             const double flat_thump = tire_zones_enabled
                                     ? tire_condition_[w].flat_spot_ffb_torque_nm(wheel_angle_[w], k.load, std::hypot(k.vx, k.vy))
                                     : 0.0;
@@ -1729,14 +1729,14 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 //   - -Fz * |scrub| * sin(kpi) * sin(steer): KPI jacking self-centering (feels alive over crests & low speed!)
                 const double caster = wheel_kin[w].caster_rad + damage_.caster[w];
                 const double kpi = wheel_kin[w].kpi_rad;
-                const double cos_c = std::cos(caster), sin_c = std::sin(caster);
-                const double cos_k = std::cos(kpi), sin_k = std::sin(kpi);
+                const double cos_c = rs::det::cos(caster), sin_c = rs::det::sin(caster);
+                const double cos_k = rs::det::cos(kpi), sin_k = rs::det::sin(kpi);
                 const double tau_align = (mz * cos_c * cos_k - fy * trail * cos_k) * k.ffb_hydro_scale;
                 const double tau_scrub_fx = -side_sign * fx * scrub * cos_c;
                 const double tau_mx = -mx * sin_c * 0.65;
                 // Milliken RCVD Ch. 17 KPI jacking torque: steering lifts the spindle by r_offset_wc * sin(kpi) * (1 - cos(steer))
                 const double r_kp_wc = std::abs(scrub) + tp.radius * std::abs(sin_k);
-                const double tau_kpi_jack = -k.load * r_kp_wc * sin_k * std::sin(wo.steer_angle) * 0.85;
+                const double tau_kpi_jack = -k.load * r_kp_wc * sin_k * rs::det::sin(wo.steer_angle) * 0.85;
                 out.steer_torque += tau_align + tau_scrub_fx + tau_mx + tau_kpi_jack + flat_thump;
             } else {
                 out.steer_torque += (mz - fy * trail) * k.ffb_hydro_scale + flat_thump
@@ -1776,8 +1776,8 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     const double v = length(v_air);
     const Vec3 v_air_body = s.orientation.inv_rotate(v_air);
     const Vec3 omega_body_aero = s.orientation.inv_rotate(s.angular_velocity);
-    const double aero_beta = (std::abs(v_air_body.x) > 2.0) ? std::atan2(v_air_body.y, std::abs(v_air_body.x)) : out.sideslip;
-    const double beta_full = (v > 2.0) ? std::atan2(v_air_body.y, v_air_body.x) : 0.0;
+    const double aero_beta = (std::abs(v_air_body.x) > 2.0) ? rs::det::atan2(v_air_body.y, std::abs(v_air_body.x)) : out.sideslip;
+    const double beta_full = (v > 2.0) ? rs::det::atan2(v_air_body.y, v_air_body.x) : 0.0;
     // Only a car whose spec declares the wing has it (aero.drs / aero.airbrake): road cars and fixed-wing race cars never switch it.
     out.drs_active = chassis_dyn_.active_aero_enabled && a.drs && out.speed > 50.0 && input_.throttle > 0.75
                    && input_.brake < 0.05 && std::abs(input_.steer) < 0.12;
@@ -1785,7 +1785,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     const double active_drag_mult = out.drs_active ? kDrsDragMult : (out.airbrake_active ? kAirbrakeDragMult : 1.0);
     const double active_rear_down_mult = out.drs_active ? kDrsRearDownMult : (out.airbrake_active ? kAirbrakeRearDownMult : 1.0);
 
-    const double sin_beta = std::sin(clamp(aero_beta, -1.2, 1.2));
+    const double sin_beta = rs::det::sin(clamp(aero_beta, -1.2, 1.2));
     const double steer_avg_aero = 0.5 * (out.wheels[FL].steer_angle + out.wheels[FR].steer_angle);
     const double steer_sq = steer_avg_aero * steer_avg_aero;
     const double yaw_drag_mult = aero_wake_.yaw_aero_enabled ? (1.0 + 0.35 * sin_beta * sin_beta + a.steer_drag_gain * steer_sq) : 1.0;
@@ -1855,7 +1855,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
 
     // Roll-angle ground-effect undertray seal loss & unsteady heave/pitch-rate AoA damping
     const Vec3 body_left_aero = s.orientation.rotate({0.0, 1.0, 0.0});
-    const double body_roll_rad = std::asin(clamp(body_left_aero.z, -1.0, 1.0));
+    const double body_roll_rad = rs::det::asin(clamp(body_left_aero.z, -1.0, 1.0));
     const double roll_seal = aero_wake_.yaw_aero_enabled ? clamp(1.0 - 1.15 * body_roll_rad * body_roll_rad, 0.78, 1.0) : 1.0;
     const double vx_body = v_air_body.x;
     const double v_aoa_denom = std::max(std::abs(vx_body), 15.0);
@@ -1897,7 +1897,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     if ((aero_wake_.yaw_aero_enabled && std::abs(aero_beta) > 1e-4 && v > 2.0) || has_wind) {
         const double q_cross = 0.5 * rho_air * v * v;
         const double side_area = 2.6 * cd_area; // approx lateral silhouette area (m^2)
-        const double cy = -1.65 * clamp(std::sin(aero_beta), -1.0, 1.0);
+        const double cy = -1.65 * clamp(rs::det::sin(aero_beta), -1.0, 1.0);
         const double fy_yaw = q_cross * side_area * cy;
         total_aero_side_n += fy_yaw;
         const Vec3 f_side = s.orientation.rotate({0.0, fy_yaw, 0.0});
@@ -1933,9 +1933,9 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     // Deterministic multi-harmonic Strouhal vortex-shedding wake buffeting (chassis heave/roll/yaw + FFB steering nibble)
     if (aero_wake_.wake_turbulence_0_to_1 > 1e-3 && v > 15.0) {
         const double t_w = (aero_wake_.wake_phase_s > 0.0) ? aero_wake_.wake_phase_s : time_;
-        const double h1 = std::sin(2.0 * kPi * 4.7 * t_w);
-        const double h2 = std::sin(2.0 * kPi * 8.3 * t_w + 1.17);
-        const double h3 = std::sin(2.0 * kPi * 13.1 * t_w + 2.41);
+        const double h1 = rs::det::sin(2.0 * kPi * 4.7 * t_w);
+        const double h2 = rs::det::sin(2.0 * kPi * 8.3 * t_w + 1.17);
+        const double h3 = rs::det::sin(2.0 * kPi * 13.1 * t_w + 2.41);
         const double q_norm = clamp((0.5 * rho_air * v * v) / 2200.0, 0.0, 2.5);
         const double tb = clamp(aero_wake_.wake_turbulence_0_to_1, 0.0, 1.0) * q_norm;
         const double yaw_buffet_nm = 260.0 * tb * (0.60 * h1 + 0.40 * h2);
@@ -2029,7 +2029,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         const double max_assist = std::max(0.0, sp.max_assist_torque_nm);
         const double assist_rack_nm = -clamp(out.steer_torque * boost_frac, -max_assist, max_assist);
         const double rack_net_nm = out.steer_torque + assist_rack_nm;
-        const double fric_rim_nm = (sp.rack_friction_nm / ratio) * std::tanh(omega_sw / 0.25);
+        const double fric_rim_nm = (sp.rack_friction_nm / ratio) * rs::det::tanh(omega_sw / 0.25);
         const double damp_rim_nm = (sp.column_damping_nms_per_rad / (ratio * ratio)) * omega_sw;
         const double inert_rim_nm = sp.column_inertia_kgm2 * alpha_sw;
         out.power_steering_gain = boost_frac;

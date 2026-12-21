@@ -40,10 +40,10 @@ add_library(rs_core STATIC
 target_include_directories(rs_core PUBLIC include PRIVATE third_party)
 set_target_properties(rs_core PROPERTIES POSITION_INDEPENDENT_CODE ON)   # needed to link into the GDExtension
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(rs_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+  target_compile_options(rs_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -ffp-contract=off)
 endif()
 if(MSVC)
-  target_compile_options(rs_core PRIVATE /W3 /EHsc /utf-8)
+  target_compile_options(rs_core PRIVATE /W3 /EHsc /utf-8 /fp:precise)
 endif()
 if(WIN32)
   target_link_libraries(rs_core PUBLIC ws2_32)   # UDP telemetry sockets (src/telemetry.cpp)
@@ -183,6 +183,23 @@ if(RS_BUILD_TESTS)
     set_tests_properties(reference_data_real_tracks_ai_s${s} PROPERTIES ENVIRONMENT "RS_SHARD=${s}/2" COST 95)
   endforeach()
   set_tests_properties(reference_data_nhtsa_tilt_table PROPERTIES COST 90)
+
+  # Standalone headless physics validation suite (PR-P0+: determinism, zero-alloc, Layer 1 EPA & NHTSA, CSV/JSON/MoTeC).
+  file(GLOB RS_VAL_SOURCES CONFIGURE_DEPENDS tests/validation/*.cpp)
+  add_executable(rs_validation ${RS_VAL_SOURCES})
+  target_link_libraries(rs_validation PRIVATE rs_core)
+  target_include_directories(rs_validation PRIVATE third_party tests/validation)
+  target_compile_definitions(rs_validation PRIVATE
+    RS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data"
+    RS_VAL_DEFAULT_OUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/validation_out")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(rs_validation PRIVATE -Wall -Wextra -Wpedantic -Wshadow -ffp-contract=off)
+  elseif(MSVC)
+    target_compile_options(rs_validation PRIVATE /W3 /EHsc /utf-8 /fp:precise)
+  endif()
+  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia)
+    add_test(NAME ${vt} COMMAND rs_validation ${vt})
+  endforeach()
   # tyre file in, checked car out (tools/new_car.mjs + rs_carcheck, with deliberately broken cars): needs Node
   find_program(RS_NODE node)
   if(RS_NODE)

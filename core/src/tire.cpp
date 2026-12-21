@@ -14,7 +14,7 @@ namespace {
 double mf(double x, double B, double C, double D, double E) {
     double bx = B * x;
     double e = std::min(E, 1.0);
-    return D * std::sin(C * std::atan(bx - e * (bx - std::atan(bx))));
+    return D * rs::det::sin(C * rs::det::atan(bx - e * (bx - rs::det::atan(bx))));
 }
 
 // Cosine Magic Formula used by Pacejka MF 5.2 for weighting functions Gxa, Gyk and pneumatic trail t:
@@ -24,9 +24,9 @@ inline double mf_cos(double x, double B, double C, double E) {
     if (x == 0.0) return 1.0;
     const double bx = B * x;
     const double e = std::min(E, 1.0);
-    const double t = bx - e * (bx - std::atan(bx));
+    const double t = bx - e * (bx - rs::det::atan(bx));
     if (std::abs(C - 1.0) < 1e-12) return 1.0 / std::sqrt(1.0 + t * t);
-    return std::cos(C * std::atan(t));
+    return rs::det::cos(C * rs::det::atan(t));
 }
 
 // Exact identity cos(atan(u)) = 1 / sqrt(1 + u^2) — avoids 2 transcendentals per call.
@@ -41,7 +41,7 @@ double dfz_of(const TireParams& p, double fz) { return (fz - p.fz0) / std::max(p
 double kx_of(const TireParams& p, double fz, double dfz, double dpi = 0.0) {
     double factor = std::max(0.2, 1.0 + (p.pkx2 / std::max(p.kx, 1e-6)) * dfz);
     double press = std::max(0.3, 1.0 + p.ppx1 * dpi + p.ppx2 * dpi * dpi);
-    return p.kx * fz * factor * std::exp(clamp(p.pkx3 * dfz, -1.0, 1.0)) * press;
+    return p.kx * fz * factor * rs::det::exp(clamp(p.pkx3 * dfz, -1.0, 1.0)) * press;
 }
 
 // Lateral cornering stiffness K_ya (MF 5.2 eq. 4.E25):
@@ -51,7 +51,7 @@ double kx_of(const TireParams& p, double fz, double dfz, double dpi = 0.0) {
 double ky_of(const TireParams& p, double fz, double gamma, double dpi = 0.0) {
     double camber_loss = std::max(0.2, 1.0 - p.pky3 * std::abs(gamma));
     double peak_load = p.pky2 * p.fz0 * std::max(0.3, 1.0 + p.ppy2 * dpi);
-    return p.pky1 * p.fz0 * std::max(0.3, 1.0 + p.ppy1 * dpi) * std::sin(2.0 * std::atan(fz / peak_load)) * camber_loss;
+    return p.pky1 * p.fz0 * std::max(0.3, 1.0 + p.ppy1 * dpi) * rs::det::sin(2.0 * rs::det::atan(fz / peak_load)) * camber_loss;
 }
 
 // Peak friction coefficients with load, camber and pressure sensitivity (MF 6.1 eqs. 4.E13 / 4.E23):
@@ -139,7 +139,7 @@ inline CellForceUnit eval_cell_mf_unit(const TireParams& p, const PatchMFPrecomp
     const double mu_x = pre.mu_x_base * std::max(0.2, 1.0 + p.pdx2 * dfz) * mu_scale;
     const double Dx = mu_x * fz_eq;
     const double kx_fac = std::max(0.2, 1.0 + (p.pkx2 * pre.inv_kx) * dfz);
-    const double Kx = p.kx * fz_eq * kx_fac * std::exp(clamp(p.pkx3 * dfz, -1.0, 1.0)) * pre.press_kx;
+    const double Kx = p.kx * fz_eq * kx_fac * rs::det::exp(clamp(p.pkx3 * dfz, -1.0, 1.0)) * pre.press_kx;
     const double Bx = Kx / (p.cx * Dx + 1e-9);
     const double shx = p.phx1 + p.phx2 * dfz;
     const double svx = fz_eq * (p.pvx1 + p.pvx2 * dfz) * mu_scale;
@@ -182,7 +182,7 @@ inline CellForceUnit eval_cell_mf_unit(const TireParams& p, const PatchMFPrecomp
         const double rvy_coeff = p.rvy1 + p.rvy2 * dfz + p.rvy3 * gamma;
         if (std::abs(rvy_coeff) > 1e-9) {
             const double dvyk = mu_y * fz_eq * rvy_coeff * cos_atan(p.rvy4 * raw_alpha);
-            svyk = dvyk * std::sin(p.rvy5 * std::atan(p.rvy6 * raw_kappa));
+            svyk = dvyk * rs::det::sin(p.rvy5 * rs::det::atan(p.rvy6 * raw_kappa));
         }
     }
 
@@ -220,7 +220,7 @@ void apply_cold_micro_steps(const TireParams& p, const TireOperating& op, TireFo
     const double slip_env = clamp((0.88 - out.adhesion_ratio) / 0.45, 0.0, 1.0)
                           * clamp((v_roll - 2.0) / 8.0, 0.0, 1.0);
     const double phase = op.wheel_angle_rad * 26.0 + op.slip_speed * 3.1;
-    const double wave = 0.65 * std::sin(phase) + 0.35 * std::sin(2.13 * phase + 0.8);
+    const double wave = 0.65 * rs::det::sin(phase) + 0.35 * rs::det::sin(2.13 * phase + 0.8);
     const double chatter = clamp(glassy * slip_env * wave, -1.0, 1.0);
     out.cold_micro_step_chatter = chatter;
     out.fy *= (1.0 + 0.095 * chatter);
@@ -340,7 +340,7 @@ void sync_external_flat_spot_to_ring(TireCondition& tc) {
             const double phi_k = k * (2.0 * kPi / kCarcassNodes);
             const double dphi = std::abs(wrap_angle_pi(phi_k - target_phi));
             if (dphi < 0.35) {
-                const double w = std::cos(0.5 * kPi * dphi / 0.35);
+                const double w = rs::det::cos(0.5 * kPi * dphi / 0.35);
                 tc.carcass.flat_spot_m[k] = std::max(tc.carcass.flat_spot_m[k], depth_m * w * w);
             }
         }
@@ -394,21 +394,21 @@ double TireCondition::flat_spot_radial_drop_m(double wheel_angle_rad, double rad
     const double theta_c0 = clamp(std::sqrt(2.0 * d0 / r), 0.07, 0.30);
     const double dt0 = std::abs(wrap_angle_pi(wheel_angle_rad - flat_spot_phase_rad));
     if (dt0 < theta_c0) {
-        const double c = std::cos(0.5 * kPi * dt0 / theta_c0);
+        const double c = rs::det::cos(0.5 * kPi * dt0 / theta_c0);
         max_drop = d0 * c * c;
     }
-    const double c_w = std::cos(wheel_angle_rad);
-    const double s_w = std::sin(wheel_angle_rad);
+    const double c_w = rs::det::cos(wheel_angle_rad);
+    const double s_w = rs::det::sin(wheel_angle_rad);
     for (int k = 0; k < kCarcassNodes; ++k) {
         const double fk = carcass.flat_spot_m[k];
         if (fk <= 2e-5) continue;
         const double cos_k = c_w * kCarcassCos[k] - s_w * kCarcassSin[k];
         if (cos_k <= 0.90) continue;
         const double sin_k = s_w * kCarcassCos[k] + c_w * kCarcassSin[k];
-        const double ang = std::abs(std::atan2(sin_k, cos_k));
+        const double ang = std::abs(rs::det::atan2(sin_k, cos_k));
         const double tc = clamp(std::sqrt(2.0 * fk / r), 0.08, 0.30);
         if (ang < tc) {
-            const double c = std::cos(0.5 * kPi * ang / tc);
+            const double c = rs::det::cos(0.5 * kPi * ang / tc);
             max_drop = std::max(max_drop, fk * c * c);
         }
     }
@@ -501,7 +501,7 @@ void TireCondition::update(double slip_power_w, double load_n, double speed_mps,
         const double t_air_k = clamp(inner_air_c, -40.0, 200.0) + 273.15;
         const double eq_ratio = clamp(101.325 / ((p_cold + 101.325) * (t_air_k / 293.15)), 0.15, 1.0);
         if (air_mass_ratio > eq_ratio) {
-            air_mass_ratio = std::max(eq_ratio, eq_ratio + (air_mass_ratio - eq_ratio) * std::exp(-puncture_leak_rate * dt));
+            air_mass_ratio = std::max(eq_ratio, eq_ratio + (air_mass_ratio - eq_ratio) * rs::det::exp(-puncture_leak_rate * dt));
         }
     }
 
@@ -525,11 +525,11 @@ void TireCondition::update(double slip_power_w, double load_n, double speed_mps,
 
     // Off-line rubber marbles / street grit scrub off hot tyres over ~90 m; wet mud sheds onto asphalt over ~38 m
     if (marble_pickup > 0.0 && v > 1.0) {
-        marble_pickup *= std::exp(-(v * dt) / 90.0);
+        marble_pickup *= rs::det::exp(-(v * dt) / 90.0);
         if (marble_pickup < 1e-7) marble_pickup = 0.0;
     }
     if (mud_pickup > 0.0 && v > 1.0) {
-        mud_pickup *= std::exp(-(v * dt) / 38.0);
+        mud_pickup *= rs::det::exp(-(v * dt) / 38.0);
         if (mud_pickup < 1e-7) mud_pickup = 0.0;
     }
     // Ideal gas law directly from Node 3 (Inner Air temperature) & cavity air mass
@@ -574,7 +574,7 @@ void TireCondition::update(double slip_power_w, double load_n, double speed_mps,
     // Micro-asperity flash temperature (~8 ms response) on top of the tread surface: rises with sliding power.
     {
         const double rise = clamp(std::max(0.0, slip_power_w) / 950.0, 0.0, 58.0);
-        flash_c = clamp(flash_c + (surface_c + rise - flash_c) * (1.0 - std::exp(-dt / 0.008)), 10.0, 310.0);
+        flash_c = clamp(flash_c + (surface_c + rise - flash_c) * (1.0 - rs::det::exp(-dt / 0.008)), 10.0, 310.0);
     }
     last_carcass_c_ = temperature_c;
     last_inner_air_c_ = inner_air_c;
@@ -715,7 +715,7 @@ void TireCondition::update_zones(double slip_power_w, double load_n, double spee
     // Spikes +20..+50 C in milliseconds at the onset of high-power sliding and cools back to surface_c in ~15 ms.
     const double flash_steady_rise = clamp(std::max(0.0, slip_power_w) / 950.0, 0.0, 58.0);
     const double flash_target = surface_c + flash_steady_rise;
-    const double alpha_flash = 1.0 - std::exp(-dt / 0.008);
+    const double alpha_flash = 1.0 - rs::det::exp(-dt / 0.008);
     flash_c = clamp(flash_c + (flash_target - flash_c) * alpha_flash, 10.0, 310.0);
 
     // Brake-lockup flat-spotting directly into the 24-node rotating carcass belt material!
@@ -727,7 +727,7 @@ void TireCondition::update_zones(double slip_power_w, double load_n, double spee
             const double phi_k = k * (2.0 * kPi / kCarcassNodes);
             const double dphi = std::abs(wrap_angle_pi(phi_k - target_phi));
             if (dphi < 0.36) {
-                const double w = std::cos(0.5 * kPi * dphi / 0.36);
+                const double w = rs::det::cos(0.5 * kPi * dphi / 0.36);
                 carcass.flat_spot_m[k] = clamp(carcass.flat_spot_m[k] + grind_m * w * w, 0.0, 0.003);
             }
         }
@@ -789,8 +789,8 @@ void TireCondition::update_zones(double slip_power_w, double load_n, double spee
 double TireCondition::flat_spot_ffb_torque_nm(double wheel_angle_rad, double load_n, double speed_mps) const {
     if (flat_spot_depth_mm <= 0.05 || std::abs(speed_mps) <= 2.0 || load_n <= 0.0) return 0.0;
     const double speed_scale = clamp((std::abs(speed_mps) - 2.0) / 18.0, 0.15, 1.5);
-    const double c1 = std::cos(wheel_angle_rad - flat_spot_phase_rad);
-    const double pulse = std::exp(-3.0 * (1.0 - c1)) * c1;
+    const double c1 = rs::det::cos(wheel_angle_rad - flat_spot_phase_rad);
+    const double pulse = rs::det::exp(-3.0 * (1.0 - c1)) * c1;
     return 3.5 * flat_spot_depth_mm * (load_n / 4000.0) * speed_scale * pulse;
 }
 
@@ -821,7 +821,7 @@ double TireCondition::wlf_rib_grip_factor(double rib_surface_c, const TireParams
     double wlf_grip = 1.0;
     if (std::abs(dt_c) > w * 0.65) {
         const double excess = (std::abs(norm_shift) - 0.65);
-        wlf_grip = clamp(std::exp(-0.085 * excess * excess), 0.80, 1.0);
+        wlf_grip = clamp(rs::det::exp(-0.085 * excess * excess), 0.80, 1.0);
     }
     const double flash_grease = flash_c > 155.0 ? clamp(1.0 - 0.0014 * (flash_c - 155.0), 0.86, 1.0) : 1.0;
     return wlf_grip * flash_grease;
@@ -955,8 +955,8 @@ void TireCondition::step_carcass_ring(double fx_n, double fy_n, double fz_n, dou
 
     for (int sub = 0; sub < n_sub; ++sub) {
         const double theta_w = wheel_angle_rad + wheel_omega_rads * ((sub + 0.5) * h);
-        const double c_w = std::cos(theta_w);
-        const double s_w = std::sin(theta_w);
+        const double c_w = rs::det::cos(theta_w);
+        const double s_w = rs::det::sin(theta_w);
 
         double fn_sum = 0.0;
         double fn_smooth_sum = 0.0;
@@ -1092,8 +1092,8 @@ void TireCondition::step_carcass_ring(double fx_n, double fy_n, double fz_n, dou
     // Standing waves form in the free unloaded trailing arc (cos_k < 0.45) when rolling speed approaches the belt's
     // critical wave speed c_wave = sqrt((T_belt + T_struct) / rho_belt) (above ~360 km/h nominal, or ~220 km/h flat).
     double mean_ut = 0.0, mean_vt = 0.0, mean_uy = 0.0, mean_vy = 0.0, wave_amp = 0.0;
-    const double c_end = std::cos(wheel_angle_rad + wheel_omega_rads * dt);
-    const double s_end = std::sin(wheel_angle_rad + wheel_omega_rads * dt);
+    const double c_end = rs::det::cos(wheel_angle_rad + wheel_omega_rads * dt);
+    const double s_end = rs::det::sin(wheel_angle_rad + wheel_omega_rads * dt);
     const double v_roll = std::abs(wheel_omega_rads) * r;
     const double rho_belt_lin = m_belt / (2.0 * kPi * r);
     const double t_struct = 18000.0 * w_scale; // steel-belt structural hoop tension
@@ -1150,7 +1150,7 @@ void TireCondition::step_carcass_ring(double fx_n, double fy_n, double fz_n, dou
 
     // Sidewall lateral rollover onto un-treaded shoulder:
     //   phi_roll = atan2(u_y_contact, H_sw) vs pressure- and aspect-ratio-dependent critical rollover angle phi_crit.
-    sidewall_rollover_rad = std::atan2(last_contact_y, h_sw);
+    sidewall_rollover_rad = rs::det::atan2(last_contact_y, h_sw);
     const double phi_crit = (0.29 + 0.14 * clamp(cur_dpi, -0.75, 0.30)) * clamp(0.38 / aspect, 0.80, 1.35);
     const double excess_roll = std::max(0.0, std::abs(sidewall_rollover_rad) - phi_crit);
     const double kerb_roll_boost = (kerb_step_m > 0.028 && std::abs(fy_n) > 0.35 * std::max(fz_n, 1000.0))
@@ -1299,8 +1299,8 @@ double effective_rolling_radius(const TireParams& p, double fz) {
     const double fz0 = std::max(p.fz0, 100.0);
     const double rho_fz0 = fz0 / p.vertical_stiffness;
     const double fz_norm = fz / fz0;
-    const double comp_at_fz  = rho_fz0 * (p.dreff * std::atan(p.breff * fz_norm) + p.freff * fz_norm);
-    const double comp_at_fz0 = rho_fz0 * (p.dreff * std::atan(p.breff) + p.freff);
+    const double comp_at_fz  = rho_fz0 * (p.dreff * rs::det::atan(p.breff * fz_norm) + p.freff * fz_norm);
+    const double comp_at_fz0 = rho_fz0 * (p.dreff * rs::det::atan(p.breff) + p.freff);
     return clamp(p.radius - (comp_at_fz - comp_at_fz0), p.radius * 0.85, p.radius * 1.05);
 }
 
@@ -1316,7 +1316,7 @@ double effective_rolling_radius_mf62(const TireParams& p, double fz, double gamm
     const double centrifugal_growth = clamp(0.16 * p.mbelt * v_rim * v_rim / p_eff.vertical_stiffness, 0.0, 0.0055);
     // 3. MF 6.2 camber-conicity asymmetric loaded radius: under inclination gamma, the contact patch shifts toward the
     // tilted shoulder on a cone of half-width ~section_width/2, reducing effective rolling radius by sin^2(gamma) & |sin(gamma)|.
-    const double s_g = std::sin(clamp(gamma, -0.45, 0.45));
+    const double s_g = rs::det::sin(clamp(gamma, -0.45, 0.45));
     const double w_scale = clamp(p.section_width_m / 0.245, 0.75, 1.45);
     const double camber_delta = (re0 * 0.042 * s_g * s_g + 0.011 * std::abs(s_g)) * w_scale;
     // 4. MF 6.2 longitudinal/lateral force-coupled carcass radial compression (Q_FCX, Q_FCY):
@@ -1349,12 +1349,12 @@ void relaxation_lengths(const TireParams& p, double fz, double gamma, double& si
 
     const double fz_ratio = fz / std::max(p.fz0, 100.0);
     const double ptx_ref = std::max(p.ptx1, 0.2);
-    const double ptx_val = std::max(0.2, p.ptx1 + p.ptx2 * dfz) * std::exp(clamp(-p.ptx3 * dfz, -1.0, 1.0)) * fz_ratio;
+    const double ptx_val = std::max(0.2, p.ptx1 + p.ptx2 * dfz) * rs::det::exp(clamp(-p.ptx3 * dfz, -1.0, 1.0)) * fz_ratio;
     const double emp_ratio_x = ptx_val / ptx_ref;
 
     const double pty2_eff = std::max(0.4, p.pty2 * std::max(0.3, 1.0 + p.ppy2 * dpi));
-    const double pty_ref = std::max(0.2, std::sin(2.0 * std::atan(1.0 / std::max(p.pty2, 0.4))));
-    const double pty_val = std::sin(2.0 * std::atan(fz_ratio / pty2_eff)) * std::max(0.2, 1.0 - p.pky3 * std::abs(gamma));
+    const double pty_ref = std::max(0.2, rs::det::sin(2.0 * rs::det::atan(1.0 / std::max(p.pty2, 0.4))));
+    const double pty_val = rs::det::sin(2.0 * rs::det::atan(fz_ratio / pty2_eff)) * std::max(0.2, 1.0 - p.pky3 * std::abs(gamma));
     const double emp_ratio_y = pty_val / pty_ref;
 
     const double ar_scale = clamp(p.aspect_ratio / 0.40, 0.78, 1.22);
@@ -1421,16 +1421,16 @@ double mf_aligning_torque(const TireParams& p, double kappa, double alpha, doubl
     // 1. Pneumatic trail t(alpha_t,eq) (MF 6.2 eqs. 4.E33-4.E42, 4.E73 with pressure sensitivity pPz1):
     double sht = p.qhz1 + p.qhz2 * dfz + (p.qhz3 + p.qhz4 * dfz) * gamma;
     double alpha_t = alpha + sht;
-    double tan_at = std::tan(clamp(alpha_t, -1.4, 1.4));
-    double alpha_teq = std::atan(std::hypot(tan_at, k_ratio * kappa)) * (alpha_t >= 0 ? 1.0 : -1.0);
+    double tan_at = rs::det::tan(clamp(alpha_t, -1.4, 1.4));
+    double alpha_teq = rs::det::atan(std::hypot(tan_at, k_ratio * kappa)) * (alpha_t >= 0 ? 1.0 : -1.0);
     double Bt = std::max(0.5, (p.qbz1 + p.qbz2 * dfz + p.qbz3 * dfz * dfz) * (1.0 + p.qbz4 * gamma + p.qbz5 * std::abs(gamma))) / mu_s;
     double Ct = p.qcz1;
     double press_dt = clamp(1.0 + p.ppz1 * dpi, 0.5, 1.6);
     double Dt = fz * (p.radius / std::max(p.fz0, 1.0)) * (p.qdz1 + p.qdz2 * dfz)
               * (1.0 + p.qdz3 * gamma + p.qdz4 * gamma * gamma) * press_dt;
     double Et = (p.qez1 + p.qez2 * dfz + p.qez3 * dfz * dfz) *
-                (1.0 + (p.qez4 + p.qez5 * gamma) * (2.0 / kPi) * std::atan(Bt * Ct * alpha_teq));
-    double trail = Dt * mf_cos(alpha_teq, Bt, Ct, Et) * std::cos(alpha);
+                (1.0 + (p.qez4 + p.qez5 * gamma) * (2.0 / kPi) * rs::det::atan(Bt * Ct * alpha_teq));
+    double trail = Dt * mf_cos(alpha_teq, Bt, Ct, Et) * rs::det::cos(alpha);
     if (out_trail) *out_trail = trail;
 
     // 2. Residual torque M_zr(alpha_r,eq) (MF 6.2 eqs. 4.E43-4.E47, 4.E74 with pressure sensitivity pPz2):
@@ -1438,14 +1438,14 @@ double mf_aligning_torque(const TireParams& p, double kappa, double alpha, doubl
     double svy = fz * ((p.pvy1 + p.pvy2 * dfz) + (p.pvy3 + p.pvy4 * dfz) * gamma) * mu_scale;
     double shf = shy + svy / ky;
     double alpha_r = alpha + shf;
-    double tan_ar = std::tan(clamp(alpha_r, -1.4, 1.4));
-    double alpha_req = std::atan(std::hypot(tan_ar, k_ratio * kappa)) * (alpha_r >= 0 ? 1.0 : -1.0);
+    double tan_ar = rs::det::tan(clamp(alpha_r, -1.4, 1.4));
+    double alpha_req = rs::det::atan(std::hypot(tan_ar, k_ratio * kappa)) * (alpha_r >= 0 ? 1.0 : -1.0);
     double mu_y = mu_y_of(p, dfz, gamma, mu_scale, dpi);
     double By = ky / (p.cy * mu_y * fz + 1e-9);
     double Br = p.qbz9 / mu_s + p.qbz10 * By * p.cy;
     double press_dr = clamp(1.0 + p.ppz2 * dpi, 0.4, 1.8);
-    double Dr = fz * p.radius * ((p.qdz6 + p.qdz7 * dfz) + (p.qdz8 + p.qdz9 * dfz) * gamma * press_dr) * mu_scale * std::cos(alpha);
-    double mzr = Dr * std::cos(std::atan(Br * alpha_req));
+    double Dr = fz * p.radius * ((p.qdz6 + p.qdz7 * dfz) + (p.qdz8 + p.qdz9 * dfz) * gamma * press_dr) * mu_scale * rs::det::cos(alpha);
+    double mzr = Dr * rs::det::cos(rs::det::atan(Br * alpha_req));
 
     // 3. Moment arm s of longitudinal force Fx due to camber & lateral carcass deflection (MF 5.2 eq. 4.E76):
     double s = p.radius * (p.ssz1 + p.ssz2 * (fy_no_svyk / std::max(p.fz0, 1.0)) + (p.ssz3 + p.ssz4 * dfz) * gamma);
@@ -1520,7 +1520,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
     // 1. Winkler elastic-foundation vertical load distribution across 4x4 cells:
     //    Includes parabolic pressure profile, inflation crowning (dpi), camber tilt (y * sin(gamma)),
     //    road kerb elevation (road_dz_m), and drop-off mask (contact_mask).
-    const double sin_g = std::sin(clamp(gamma, -0.45, 0.45));
+    const double sin_g = rs::det::sin(clamp(gamma, -0.45, 0.45));
     const double dpi_c = clamp(dpi, -0.35, 0.35);
     const bool has_profile = op.patch != nullptr && op.patch->has_height_map;
 
@@ -1626,7 +1626,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
                              ? op.yaw_rate_rads
                              : (-op.phi * std::max(std::abs(op.rolling_speed_mps), 0.5));
     const double inv_vref = 1.0 / v_ref;
-    const double alpha_center = std::atan(tan_alpha);
+    const double alpha_center = rs::det::atan(tan_alpha);
 
     // Reference stiffness / peak factors for brush adhesion-vs-sliding transition parameter theta_ij
     const double dfz_nom = dfz_of(p, fz);
@@ -1667,7 +1667,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
     }
 
     const double conicity_gain = op.enable_mf62_hybrid ? 0.25 : 0.0;
-    const double eff_a_center = std::atan(tan_alpha * tv_stiff);
+    const double eff_a_center = rs::det::atan(tan_alpha * tv_stiff);
 
     for (int j = 0; j < kPatchCols; ++j) {
         const double y_j = kPatchEta[j] * b;
@@ -1733,7 +1733,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
             row_kappa[i] = kap_ij;
             row_tan_a[i] = tan_a_ij;
 
-            const double alpha_ij = std::atan(tan_a_ij);
+            const double alpha_ij = rs::det::atan(tan_a_ij);
             const double lam_ij = std::hypot(bx_ref * kap_ij * tv_stiff, by_ref * alpha_ij * tv_stiff);
             const double th_ij = (kPatchU[i] * lam_ij) / (0.5 * kPatchWLon[i] + 1e-6);
             const double adh_ij = 1.0 / (1.0 + th_ij * th_ij);
@@ -1759,7 +1759,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
 
             const double kap_ij = row_kappa[i];
             const double tan_a_ij = row_tan_a[i];
-            const double alpha_ij = std::atan(tan_a_ij);
+            const double alpha_ij = rs::det::atan(tan_a_ij);
 
             // Local sliding velocity across the patch (center slip speed + yaw spin arm)
             const double vs_spin = std::abs(yaw_r) * std::hypot(x_i, y_j);
@@ -1769,7 +1769,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
             const double cell_mu = mu_scale * cell_surface_mu * col_wlf_mu[j] * stribeck;
 
             const double eff_k = kap_ij * tv_stiff;
-            const double eff_a = std::atan(tan_a_ij * tv_stiff);
+            const double eff_a = rs::det::atan(tan_a_ij * tv_stiff);
             const CellForceUnit unit = eval_cell_mf_unit(p, pre, eff_k, eff_a, kap_ij, alpha_ij, fz_eq, dfz_ij,
                                                          cell_mu, gamma, op.enable_mf62_hybrid);
 
@@ -1800,9 +1800,9 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
     // MF 6.1 turn-slip lateral peak attenuation when spin phi is large (parking / tight hairpins)
     if (op.phi != 0.0) {
         const double rphi = p.radius * std::abs(op.phi);
-        const double byphi = p.pdyp1 * (1.0 + p.pdyp2 * dfz_nom) * std::cos(std::atan(p.pdyp3 * tan_alpha));
-        const double zeta2 = std::cos(std::atan(byphi * (rphi + p.pdyp4 * std::sqrt(rphi))));
-        const double zeta3 = std::cos(std::atan(p.pkyp1 * rphi * rphi));
+        const double byphi = p.pdyp1 * (1.0 + p.pdyp2 * dfz_nom) * rs::det::cos(rs::det::atan(p.pdyp3 * tan_alpha));
+        const double zeta2 = rs::det::cos(rs::det::atan(byphi * (rphi + p.pdyp4 * std::sqrt(rphi))));
+        const double zeta3 = rs::det::cos(rs::det::atan(p.pkyp1 * rphi * rphi));
         const double spin_scale = zeta2 * (0.5 + 0.5 * zeta3);
         fy_total *= spin_scale;
         fy_nosvyk_total *= spin_scale;
@@ -1881,7 +1881,7 @@ TireForces magic_formula_base(const TireParams& p, double kappa, double tan_alph
     const double a = contact_patch_half_length(p, fz, dpi);
     out.contact_patch_length_m = 2.0 * a;
     double dfz = dfz_of(p, fz);
-    double alpha = std::atan(tan_alpha);
+    double alpha = rs::det::atan(tan_alpha);
 
     // ---- MF 6.2 + Physical 3-Rib (Inner / Middle / Outer) Contact-Patch & WLF Flash-Temperature Integration
     double rib_diff_torque_factor = 0.0;
@@ -1895,7 +1895,7 @@ TireForces magic_formula_base(const TireParams& p, double kappa, double tan_alph
 
     const double tv_stiff = out.thermal_stiffness_scale;
     const double eff_kappa = kappa * tv_stiff;
-    const double eff_alpha = std::atan(tan_alpha * tv_stiff);
+    const double eff_alpha = rs::det::atan(tan_alpha * tv_stiff);
     const PatchMFPrecomp pre = make_patch_precomp(p, gamma, dpi);
     const CellForceUnit unit = eval_cell_mf_unit(p, pre, eff_kappa, eff_alpha, kappa, alpha, fz, dfz, mu_scale,
                                                  gamma, op.enable_mf62_hybrid);
@@ -1905,9 +1905,9 @@ TireForces magic_formula_base(const TireParams& p, double kappa, double tan_alph
 
     if (op.phi != 0.0) {
         const double rphi = p.radius * std::abs(op.phi);
-        const double byphi = p.pdyp1 * (1.0 + p.pdyp2 * dfz) * std::cos(std::atan(p.pdyp3 * tan_alpha));
-        const double zeta2 = std::cos(std::atan(byphi * (rphi + p.pdyp4 * std::sqrt(rphi))));
-        const double zeta3 = std::cos(std::atan(p.pkyp1 * rphi * rphi));
+        const double byphi = p.pdyp1 * (1.0 + p.pdyp2 * dfz) * rs::det::cos(rs::det::atan(p.pdyp3 * tan_alpha));
+        const double zeta2 = rs::det::cos(rs::det::atan(byphi * (rphi + p.pdyp4 * std::sqrt(rphi))));
+        const double zeta3 = rs::det::cos(rs::det::atan(p.pkyp1 * rphi * rphi));
         const double spin_scale = zeta2 * (0.5 + 0.5 * zeta3);
         fy *= spin_scale;
         fy_no_svyk *= spin_scale;
@@ -1940,7 +1940,7 @@ TireForces magic_formula_base(const TireParams& p, double kappa, double tan_alph
             out.pneumatic_trail *= pre_peak_scale;
             out.mz -= fy_no_svyk * trail_delta;
         }
-        const double mz_conicity = -0.024 * fz * p.radius * std::sin(gamma) * std::cos(alpha);
+        const double mz_conicity = -0.024 * fz * p.radius * rs::det::sin(gamma) * rs::det::cos(alpha);
         const double mz_3rib = rib_diff_torque_factor * 0.082 * fx;
         const double mz_gyr = p.qtz1 * p.mbelt * p.radius * op.rolling_speed_mps * clamp(op.gamma_rate_rads, -8.0, 8.0);
         out.mz += mz_conicity + mz_3rib + mz_gyr;
@@ -1980,7 +1980,7 @@ TireForces magic_formula(const TireParams& p, double kappa, double tan_alpha, do
         double mu = mu_scale * stribeck_friction_factor(p, op.slip_speed, surf_c, flash_c);
         double tv_stiff = 1.0, eff_rib_mu = 1.0;
         if (op.enable_mf62_hybrid && op.condition) {
-            const FlatRibGrip rg = flat_rib_grip(p, op, gamma, std::atan(tan_alpha), op.dpi);
+            const FlatRibGrip rg = flat_rib_grip(p, op, gamma, rs::det::atan(tan_alpha), op.dpi);
             mu *= rg.effective_rib_mu;
             tv_stiff = rg.thermal_stiffness_scale;
             eff_rib_mu = rg.effective_rib_mu;
@@ -1988,7 +1988,7 @@ TireForces magic_formula(const TireParams& p, double kappa, double tan_alpha, do
         mf62::Input in;
         in.fz = fz;
         in.kappa = kappa * tv_stiff;
-        in.alpha = -std::atan(tan_alpha * tv_stiff);
+        in.alpha = -rs::det::atan(tan_alpha * tv_stiff);
         in.gamma = -gamma;
         in.vx = op.rolling_speed_mps;
         in.pressure = p.mf62->nompres * std::max(0.2, 1.0 + op.dpi);

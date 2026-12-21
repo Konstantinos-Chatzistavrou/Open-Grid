@@ -44,7 +44,7 @@ HydroplaningState compute_hydroplaning(double speed_mps, double pressure_kpa, do
         double v_onset_sq = std::max(st.onset_speed_mps * st.onset_speed_mps, 1.0);
         double q_excess = (abs_speed * abs_speed - v_onset_sq) / v_onset_sq;
         double depth_boost = clamp(0.75 + 0.25 * (hw / std::max(0.35 * tread_mm * void_scale, 0.5)), 0.75, 1.65);
-        double lift = 0.90 * (1.0 - std::exp(-1.45 * q_excess * depth_boost));
+        double lift = 0.90 * (1.0 - rs::det::exp(-1.45 * q_excess * depth_boost));
         st.wedge_lift_fraction = clamp(lift, 0.0, 0.90);
     }
 
@@ -62,9 +62,9 @@ double wet_grip_factor(double speed_mps, double pressure_kpa, double tire_wear_0
     const double void_scale = clamp(0.65 + 0.35 * (void_r / 0.28), 0.55, 1.38);
     // Damp -> wet transition (inverse-S in depth), critical depth vs speed fitted to Beautru's 0.34 / 0.31 / 0.15 mm
     // at 20 / 40 / 60 km/h. A siped road/wet tyre loses ~5 % here; zero-void smooth slick rubber loses ~25 %.
-    const double h_crit = 0.10 + 0.24 / (1.0 + std::exp((vk - 50.0) / 5.0));
+    const double h_crit = 0.10 + 0.24 / (1.0 + rs::det::exp((vk - 50.0) / 5.0));
     const double damp_drop = 0.05 + 0.22 * clamp((0.28 - void_r) / 0.28, 0.0, 1.0);
-    const double film = 1.0 - damp_drop / (1.0 + std::exp(-(h - h_crit) / (0.15 * h_crit)));
+    const double film = 1.0 - damp_drop / (1.0 + rs::det::exp(-(h - h_crit) / (0.15 * h_crit)));
     // Drainage: the same tread / pressure / film terms as the Horne onset speed, plus remaining tread depth and
     // a log law in water depth (Veith: depth matters at >= 96 km/h, not below 50 km/h).
     const HydroplaningState hp = compute_hydroplaning(v, pressure_kpa, tire_wear_0_to_1, h, tread_depth_new_mm, void_r);
@@ -129,7 +129,7 @@ void DynamicTrackSurface::record_car_passage(double route_s, double lateral_m, d
     if (cur_water > 0.0) {
         double floor_mm = 0.25 * ambient_water_mm_;
         double removable = std::max(0.0, cur_water - floor_mm);
-        double evacuated = removable * (1.0 - std::exp(-0.90 * eff_dt * speed_factor));
+        double evacuated = removable * (1.0 - rs::det::exp(-0.90 * eff_dt * speed_factor));
         bin.water_mm[static_cast<std::size_t>(band)] = std::max(0.0, cur_water - evacuated);
 
         if (band == IdealRacingGroove) {
@@ -153,7 +153,7 @@ void DynamicTrackSurface::update_weather(double rain_rate_mm_per_s, double evapo
     if (dt <= 0.0) return;
     double net_water_delta = (rain_rate_mm_per_s - evaporation_mm_per_s) * dt;
     ambient_water_mm_ = std::max(0.0, ambient_water_mm_ + net_water_delta);
-    double rain_wash = (rain_rate_mm_per_s > 0.0) ? std::exp(-0.025 * rain_rate_mm_per_s * dt) : 1.0;
+    double rain_wash = (rain_rate_mm_per_s > 0.0) ? rs::det::exp(-0.025 * rain_rate_mm_per_s * dt) : 1.0;
 
     for (auto& bin : bins_) {
         for (std::size_t b = 0; b < 3; ++b) {
@@ -181,8 +181,8 @@ double DynamicTrackSurface::grip_multiplier_at(double route_s, double lateral_m,
 
     // Up to +4.5% dry grip bonus (1.045) on a fully rubbered-in dry racing groove;
     // standing water attenuates the dry rubber bonus and lowers surface mu.
-    double rubber_bonus = 0.045 * rubber * std::exp(-water / 1.5);
-    double wet_loss = (water > 1e-6) ? 0.28 * (1.0 - std::exp(-water / 2.8)) : 0.0;
+    double rubber_bonus = 0.045 * rubber * rs::det::exp(-water / 1.5);
+    double wet_loss = (water > 1e-6) ? 0.28 * (1.0 - rs::det::exp(-water / 2.8)) : 0.0;
     return clamp(1.0 + rubber_bonus - wet_loss, 0.55, 1.045);
 }
 
