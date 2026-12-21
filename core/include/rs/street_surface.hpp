@@ -219,10 +219,11 @@ private:
 // =============================================================================
 
 enum class IsoRoadClass {
-    ClassA_Highway = 0,     // smooth motorway / fresh tarmac (RMS ~ 1.5 mm)
-    ClassB_CityAvenue = 1,  // typical maintained city avenue (RMS ~ 3.5 mm)
-    ClassC_WornStreet = 2,  // worn/patched urban asphalt (RMS ~ 7.5 mm)
-    ClassD_BrokenCobble = 3 // rough cobblestones / heavily broken street (RMS ~ 15 mm)
+    ClassA_Highway = 0,      // smooth motorway / fresh tarmac (RMS ~ 1.5 mm)
+    ClassB_CityAvenue = 1,   // typical maintained city avenue (RMS ~ 3.5 mm)
+    ClassC_WornStreet = 2,   // worn/patched urban asphalt (RMS ~ 7.5 mm)
+    ClassD_BrokenCobble = 3, // rough cobblestones / heavily broken street (RMS ~ 15 mm)
+    ClassE_SevereRough = 4   // severely degraded urban/unpaved road (ISO 8608 Class E, RMS ~ 30 mm)
 };
 
 struct UrbanStreetConfig {
@@ -233,6 +234,9 @@ struct UrbanStreetConfig {
     bool enable_manholes = true;       // recessed cast-iron manhole covers (low wet mu + sharp -12 mm lip)
     bool enable_crosswalks = true;     // thermoplastic painted crosswalk stripes (low wet mu)
     bool enable_expansion_joints = true; // periodic bridge/concrete expansion joints every 28 m
+    bool enable_washboard_ruts = false;  // V4 intersection braking-zone washboard corrugations (0.5-1.5 m, 3-8 mm)
+    double washboard_wavelength_m = 0.95;// m, longitudinal washboard rut wavelength (0.5..1.5 m)
+    double washboard_depth_m = 0.006;    // m, peak-to-peak braking-zone washboard depth (0.003..0.008 m)
     double pothole_x_m = -1e9;         // optional deterministic street pothole center X (> -1e8 enables)
     double pothole_y_m = 0.0;          // pothole center Y (m)
     double pothole_radius_m = 0.35;    // pothole radius (m)
@@ -259,14 +263,31 @@ public:
         if (cfg_.road_class == IsoRoadClass::ClassB_CityAvenue) amp = 0.0035;
         else if (cfg_.road_class == IsoRoadClass::ClassC_WornStreet) amp = 0.0075;
         else if (cfg_.road_class == IsoRoadClass::ClassD_BrokenCobble) amp = 0.0150;
+        else if (cfg_.road_class == IsoRoadClass::ClassE_SevereRough) amp = 0.0300;
 
         const double z_iso = amp * (
-              0.46 * std::sin(0.35 * x + 0.21 * y + 0.4)
-            + 0.28 * std::sin(0.92 * x - 0.63 * y + 1.7)
-            + 0.16 * std::sin(2.41 * x + 1.37 * y + 2.9)
-            + 0.08 * std::sin(5.80 * x - 3.10 * y + 0.8)
-            + 0.04 * std::sin(13.5 * x + 7.40 * y + 4.1)
+              0.46 * rs::det::sin(0.35 * x + 0.21 * y + 0.4)
+            + 0.28 * rs::det::sin(0.92 * x - 0.63 * y + 1.7)
+            + 0.16 * rs::det::sin(2.41 * x + 1.37 * y + 2.9)
+            + 0.08 * rs::det::sin(5.80 * x - 3.10 * y + 0.8)
+            + 0.04 * rs::det::sin(13.5 * x + 7.40 * y + 4.1)
         );
+
+        // 2b. V4 Intersection braking-zone washboard ruts (0.5-1.5 m wavelength, 3-8 mm depth)
+        // Concentrates in the 14 m deceleration zone ahead of each 80 m crosswalk (x_mod in [24, 38] m)
+        // along typical wheel-track corridors (|y| around 0.85..2.55 m).
+        double z_washboard = 0.0;
+        if (cfg_.enable_washboard_ruts) {
+            double xm_blk = std::fmod(x, 80.0);
+            if (xm_blk < 0.0) xm_blk += 80.0;
+            if (xm_blk >= 24.0 && xm_blk <= 38.0) {
+                const double env_x = rs::det::sin(kPi * (xm_blk - 24.0) / 14.0);
+                const double wl = clamp(cfg_.washboard_wavelength_m, 0.5, 1.5);
+                const double depth = clamp(cfg_.washboard_depth_m, 0.003, 0.008);
+                const double track_env = 0.55 + 0.45 * rs::det::sin(kPi * clamp((std::abs(y) - 0.4) / 2.2, 0.0, 1.0));
+                z_washboard = -0.5 * depth * env_x * track_env * (1.0 - rs::det::cos(2.0 * kPi * x / wl));
+            }
+        }
 
         // 3. Periodic concrete / bridge expansion joints every 28 m (4 cm narrow trough, 7 mm deep)
         double z_joint = 0.0;
@@ -294,7 +315,7 @@ public:
             }
         }
 
-        return z_crown + z_iso + z_joint + z_manhole + z_pot;
+        return z_crown + z_iso + z_washboard + z_joint + z_manhole + z_pot;
     }
 
     bool is_on_manhole(double x, double y) const {
