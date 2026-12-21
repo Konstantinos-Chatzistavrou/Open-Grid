@@ -1039,15 +1039,19 @@ void Drivetrain::step(const DrivetrainInput& in, const std::array<double, 4>& ty
         systems.hybrid_battery_temp_c = clamp(systems.hybrid_battery_temp_c + d_tb, batt_amb, 90.0);
     }
 
-    // ---- wheels: I dw/dt = T_drive + T_tyre, then brakes/rolling resistance + damaged bearing drag
+    // ---- wheels: semi-implicit I dw/dt = T_drive + T_tyre(w_n) - J_slip*(w_{n+1} - w_n), then brakes/rolling/bearing drag
     for (int w = 0; w < 4; ++w) {
         const double I = cfg_.tire(w).inertia;
         const double eff_drive = in.wheel_drive_severed[w] ? 0.0 : (drive[w] + hybrid_drive_nm[w]);
-        wheel_omega[w] += h * (eff_drive + tyre_torque[w]) / I;
+        const double j_slip = std::max(0.0, in.wheel_slip_stiffness_nm_per_rads[w]);
+        const double denom = 1.0 + h * j_slip / std::max(I, 1e-4);
+        wheel_omega[w] += (h * (eff_drive + tyre_torque[w]) / I) / denom;
         double t_brake = in.brake * cfg_.brake_torque_total * (w < 2 ? bias : 1 - bias) * 0.5 * in.brake_scale[w];
         // Line lock: a solenoid holds the front calipers at a set pressure (not modulated by ABS); the rears stay free.
         if (w < 2 && in.line_lock > 0) t_brake = std::max(t_brake, in.line_lock * cfg_.brake_torque_total * bias * 0.5);
-        t_brake += in.handbrake * cfg_.axle(w).handbrake_torque + in.extra_brake[w];
+        // ABS anti-lock priority over ESC brake pressure addition: if ABS is dumping pressure on a wheel
+        // (e.g., low-mu side during split-mu braking), ESC extra_brake respects in.brake_scale[w] so it never locks the wheel.
+        t_brake += in.handbrake * cfg_.axle(w).handbrake_torque + in.extra_brake[w] * in.brake_scale[w];
         t_brake *= in.brake_power_scale * in.pad_mu[w];  // cooked brakes (damage) and pad temperature
         // Brake-by-Wire (BBW): subtract MGU-K regen torque from hydraulic disc torque so total stopping torque stays constant
         // (and hydraulic discs run noticeably cooler under regen!)

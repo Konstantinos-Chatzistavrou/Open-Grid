@@ -37,6 +37,7 @@ struct DrivetrainInput {
     double hybrid_deploy_mode = 1.0;                 // 0.0 = harvest only, 0.5 = balanced, 1.0 = attack/quali
     double engine_braking_scale = 1.0;               // 0.4..1.6 in-car MFD engine-braking coast map (1.0 = stock)
     double throttle_map_gamma = 1.0;                 // 0.65 quali / 1.0 linear / 1.65 progressive wet pedal curve
+    std::array<double, 4> wheel_slip_stiffness_nm_per_rads{}; // optional semi-implicit tyre-spin Jacobian (N m s/rad) for stiff lock-up stability
 };
 
 // International Standard Atmosphere (ISA) barometric altitude, ambient air Celsius, asphalt track Celsius & humidity model.

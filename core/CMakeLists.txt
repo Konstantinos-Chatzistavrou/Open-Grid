@@ -14,6 +14,7 @@ add_library(rs_core STATIC
   src/config.cpp
   src/kinematics.cpp
   src/tire.cpp
+  src/terramechanics.cpp
   src/mf62.cpp
   src/drivetrain.cpp
   src/vehicle.cpp
@@ -197,7 +198,7 @@ if(RS_BUILD_TESTS)
   elseif(MSVC)
     target_compile_options(rs_validation PRIVATE /W3 /EHsc /utf-8 /fp:precise)
   endif()
-  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia validation_iso4138_circle_and_bump validation_iso7401_transient_freq validation_iso7975_and_9816 validation_iso13674_on_center validation_iso3888_and_fmvss validation_iso8608_ride validation_oracle_opentire validation_oracle_chrono)
+  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia validation_iso4138_circle_and_bump validation_iso7401_transient_freq validation_iso7975_and_9816 validation_iso13674_on_center validation_iso3888_and_fmvss validation_iso8608_ride validation_oracle_opentire validation_oracle_chrono validation_p2_enveloping_and_spin validation_p2_wet_roadsaw_and_split_mu validation_p2_terramechanics)
     add_test(NAME ${vt} COMMAND rs_validation ${vt})
   endforeach()
   # tyre file in, checked car out (tools/new_car.mjs + rs_carcheck, with deliberately broken cars): needs Node

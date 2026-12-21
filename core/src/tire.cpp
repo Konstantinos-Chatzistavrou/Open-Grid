@@ -153,8 +153,8 @@ inline CellForceUnit eval_cell_mf_unit(const TireParams& p, const PatchMFPrecomp
     const double u_ky = fz_eq / pre.peak_load_ky;
     const double Ky = pre.ky_scale * (2.0 * u_ky / (1.0 + u_ky * u_ky));
     const double By = Ky / (p.cy * Dy + 1e-9);
-    const double shy = (p.phy1 + p.phy2 * dfz) + p.phy3 * gamma;
-    const double svy = fz_eq * ((p.pvy1 + p.pvy2 * dfz) + (p.pvy3 + p.pvy4 * dfz) * gamma) * mu_scale;
+    const double shy = (p.phy1 + p.phy2 * dfz) + p.phy3 * gamma + p.ply_steer_alpha_rad;
+    const double svy = fz_eq * ((p.pvy1 + p.pvy2 * dfz) + (p.pvy3 + p.pvy4 * dfz) * gamma + p.conicity_fy_ratio) * mu_scale;
     const double ay = eff_alpha + shy;
     const double ey = (p.ey + p.pey2 * dfz) * (1.0 + p.pey5 * pre.g2 - (p.pey3 + p.pey4 * gamma) * sign(ay));
     const double fy0 = (ay != 0.0 ? mf(ay, By, p.cy, Dy, ey) : 0.0) + svy;
@@ -244,12 +244,22 @@ double contact_patch_half_length(const TireParams& p, double fz, double dpi) {
 double rolling_resistance_coeff(const TireParams& p, double speed_mps, double dpi) {
     // SAE J2452 / Pacejka Ch. 9 inflation-pressure and speed-dependent rolling resistance:
     //   C_rr(v, P) = (c_rr0 + c_rr2 * (v / 30)^2) * (P_abs / P_nom_abs)^(-0.5)
-    // Higher inflation pressure reduces sidewall flexing hysteresis -> lower rolling resistance.
+    // Plus high-speed standing-wave rolling resistance spike when exceeding 0.85 * speed_rating_mps
+    // (critical standing-wave speed scales with sqrt(P_abs / P_nom_abs), so under-inflated tyres wave earlier).
     constexpr double kPAtmKpa = 101.325;
     const double p_nom_abs = std::max(p.p_nominal_kpa + kPAtmKpa, 100.0);
     const double p_abs_ratio = clamp((p.p_nominal_kpa * (1.0 + dpi) + kPAtmKpa) / p_nom_abs, 0.55, 1.65);
-    const double vn = speed_mps / 30.0;
-    return (p.rolling_resistance + p.rolling_resistance_v2 * vn * vn) / std::sqrt(p_abs_ratio);
+    const double v = std::abs(speed_mps);
+    const double vn = v / 30.0;
+    double crr = (p.rolling_resistance + p.rolling_resistance_v2 * vn * vn) / std::sqrt(p_abs_ratio);
+
+    const double v_wave_onset = std::max(p.speed_rating_mps, 40.0) * 0.85 * std::sqrt(p_abs_ratio);
+    if (v > v_wave_onset) {
+        const double dv_norm = (v - v_wave_onset) / std::max(0.15 * p.speed_rating_mps, 8.0);
+        // Smooth steep standing-wave energy dissipation spike (capped at +0.18 to keep solver bounded)
+        crr += std::min(0.18, 0.008 * dv_norm * dv_norm * (1.0 + 0.35 * dv_norm));
+    }
+    return crr;
 }
 
 double stribeck_friction_factor(const TireParams& p, double slip_speed_mps, double surface_c, double flash_c) {
@@ -636,8 +646,13 @@ void TireCondition::update_zones(double slip_power_w, double load_n, double spee
 
     const double net_in_out = clamp(camber_bias - corner_bias, -0.82, 0.82);
 
-    // High inflation pressure (dpi > 0.08) crowns center rib and biases heating toward middle_c
-    const double mid_bias = rel_dpi > 0.08 ? clamp((rel_dpi - 0.08) * 1.8, 0.04, 0.40) : 0.0;
+    // Inflation pressure crown/cup distribution across I/M/O ribs (V4 Bridge 2):
+    //   - Over-inflation (dpi > +0.08): crowns center rib -> hotter Middle, cooler shoulders.
+    //   - True under-inflation (dpi < -0.17, below normal cold starting pressure -0.145):
+    //     cups tread -> hotter Inner + Outer shoulders, cooler Middle.
+    const double mid_bias = rel_dpi > 0.08
+                          ? clamp((rel_dpi - 0.08) * 1.8, 0.04, 0.40)
+                          : (rel_dpi < -0.17 ? -clamp((-rel_dpi - 0.17) * 1.8, 0.03, 0.30) : 0.0);
 
     double w_mid = (1.0 + 2.0 * mid_bias) * (0.4 + 1.8 * rib_contact_shares[1]);
     double w_in = clamp(1.0 + net_in_out - mid_bias, 0.12, 2.6) * (0.4 + 1.8 * rib_contact_shares[0]);
@@ -2017,6 +2032,70 @@ TireForces magic_formula(const TireParams& p, double kappa, double tan_alpha, do
         }
     }
     return detail::magic_formula_base(p, kappa, tan_alpha, fz, mu_scale, gamma, op);
+}
+
+EnvelopingResult evaluate_tandem_cam(const double* z_samples, const double* x_offsets, int n_samples,
+                                     const TireParams& p, double patch_half_len_m, double rho_m,
+                                     double rho_dot_mps, double dpi) {
+    // MF-Swift 2D Tandem Elliptical Cam Obstacle Enveloping Filter (Pacejka Ch. 9 / Schmeitz 2004):
+    // Two identical ellipses (semi-length a_e = 0.35*R0, semi-height b_e = 0.25*R0) separated by
+    // tandem base 2*l_s (l_s = 0.85*a) ride over the discrete road samples z_samples[i] at x_offsets[i].
+    // Each cam's highest contact point determines z_front and z_rear, yielding smooth effective road height,
+    // slope tan(beta_eff), and curvature kappa_eff for obstacles > 0.2 m wavelength.
+    EnvelopingResult res;
+    const double r0 = std::max(p.radius, 0.15);
+    const double a_e = 0.35 * r0;
+    const double b_e = 0.25 * r0;
+    const double l_s = clamp(0.85 * std::max(patch_half_len_m, 0.04), 0.04, 0.25 * r0);
+
+    auto cam_center_z = [&](double xc) -> double {
+        double z_best = -1e9;
+        bool found = false;
+        for (int i = 0; i < n_samples; ++i) {
+            const double dx = x_offsets[i] - xc;
+            if (std::abs(dx) < a_e) {
+                const double u = dx / a_e;
+                const double ellipse_drop = b_e * std::sqrt(std::max(0.0, 1.0 - u * u));
+                const double z_c = z_samples[i] + ellipse_drop;
+                if (!found || z_c > z_best) {
+                    z_best = z_c;
+                    found = true;
+                }
+            }
+        }
+        if (!found && n_samples > 0) {
+            // Fallback to nearest sample if all samples lie outside ellipse span
+            int best_idx = 0;
+            double best_d = std::abs(x_offsets[0] - xc);
+            for (int i = 1; i < n_samples; ++i) {
+                const double d = std::abs(x_offsets[i] - xc);
+                if (d < best_d) { best_d = d; best_idx = i; }
+            }
+            z_best = z_samples[best_idx] + b_e;
+        }
+        return z_best;
+    };
+
+    if (z_samples && x_offsets && n_samples >= 2) {
+        const double zf = cam_center_z(+l_s) - b_e;
+        const double zr = cam_center_z(-l_s) - b_e;
+        const double zc = cam_center_z(0.0) - b_e;
+        res.effective_height_m = 0.5 * (zf + zr);
+        res.effective_slope_tan = clamp((zf - zr) / (2.0 * l_s), -0.45, 0.45);
+        res.effective_curvature = clamp((zf - 2.0 * zc + zr) / (l_s * l_s), -6.0, 6.0);
+    }
+
+    // Dynamic vertical load Fz = C_z(dpi) * rho + K_z * rho_dot (clamped >= 0; tyres cannot pull road).
+    const double cz = std::max(p.vertical_stiffness * (1.0 + p.pfz1 * clamp(dpi, -0.45, 0.55)), 20000.0);
+    const double rho = std::max(0.0, rho_m);
+    res.dynamic_fz_n = std::max(0.0, cz * rho + p.vertical_damping * rho_dot_mps);
+
+    // Nonlinear effective rolling radius R_e = R_0 - rho_Fz0 * (D * atan(B * rho/rho_Fz0) + F * rho/rho_Fz0).
+    const double rho_fz0 = std::max(p.fz0 / cz, 1e-4);
+    const double rho_norm = rho / rho_fz0;
+    const double re = r0 - rho_fz0 * (p.dreff * rs::det::atan(p.breff * rho_norm) + p.freff * rho_norm);
+    res.effective_radius_m = clamp(re, 0.65 * r0, 1.05 * r0);
+    return res;
 }
 
 }  // namespace rs
