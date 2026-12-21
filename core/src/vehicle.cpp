@@ -166,7 +166,12 @@ void Vehicle::reset_motion(double v, int gear) {
         pad_wear_[w] = 0.0;
         brake_water_film_[w] = 0.0;
         puncture_deflate_[w] = 0.0;
+        mr_damper_scale_[w] = 1.0;
+        prev_wheel_steer_[w] = 0.0;
     }
+    ebd_rear_scale_ = 1.0;
+    prev_ay_mps2_ = 0.0;
+    prev_yaw_rate_ = 0.0;
     disc_init_ = true;
     EngineSystemState& sys = drivetrain_.systems;
     sys.clutch_temp_c = 40.0;
@@ -853,8 +858,41 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         {
             // digressive damper: c below the knee speed, c * ratio above it (blow-off valving),
             // scaled by blown-shock damage (damper_scale down to 0.25 -> bouncy wrecked corner),
+            // optional MR semi-active Skyhook/Groundhook control (8-20 ms actuator lag),
             // plus a smooth hydraulic top-out / droop buffer in the final 8 mm before full extension.
-            double c = (comp_rate[w] > 0 ? ax.damper_bump : ax.damper_rebound) * damage_.damper_scale[w];
+            double mr_scale = 1.0;
+            if (chassis_dyn_.mr_dampers_enabled) {
+                const Vec3 v_mount = s.velocity + cross(s.angular_velocity, rays[w].origin - s.position);
+                const double vz_sprung = dot(v_mount, up);
+                // Karnopp continuous Skyhook law:
+                //   - When damper force opposes body vertical velocity (-vz_sprung * comp_rate > 0):
+                //     ramp damping smoothly from mr_min_scale up toward mr_max_scale proportional to |vz_sprung|/|v_rel|.
+                //   - When damper force would push body in the same direction as road excitation:
+                //     drop to mr_min_scale (soft isolation) so road harshness does not transmit into chassis heave.
+                const double sky_prod = -vz_sprung * comp_rate[w];
+                const double sky_gain = sky_prod > 0.0
+                                      ? clamp(std::abs(vz_sprung) / std::max(std::abs(comp_rate[w]), 0.08), 0.0, 1.0)
+                                      : 0.0;
+                const double sky_target = lerp(chassis_dyn_.mr_min_scale, chassis_dyn_.mr_max_scale, sky_gain);
+                // Hybrid Groundhook: damp unsprung wheel-hop when hub velocity aligns with damper compression
+                double target = sky_target;
+                if (unsprung_dynamics_enabled) {
+                    const double gnd_prod = unsprung_vz_[w] * comp_rate[w];
+                    const double gnd_gain = gnd_prod > 0.0
+                                          ? clamp(std::abs(unsprung_vz_[w]) / std::max(std::abs(comp_rate[w]), 0.12), 0.0, 1.0)
+                                          : 0.0;
+                    const double gnd_target = lerp(chassis_dyn_.mr_min_scale, chassis_dyn_.mr_max_scale, gnd_gain);
+                    const double w_sky = clamp(chassis_dyn_.mr_skyhook_weight, 0.0, 1.0);
+                    target = w_sky * sky_target + (1.0 - w_sky) * gnd_target;
+                }
+                const double tau_mr = clamp(chassis_dyn_.mr_tau_s, 0.008, 0.025);
+                mr_damper_scale_[w] += (target - mr_damper_scale_[w]) * clamp(dt / tau_mr, 0.0, 1.0);
+                mr_scale = mr_damper_scale_[w];
+            } else {
+                mr_damper_scale_[w] = 1.0;
+            }
+            out.wheels[w].mr_damper_scale = mr_scale;
+            double c = (comp_rate[w] > 0 ? ax.damper_bump : ax.damper_rebound) * damage_.damper_scale[w] * mr_scale;
             if (comp_rate[w] < 0.0 && comp[w] < 0.008) {
                 const double droop_u = clamp((0.008 - comp[w]) / 0.008, 0.0, 1.0);
                 c *= (1.0 + 1.15 * droop_u * droop_u);
@@ -993,6 +1031,22 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     out.roll_centre_front_m = axle_rch[0];
     out.roll_centre_rear_m = axle_rch[1];
 
+    // Active Four-Wheel Steering (4WS) speed-scheduled rear-axle steer angle:
+    //   - Low speed (< 50 km/h): counter-phase (up to -2.5 deg) for tight turning circle & agility.
+    //   - Mid transition (50..80 km/h): smooth cubic crossover through 0 deg.
+    //   - High speed (> 80 km/h): in-phase (up to +1.5 deg) for high-speed lane-change yaw damping.
+    double rear_4ws_rad = 0.0;
+    if (chassis_dyn_.active_4ws_enabled) {
+        const double v_4ws = std::abs(dot(s.velocity, s.orientation.rotate({1.0, 0.0, 0.0})));
+        const double v_lo = std::max(chassis_dyn_.rear_steer_low_speed_mps, 3.0);
+        const double v_hi = std::max(chassis_dyn_.rear_steer_high_speed_mps, v_lo + 2.0);
+        const double u_spd = clamp((v_4ws - v_lo) / (v_hi - v_lo), 0.0, 1.0);
+        const double s_spd = u_spd * u_spd * (3.0 - 2.0 * u_spd);
+        const double deg_4ws = lerp(-chassis_dyn_.rear_steer_max_low_deg, chassis_dyn_.rear_steer_max_high_deg, s_spd);
+        rear_4ws_rad = clamp(input_.steer, -1.0, 1.0) * (deg_4ws * kPi / 180.0);
+    }
+    out.rear_steer_angle_rad = rear_4ws_rad;
+
     std::array<Kin, 4> kin;
     std::array<double, 4> hub_recession_m{};
     for (int w = 0; w < 4; ++w) {
@@ -1029,6 +1083,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         hub_recession_m[w] = clamp(fx_kn * lon_fx_c, -0.018, 0.018);
 
         double d = ks.steer_rad + side * comp_toe_in + damage_.toe[w];
+        if (a == 1 && chassis_dyn_.active_4ws_enabled) d += rear_4ws_rad;
         if (ax.max_steer_deg > 0) d -= ax.steer_compliance * prev_axle_fy_[a];
         out.wheels[w].steer_angle = d;
         out.wheels[w].toe_angle = ks.toe_rad + comp_toe_in + (left_wheel ? -1.0 : 1.0) * damage_.toe[w];
@@ -1119,32 +1174,47 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     AssistStatus& as = out.assists;
     as.yaw_rate = yaw_rate;
 
-    // ------------------------------------------------------------------ ASSIST: ESC (stability)
-    // Reference yaw rate from the linear bicycle model with understeer gradient K:
-    //   r_ref = v delta / (L + K v^2),  capped at the friction limit |r| <= mu g / v.
-    // Oversteer (yawing more than the driver asked, or sliding: |beta| large) -> brake the OUTER
-    // front wheel, creating a yaw moment out of the turn. Understeer (yawing less) -> brake the
-    // INNER rear wheel and cut power, turning the car in. Same strategy as production ESC.
+    // ------------------------------------------------------------------ ASSIST: ESC (Standard & Lenzo SISO DYC)
+    // Standard: reference yaw rate from linear bicycle model r_h = v delta / (L + K v^2), capped by mu g / v.
+    // Lenzo SISO DYC (esc_lenzo_dyc): blends handling reference r_h toward sideslip-stabilizing curvature r_s = a_y / V
+    //   r_ref = r_h - F(|beta|) * (r_h - r_s),  F(|beta|) = clamp((|beta| - beta_th) / (beta_max - beta_th), 0, 1)
+    // plus yaw-acceleration derivative damping for crisp FMVSS 126 Sine-with-Dwell recovery.
     std::array<double, 4> esc_brake{};
     double esc_throttle_cut = 0;
+    const double dt_esc = std::max(dt, 1e-4);
+    const double yaw_accel = (yaw_rate - prev_yaw_rate_) / dt_esc;
+    prev_yaw_rate_ = yaw_rate;
     {
         double delta = 0.5 * (out.wheels[FL].steer_angle + out.wheels[FR].steer_angle);
         double v = std::max(out.speed, 0.0);
-        double r_ref = v * delta / (cfg_.wheelbase + assists_.esc_understeer_gradient * v * v);
+        double r_h = v * delta / (cfg_.wheelbase + assists_.esc_understeer_gradient * v * v);
         double r_max = 1.0 * kGravity / std::max(v, 1.0);
-        r_ref = clamp(r_ref, -r_max, r_max);
+        r_h = clamp(r_h, -r_max, r_max);
+        double r_ref = r_h;
+        double blend_f = 0.0;
+        const double beta_rear = v > 1.5 ? rs::det::atan2(v_body.y - yaw_rate * cfg_.dist_cg_rear, v) : 0.0;
+        if (assists_.esc_lenzo_dyc && v > 5.0) {
+            const double abs_beta = std::max(std::abs(out.sideslip), std::abs(beta_rear));
+            const double b_th = std::max(assists_.esc_beta_threshold, 0.01);
+            const double b_max = std::max(assists_.esc_beta_max, b_th + 0.02);
+            blend_f = clamp((abs_beta - b_th) / (b_max - b_th), 0.0, 1.0);
+            const double r_s = clamp(prev_ay_mps2_ / std::max(v, 5.0), -r_max, r_max);
+            r_ref = r_h - blend_f * (r_h - r_s);
+        }
         as.yaw_rate_ref = r_ref;
+        as.esc_lenzo_blend_f = blend_f;
         if (assists_.esc && v > 5.0) {
             double err = yaw_rate - r_ref;                      // + = yawing more to the left
+            if (assists_.esc_lenzo_dyc) {
+                err += 0.08 * yaw_accel;                        // D-term damps rapid Sine-with-Dwell yaw overshoot
+            }
             double band = assists_.esc_yaw_deadband + 0.1 * std::abs(r_ref);
-            // Dynamic rear-axle sideslip (subtracts geometric Ackermann CG sideslip b * r / v so tight
-            // low-speed zero-slip turns NEVER falsely trigger ESC oversteer braking!).
-            const double beta_rear = rs::det::atan2(v_body.y - yaw_rate * cfg_.dist_cg_rear, v);
+            if (assists_.esc_lenzo_dyc) band *= (1.0 - 0.45 * blend_f); // tighter deadband when sliding
             const bool sliding = std::abs(beta_rear) > assists_.esc_sideslip_limit
                               && (beta_rear * yaw_rate < 0.0 || std::abs(yaw_rate) < 0.15);
             // Oversteer: yawing faster than the reference (in either direction), or rear sliding outward.
             // Understeer: yawing slower than the reference by more than the deadband.
-            bool over = sliding || (std::abs(err) > band && std::abs(yaw_rate) > std::abs(r_ref));
+            bool over = sliding || (std::abs(err) > band && (std::abs(yaw_rate) > std::abs(r_ref) || blend_f > 0.25));
             bool under = !over && std::abs(err) > band && std::abs(yaw_rate) < std::abs(r_ref) && v > 8.0;
             double mag = clamp(assists_.esc_gain * (std::abs(err) - band), 0.0, assists_.esc_max_brake);
             if (sliding) mag = std::max(mag, clamp(assists_.esc_gain * (std::abs(beta_rear) - assists_.esc_sideslip_limit) * 4.0, 0.0, assists_.esc_max_brake));
@@ -1563,7 +1633,24 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             double c_rr = rolling_resistance_coeff(tp, k.vx, op.dpi) * (1.0 + 3.5 * puncture_deflate_[w]);
             roll_t[w] = (c_rr * k.load + soil_drag_n) * k.re;
         }
-        // ---- ASSIST: ABS. Per wheel, adjust brake pressure to hold the slip ratio at the target
+        // ---- ASSIST: EBD (Electronic Brakeforce Distribution) + ABS.
+        // EBD dynamically caps rear brake pressure BEFORE rear slip overtakes front slip (especially during
+        // braking-in-turn ISO 7975 or light-rear deceleration), preventing rear-axle lockup and spinout.
+        if (assists_.ebd && input_.brake > 0.04 && std::abs(out.speed) > 4.0 && (touching[FL] || touching[FR]) && (touching[RL] || touching[RR])) {
+            const double front_slip = 0.5 * (std::max(0.0, -kappa_[FL]) + std::max(0.0, -kappa_[FR]));
+            const double rear_slip = std::max(std::max(0.0, -kappa_[RL]), std::max(0.0, -kappa_[RR]));
+            const double lat_trim = clamp(std::abs(prev_ay_mps2_) / (1.2 * kGravity), 0.0, 0.22);
+            const double slip_excess = rear_slip - (front_slip + assists_.ebd_slip_margin);
+            const double ebd_rate = slip_excess > 0.0 ? (-18.0 * slip_excess) : 3.0;
+            const double target_ceil = 1.0 - lat_trim;
+            ebd_rear_scale_ = clamp(ebd_rear_scale_ + h * ebd_rate,
+                                    clamp(assists_.ebd_min_rear_scale, 0.25, 0.95),
+                                    target_ceil);
+        } else {
+            ebd_rear_scale_ = std::min(1.0, ebd_rear_scale_ + h * 6.0);
+        }
+
+        // ABS: Per wheel, adjust brake pressure to hold the slip ratio at the target
         // (near the tyre's force peak). Integral control on slip error:
         //   p += h * gain * (kappa + target)   (kappa < -target -> too much slip -> release)
         for (int w = 0; w < 4; ++w) {
@@ -1579,7 +1666,8 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 out.brake_vapor_lock_sponge = std::max(out.brake_vapor_lock_sponge, sponge);
             }
             const double line_ok = (damage_enabled && damage_.brake_line_ruptured[w]) ? 0.0 : 1.0;
-            din.brake_scale[w] = abs_pressure_[w] * vapor_scale * line_ok;
+            const double ebd_mult = (w >= 2 && assists_.ebd) ? ebd_rear_scale_ : 1.0;
+            din.brake_scale[w] = abs_pressure_[w] * ebd_mult * vapor_scale * line_ok;
             din.wheel_drive_severed[w] = damage_enabled && (damage_.wheel_detached[w] || damage_.halfshaft_broken[w]);
             din.extra_brake[w] = esc_brake[w] * line_ok;
         }
@@ -1666,6 +1754,8 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         as.abs_pressure[w] = abs_pressure_[w];
         as.abs_active[w] = abs_pressure_[w] < 0.98;
     }
+    as.ebd_rear_scale = ebd_rear_scale_;
+    as.ebd_active = assists_.ebd && ebd_rear_scale_ < 0.98;
     as.tc_cut = tc_cut_;
     out.throttle_applied = std::max(din.throttle,
                                     drivetrain_.systems.auto_blip_active ? drivetrain_.systems.auto_blip_throttle : 0.0);
@@ -1802,7 +1892,17 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 // Milliken RCVD Ch. 17 KPI jacking torque: steering lifts the spindle by r_offset_wc * sin(kpi) * (1 - cos(steer))
                 const double r_kp_wc = std::abs(scrub) + tp.radius * std::abs(sin_k);
                 const double tau_kpi_jack = -k.load * r_kp_wc * sin_k * rs::det::sin(wo.steer_angle) * 0.85;
-                out.steer_torque += tau_align + tau_scrub_fx + tau_mx + tau_kpi_jack + flat_thump;
+                // Low-speed parking scrub (0..20 km/h): contact-patch bore-twist friction resists dry steering at crawl/standstill
+                const double v_park_blend = clamp(1.0 - v_roll / 5.5, 0.0, 1.0);
+                double tau_park_scrub = 0.0;
+                if (v_park_blend > 1e-4) {
+                    const double steer_rate = (wo.steer_angle - prev_wheel_steer_[w]) / std::max(dt, 1e-4);
+                    const double half_a = std::max(0.5 * tire_condition_[w].contact_patch_length_m, 0.05);
+                    const double half_b = std::max(0.5 * tp.section_width_m, 0.08);
+                    const double r_patch = 0.67 * std::sqrt(half_a * half_b);
+                    tau_park_scrub = -k.mu * k.load * r_patch * (v_park_blend * v_park_blend) * rs::det::tanh(steer_rate / 0.12);
+                }
+                out.steer_torque += tau_align + tau_scrub_fx + tau_mx + tau_kpi_jack + tau_park_scrub + flat_thump;
             } else {
                 out.steer_torque += (mz - fy * trail) * k.ffb_hydro_scale + flat_thump
                                   - side_sign * puddle_drag_fx * scrub;
@@ -1818,6 +1918,20 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         torque += cross(k.point - s.position, f_susp + f_long) + cross(p_lat - s.position, f_lat)
                 + k.fwd * mx + k.normal * (0.15 * mz);
     }
+
+    // Explicit Milliken/V3 Caster Jacking torque: (Fz_FL - Fz_FR) * d_offset * sin(caster) * cos(steer)
+    // Under lateral weight transfer in a left turn (Fz_FR > Fz_FL), produces authentic restoring self-centering torque.
+    if (chassis_dyn_.kingpin_3d_ffb_enabled && touching[FL] && touching[FR] && cfg_.front.max_steer_deg > 0) {
+        const double fz_diff = kin[FL].load - kin[FR].load;
+        const double avg_caster = 0.5 * (wheel_kin[FL].caster_rad + damage_.caster[FL]
+                                       + wheel_kin[FR].caster_rad + damage_.caster[FR]);
+        const double avg_kpi = 0.5 * (wheel_kin[FL].kpi_rad + wheel_kin[FR].kpi_rad);
+        const double avg_scrub = 0.5 * (std::abs(wheel_kin[FL].scrub_radius_m) + std::abs(wheel_kin[FR].scrub_radius_m));
+        const double d_off = std::max(avg_scrub, 0.018) + cfg_.tire_front.radius * std::abs(rs::det::sin(avg_kpi));
+        const double avg_delta = 0.5 * (out.wheels[FL].steer_angle + out.wheels[FR].steer_angle);
+        out.steer_torque += fz_diff * d_off * rs::det::sin(avg_caster) * rs::det::cos(avg_delta);
+    }
+    for (int w = 0; w < 4; ++w) prev_wheel_steer_[w] = out.wheels[w].steer_angle;
 
     prev_axle_fy_ = axle_fy;
     prev_fy_ = wheel_fy;
@@ -2029,6 +2143,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     out.mass_kg = current_mass();
     out.effective_inertia = current_inertia();
     out.accel = s.orientation.inv_rotate(force) / out.mass_kg;
+    prev_ay_mps2_ += (out.accel.y - prev_ay_mps2_) * clamp(dt / 0.035, 0.0, 1.0);
     out.engine_rpm = drivetrain_.engine_rpm();
     out.gear = drivetrain_.systems.engaged_gear >= 0 ? drivetrain_.systems.engaged_gear : input_.gear;
     out.engine_stalled = drivetrain_.stalled;
