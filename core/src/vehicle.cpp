@@ -1,5 +1,6 @@
 #include "rs/vehicle.hpp"
 #include "rs/pinnacle.hpp"
+#include "rs/terramechanics.hpp"
 #include <cmath>
 
 namespace rs {
@@ -376,6 +377,16 @@ WheelContact Vehicle::resolve_contact_patch(const WheelContactPatchRays& patch,
                 best.patch_profile.contact_mask[idx] = row_hit[i];
             }
         }
+        // MF-Swift tandem elliptical cam enveloping filter over longitudinal samples (trailing, center, leading)
+        const double z_cam[3] = {dz_trail, dz_cent, dz_lead};
+        const double x_cam[3] = {patch.longitudinal_offsets_m[2], patch.longitudinal_offsets_m[0],
+                                 patch.longitudinal_offsets_m[1]};
+        TireParams cam_tp;
+        cam_tp.radius = r;
+        const double patch_a = std::max(0.06, 0.5 * std::abs(patch.longitudinal_offsets_m[1] - patch.longitudinal_offsets_m[2]));
+        const EnvelopingResult env = evaluate_tandem_cam(z_cam, x_cam, 3, cam_tp, patch_a, 0.015, 0.0, 0.0);
+        best.enveloping_slope_tan = env.effective_slope_tan;
+        best.enveloping_curvature = env.effective_curvature;
     }
     carry_ground_data(best, hits[best_i], hits[0].hit ? hits[0] : hits[best_i]);
     return best;
@@ -1042,19 +1053,20 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         const double rch = axle_rch[a];
         const double geo = prev_axle_fy_[a] * rch / ax.track;
         k.load = std::max(0.0, k.load + (left_wheel ? -geo : geo) + 0.5 * axle_jack_heave[a]);
-        // Per-wheel Hydroplaning (Aquaplaning Water-Wedge Lift) & Compound-Aware Wet Grip:
-        // Asymmetric standing puddles lift and drag only the submerged wheels!
+        // Per-wheel Hydroplaning (Aquaplaning Water-Wedge Lift) & Compound-Aware Persson Wet Grip:
+        // Asymmetric standing puddles lift and drag only the submerged wheels; asphalt void class (AC-13 / SMA-13 / OGFC-13) modulates film & drainage.
         const double water_mm = std::max(c.water_depth_mm, road_water_mm);
+        const AsphaltVoidClass void_cls = static_cast<AsphaltVoidClass>(clamp(static_cast<double>(c.asphalt_void_class), 0.0, 2.0));
         double wet_mu = 1.0;
         if (water_mm > 0.0) {
             const double p_kpa = tire_condition_[w].pressure_kpa > 0.0 ? tire_condition_[w].pressure_kpa : tp.p_nominal_kpa;
             wet_mu = wet_grip_factor(std::hypot(k.vx, k.vy), p_kpa, tire_condition_[w].wear, water_mm,
-                                     tp.tread_depth_new_mm, tp.tread_void_ratio, tp.wet_chemical_grip);
+                                     tp.tread_depth_new_mm, tp.tread_void_ratio, tp.wet_chemical_grip, void_cls);
         }
         if (water_mm > 0.05) {
             const double p_kpa = tire_condition_[w].pressure_kpa > 0.0 ? tire_condition_[w].pressure_kpa : tp.p_nominal_kpa;
             const HydroplaningState hydro = compute_hydroplaning(std::hypot(k.vx, k.vy), p_kpa, tire_condition_[w].wear, water_mm,
-                                                                 tp.tread_depth_new_mm, tp.tread_void_ratio);
+                                                                 tp.tread_depth_new_mm, tp.tread_void_ratio, void_cls);
             out.wheels[w].hydroplaning_lift = hydro.wedge_lift_fraction;
             k.load *= hydro.effective_load_scale;
             k.ffb_hydro_scale = hydro.ffb_aligning_torque_scale;
@@ -1164,6 +1176,18 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     const int n_sub = std::max(1, (int)std::ceil(dt / max_substep - 1e-9));
     const double h = dt / n_sub;
     std::array<double, 4> fx_sum{}, fy_sum{}, mx_sum{}, mz_sum{}, kerb_ratio_sum{}, adhesion_sum{}, trail_sum{}, chatter_sum{};
+    std::array<double, 4> soil_sinkage_sum{}, soil_drag_sum{};
+    std::array<terra::SoilType, 4> wheel_soil{terra::SoilType::None, terra::SoilType::None,
+                                              terra::SoilType::None, terra::SoilType::None};
+    if (terramechanics_enabled) {
+        for (int w = 0; w < 4; ++w) {
+            if (!touching[w]) continue;
+            if (contacts[w].surface >= 0 && contacts[w].surface < static_cast<int>(cfg_.surface_grip.size())) {
+                const double w_off = std::max(contacts[w].water_depth_mm, road_water_mm);
+                wheel_soil[w] = terra::classify_surface_soil(cfg_.surface_grip[contacts[w].surface].first, w_off);
+            }
+        }
+    }
     DrivetrainInput din{input_.throttle, input_.clutch, input_.brake, input_.handbrake, input_.gear,
                         damage_.engine_power};
     din.brake_power_scale = damage_.brakes;
@@ -1436,13 +1460,30 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 roll_t[w] = 0.0;
                 continue;
             }
+            // Implicit relaxation preserves exact static friction hold at v_x = 0 (zero hill-hold creep),
+            // while comb_slip_reg prevents zero-slip singularities in soil traction.
+            const double abs_vx = std::abs(k.vx);
             double v_sx = drivetrain_.wheel_omega[w] * k.re - k.vx;
-            kappa_[w] = (kappa_[w] + h * v_sx / k.sigma_x) / (1.0 + h * std::abs(k.vx) / k.sigma_x);
-            tan_alpha_[w] = (tan_alpha_[w] + h * (-k.vy) / k.sigma_y) / (1.0 + h * std::abs(k.vx) / k.sigma_y);
+            kappa_[w] = (kappa_[w] + h * v_sx / k.sigma_x) / (1.0 + h * abs_vx / k.sigma_x);
+            tan_alpha_[w] = (tan_alpha_[w] + h * (-k.vy) / k.sigma_y) / (1.0 + h * abs_vx / k.sigma_y);
+            const double comb_slip_reg = std::sqrt(kappa_[w] * kappa_[w] + tan_alpha_[w] * tan_alpha_[w] + 1.0e-6);
+            // Exact implicit-Euler wheel-spin/relaxation Jacobian:
+            //   dT_tyre/domega = -r * (K_x) * (h * r / (sigma_x + h * |v_x|))
+            // Active strictly in the near-standstill band (|v_x| < 0.35 m/s, |omega| < 1.5 rad/s) to suppress
+            // explicit-Euler hill-hold / static chatter without altering standing launches or braking dynamics.
+            const double low_spd_blend = clamp(1.0 - abs_vx / 0.35, 0.0, 1.0)
+                                       * clamp(1.0 - std::abs(drivetrain_.wheel_omega[w]) / 1.5, 0.0, 1.0);
+            if (low_spd_blend > 0.0 && std::abs(kappa_[w]) < 0.15) {
+                const double k_lin = tp.kx * k.load;
+                const double j_exact = (h * k_lin * k.re * k.re) / std::max(k.sigma_x + h * abs_vx, 0.05);
+                din.wheel_slip_stiffness_nm_per_rads[w] = low_spd_blend * clamp(j_exact, 0.0, 180.0);
+            } else {
+                din.wheel_slip_stiffness_nm_per_rads[w] = 0.0;
+            }
             TireOperating op;
             op.slip_speed = std::hypot(v_sx, k.vy);           // contact patch sliding speed
             op.dpi = tire_condition_[w].dpi(tp);              // hot inflation pressure vs. nominal
-            op.phi = -yaw_rate / std::max(std::abs(k.vx), 0.5);       // turn slip: patch spin / rolling speed
+            op.phi = -yaw_rate / std::max(abs_vx, 0.5);       // turn slip: patch spin / rolling speed
             op.enable_mf62_hybrid = tire_zones_enabled;
             op.enable_contact_patch_grid = tire_patch_grid_enabled;
             op.wheel_side_sign = (w % 2 == 0) ? -1.0 : 1.0;
@@ -1454,6 +1495,28 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             op.patch = contacts[w].patch_profile.has_height_map ? &contacts[w].patch_profile : nullptr;
             TireForces f = magic_formula(tp, kappa_[w], tan_alpha_[w], k.load, k.mu, k.gamma, op);
             tire_condition_[w].contact_patch_length_m = f.contact_patch_length_m;
+            // Bekker-Wong deformable off-road soil terramechanics (gravel, grass, dirt, mud, snow):
+            // computes sinkage, compaction + bulldozing drag, and Janosi-Hanamoto shear traction cap.
+            double soil_drag_n = 0.0;
+            if (wheel_soil[w] != terra::SoilType::None) {
+                const terra::SoilParams sp_soil = terra::soil_params_for(wheel_soil[w]);
+                const double patch_l = std::max(f.contact_patch_length_m, 0.14);
+                const terra::WheelSoilOutput so = terra::evaluate_bekker_wong(
+                    sp_soil, k.load, tp.section_width_m, patch_l, comb_slip_reg,
+                    std::abs(kappa_[w]), contacts[w].soil_rut_passes);
+                if (so.active) {
+                    soil_sinkage_sum[w] += so.sinkage_m;
+                    soil_drag_n = so.total_drag_n;
+                    soil_drag_sum[w] += soil_drag_n;
+                    // Clamp total soil traction to Janosi-Hanamoto shear limit when softer than tyre curve
+                    const double f_tot = std::hypot(f.fx, f.fy);
+                    if (f_tot > so.shear_traction_cap_n && f_tot > 1e-6) {
+                        const double sc = so.shear_traction_cap_n / f_tot;
+                        f.fx *= sc;
+                        f.fy *= sc;
+                    }
+                }
+            }
             fx_sum[w] += f.fx;
             fy_sum[w] += f.fy;
             mx_sum[w] += f.mx;
@@ -1498,7 +1561,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             }
             tyre_t[w] = -f.fx * k.re;                                // road pushes back on the wheel
             double c_rr = rolling_resistance_coeff(tp, k.vx, op.dpi) * (1.0 + 3.5 * puncture_deflate_[w]);
-            roll_t[w] = c_rr * k.load * k.re;
+            roll_t[w] = (c_rr * k.load + soil_drag_n) * k.re;
         }
         // ---- ASSIST: ABS. Per wheel, adjust brake pressure to hold the slip ratio at the target
         // (near the tyre's force peak). Integral control on slip error:
@@ -1632,6 +1695,8 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         wo.pneumatic_trail_m = touching[w] ? (trail_sum[w] / n_sub) : 0.0;
         wo.susp_vel_mps = touching[w] ? comp_rate[w] : 0.0;
         wo.cold_micro_step_chatter = touching[w] ? clamp(chatter_sum[w] / n_sub, -1.0, 1.0) : 0.0;
+        wo.soil_sinkage_m = touching[w] ? (soil_sinkage_sum[w] / n_sub) : 0.0;
+        wo.soil_drag_n = touching[w] ? (soil_drag_sum[w] / n_sub) : 0.0;
         if (!touching[w]) continue;
         const Kin& k = kin[w];
         double fx = fx_sum[w] / n_sub, fy = fy_sum[w] / n_sub, mx = mx_sum[w] / n_sub, mz = mz_sum[w] / n_sub;

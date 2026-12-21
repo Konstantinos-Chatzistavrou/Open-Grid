@@ -79,11 +79,14 @@ struct WheelContact {
     int surface = 0;        // index into CarConfig::surface_grip
     double water_depth_mm = 0.0; // mm of standing water at this specific wheel contact patch (0 = dry/damp, > 1.5 mm = puddle/flooded curb)
     std::array<double, 3> rib_contact_shares{1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0}; // 3D geometric normal load shares (Inner, Middle, Outer)
-    double enveloping_slope_tan = 0.0; // Simcenter 2606 MF-Swift 3D tandem-cam obstacle enveloping road slope tan(beta_env)
+    double enveloping_slope_tan = 0.0; // MF-Swift 3D tandem-cam obstacle enveloping road slope tan(beta_env)
+    double enveloping_curvature = 0.0; // MF-Swift tandem-cam effective road curvature kappa_env (1/m)
     ContactPatchProfile patch_profile{}; // optional 4x4 multi-point road height / kerb / partial-contact profile
     double surface_mu_mult = 1.0;        // dynamic street surface grip multiplier (rubbered dry > 1, wet rubber/marbles < 1)
     double marble_density = 0.0;         // 0..1 off-line rubber marbles & street dust/grit density at this wheel
     double track_temp_c = -999.0;        // optional per-wheel local asphalt temperature (C; <= -100 uses atmosphere_.track_surface_c)
+    int asphalt_void_class = 0;          // 0 = AC13_Dense, 1 = SMA13_StoneMastic, 2 = OGFC13_Porous
+    double soil_rut_passes = 0.0;        // Bekker-Wong multi-pass rut compaction count (0 = virgin soil)
 };
 
 struct WheelOutput {
@@ -125,6 +128,8 @@ struct WheelOutput {
     double pneumatic_trail_m = 0.0;  // m, instantaneous contact-patch pneumatic trail (collapses pre-peak before F_y saturation)
     double susp_vel_mps = 0.0;       // m/s, instantaneous suspension compression velocity (+ = bump, - = rebound) for MoTeC histograms
     double cold_micro_step_chatter = 0.0; // -1..+1 cold-tyre glass-transition stick-slip micro-step chatter
+    double soil_sinkage_m = 0.0;     // m, Bekker-Wong off-road vertical wheel sinkage (0 on rigid asphalt)
+    double soil_drag_n = 0.0;        // N, Bekker-Wong compaction + bulldozing drag on deformable soil
 };
 
 // Chassis torsional stiffness (frame twist between front & rear strut towers), Active Torque-Vectoring E-Diff (AYC),
@@ -332,10 +337,11 @@ public:
                                                  const Vec3& ambient_wind_world_mps = {0.0, 0.0, 0.0},
                                                  double sim_time_s = 0.0);
 
-    /** Enable 15 Hz 2-DOF unsprung wheel-hop & radial tyre carcass vertical dynamics, 3-zone I/M/O tread thermals, and 4x4 contact patch grid. */
+    /** Enable 15 Hz 2-DOF unsprung wheel-hop & radial tyre carcass vertical dynamics, 3-zone I/M/O tread thermals, 4x4 patch grid, and Bekker-Wong terramechanics. */
     bool unsprung_dynamics_enabled = false;
     bool tire_zones_enabled = true;
     bool tire_patch_grid_enabled = true;
+    bool terramechanics_enabled = true;
 
     std::array<WheelRay, 4> wheel_rays(const ChassisState& s) const;
     // 3-ray fan along each wheel's steered rolling plane + circular-arc contact resolver for sharp street curbs.

@@ -14,8 +14,14 @@
 namespace rs {
 
 // -----------------------------------------------------------------------------
-// 1. Hydroplaning (Aquaplaning Water-Wedge Physics)
+// 1. Hydroplaning (Aquaplaning Water-Wedge Physics) & Persson Asphalt Void Classes
 // -----------------------------------------------------------------------------
+enum class AsphaltVoidClass : int {
+    AC13_Dense = 0,       // Dense-graded urban asphalt (standard baseline; micro-cavities seal quickly in rain)
+    SMA13_StoneMastic = 1,// Stone-mastic highway asphalt (coarser macro-texture, better surface drainage)
+    OGFC13_Porous = 2     // Open-graded friction course porous asphalt (drains water film into internal voids)
+};
+
 struct HydroplaningState {
     double water_depth_mm = 0.0;
     double remaining_tread_mm = 7.5;        // 7.5 mm new street tread down to 1.2 mm at wear = 1.0
@@ -27,22 +33,26 @@ struct HydroplaningState {
 
 HydroplaningState compute_hydroplaning(double speed_mps, double pressure_kpa, double tire_wear_0_to_1,
                                        double water_depth_mm, double tread_depth_new_mm = 7.5,
-                                       double tread_void_ratio = 0.28);
+                                       double tread_void_ratio = 0.28,
+                                       AsphaltVoidClass asphalt_class = AsphaltVoidClass::AC13_Dense);
 
 /**
  * Wet-road friction factor (1 = dry) for a tyre rolling at speed_mps through a water film water_depth_mm deep.
- * Two effects, both measured:
- *  - a damp film lubricates the road texture: friction holds until a critical depth, then drops (inverse-S;
- *    the critical depth falls from ~0.34 mm at 20-40 km/h to ~0.15 mm at 60 km/h: Beautru, IFSTTAR);
- *  - above it the tread must clear the water from the contact patch, which gets harder with speed, water depth
- *    (log law, Veith) and wear: friction / (1 + (v / v_d)^2), v_d scaled from the Horne onset speed.
- * Calibrated to Continental's wet ABS stops from 80 km/h (new 25.8 m, 3 mm 31.0 m, 1.6 mm 36.2 m) at default
- * road-tyre tread (7.5 mm, 28% void, 1.0 chemistry), and extended across slick / semi_slick / intermediate / wet.
- * The full water-wedge lift (hydroplaning) is compute_hydroplaning and acts on the load, not the friction.
+ * Combines Persson low-speed wet micro-cavity hysteresis loss, Beautru/Veith damp-film & drainage transition,
+ * and asphalt macro-texture void class (AC-13 / SMA-13 / porous OGFC-13).
+ * Default AC13_Dense retains exact calibration to Continental's wet ABS stops from 80 km/h.
  */
 double wet_grip_factor(double speed_mps, double pressure_kpa, double tire_wear_0_to_1, double water_depth_mm,
                        double tread_depth_new_mm = 7.5, double tread_void_ratio = 0.28,
-                       double wet_chemical_grip = 1.0);
+                       double wet_chemical_grip = 1.0,
+                       AsphaltVoidClass asphalt_class = AsphaltVoidClass::AC13_Dense);
+
+/**
+ * Persson micro-film wet grip factor across physical water-film heights 0..200 um (RoadSaW benchmark)
+ * differentiated by asphalt void class (AC-13 dense loses 20-28% low-speed micro-hysteresis as cavities seal;
+ * porous OGFC-13 drains micro-films and retains higher wet grip).
+ */
+double persson_wet_microfilm_mu(double water_film_um, AsphaltVoidClass asphalt_class, double speed_mps = 15.0);
 
 // -----------------------------------------------------------------------------
 // 2. Dynamic Racing Line (Rubbering-In & Wet Drying Groove)
