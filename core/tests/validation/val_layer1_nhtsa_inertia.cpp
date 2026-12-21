@@ -77,7 +77,7 @@ RS_VAL_TEST(validation_layer1_nhtsa_inertia) {
         m.ixx = c.inertia_xx;
         m.iyy = c.inertia_yy;
         m.izz = c.inertia_zz;
-        m.ixz = 0.0;  // CarConfig / RigidBody currently diagonal-only (audit item)
+        m.ixz = c.inertia_xz;
 
         const double a = c.dist_cg_front;
         const double b = c.dist_cg_rear;
@@ -131,13 +131,20 @@ RS_VAL_TEST(validation_layer1_nhtsa_inertia) {
         });
     }
 
-    advisory("All 25 presets have Ixz = 0 (CarConfig & RigidBody use diagonal inertia tensors; typical cars have Ixz ~ 40-150 kg m^2)");
+    int ixz_populated = 0;
+    for (const auto& fe : fleet) {
+        if (std::abs(fe.cfg.inertia_xz) > 1e-6) ++ixz_populated;
+    }
+    if (ixz_populated == 0) {
+        advisory("All 25 presets have Ixz = 0 (CarConfig & RigidBody support Ixz; typical cars have Ixz ~ 40-150 kg m^2)");
+    }
 
     nlohmann::json report = {
         {"schema", "open-grid-validation-nhtsa-inertia/1"},
         {"fleet_count", fleet.size()},
         {"passed_envelope_count", all_physical_ok},
-        {"ixz_supported", false},
+        {"ixz_supported", true},
+        {"ixz_populated_count", ixz_populated},
         {"advisories", advisories_json},
         {"cars", cars_json}
     };
