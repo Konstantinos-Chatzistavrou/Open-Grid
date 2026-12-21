@@ -1437,7 +1437,7 @@ double mf_aligning_torque(const TireParams& p, double kappa, double alpha, doubl
     double sht = p.qhz1 + p.qhz2 * dfz + (p.qhz3 + p.qhz4 * dfz) * gamma;
     double alpha_t = alpha + sht;
     double tan_at = rs::det::tan(clamp(alpha_t, -1.4, 1.4));
-    double alpha_teq = rs::det::atan(std::hypot(tan_at, k_ratio * kappa)) * (alpha_t >= 0 ? 1.0 : -1.0);
+    double alpha_teq = rs::det::atan(rs::det::hypot(tan_at, k_ratio * kappa)) * (alpha_t >= 0 ? 1.0 : -1.0);
     double Bt = std::max(0.5, (p.qbz1 + p.qbz2 * dfz + p.qbz3 * dfz * dfz) * (1.0 + p.qbz4 * gamma + p.qbz5 * std::abs(gamma))) / mu_s;
     double Ct = p.qcz1;
     double press_dt = clamp(1.0 + p.ppz1 * dpi, 0.5, 1.6);
@@ -1454,7 +1454,7 @@ double mf_aligning_torque(const TireParams& p, double kappa, double alpha, doubl
     double shf = shy + svy / ky;
     double alpha_r = alpha + shf;
     double tan_ar = rs::det::tan(clamp(alpha_r, -1.4, 1.4));
-    double alpha_req = rs::det::atan(std::hypot(tan_ar, k_ratio * kappa)) * (alpha_r >= 0 ? 1.0 : -1.0);
+    double alpha_req = rs::det::atan(rs::det::hypot(tan_ar, k_ratio * kappa)) * (alpha_r >= 0 ? 1.0 : -1.0);
     double mu_y = mu_y_of(p, dfz, gamma, mu_scale, dpi);
     double By = ky / (p.cy * mu_y * fz + 1e-9);
     double Br = p.qbz9 / mu_s + p.qbz10 * By * p.cy;
@@ -1651,7 +1651,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
     const double by_ref = ky_of(p, fz, gamma, dpi) / (p.cy * mu_y_ref * fz + 1e-9);
 
     // Flat-road baseline brush trail (for isolating road/yaw/kerb longitudinal moment delta)
-    const double lambda_center = std::hypot(bx_ref * kappa * tv_stiff, by_ref * alpha_center * tv_stiff);
+    const double lambda_center = rs::det::hypot(bx_ref * kappa * tv_stiff, by_ref * alpha_center * tv_stiff);
     double flat_brush_x_num = 0.0;
     double flat_brush_den = 0.0;
     for (int i = 0; i < kPatchRows; ++i) {
@@ -1703,7 +1703,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
             const double fz_eq = clamp(col_fz_eq_weighted / col_fz, 0.1 * p.fz0, 4.5 * p.fz0);
             const double dfz_col = (fz_eq - p.fz0) * pre.inv_fz0;
             const double kap_col = kappa + dkappa_col;
-            const double vs_col = std::hypot(op.slip_speed, std::abs(yaw_r * y_j));
+            const double vs_col = rs::det::hypot(op.slip_speed, std::abs(yaw_r * y_j));
             const double stribeck = stribeck_friction_factor(p, vs_col, col_surf_c[j], flash_c);
             const double col_mu = mu_scale * col_wlf_mu[j] * stribeck;
             const CellForceUnit unit = eval_cell_mf_unit(p, pre, kap_col * tv_stiff, eff_a_center, kap_col,
@@ -1720,7 +1720,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
             wlf_mu_weighted += col_fz * col_wlf_mu[j];
             mu_mean_weighted += col_fz * col_mu;
 
-            const double lam_col = std::hypot(bx_ref * kap_col * tv_stiff, by_ref * alpha_center * tv_stiff);
+            const double lam_col = rs::det::hypot(bx_ref * kap_col * tv_stiff, by_ref * alpha_center * tv_stiff);
             double adh_col = 0.0;
             for (int i = 0; i < kPatchRows; ++i) {
                 const double th = (kPatchU[i] * lam_col) / (0.5 * kPatchWLon[i] + 1e-6);
@@ -1749,7 +1749,7 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
             row_tan_a[i] = tan_a_ij;
 
             const double alpha_ij = rs::det::atan(tan_a_ij);
-            const double lam_ij = std::hypot(bx_ref * kap_ij * tv_stiff, by_ref * alpha_ij * tv_stiff);
+            const double lam_ij = rs::det::hypot(bx_ref * kap_ij * tv_stiff, by_ref * alpha_ij * tv_stiff);
             const double th_ij = (kPatchU[i] * lam_ij) / (0.5 * kPatchWLon[i] + 1e-6);
             const double adh_ij = 1.0 / (1.0 + th_ij * th_ij);
             row_adh[i] = adh_ij;
@@ -1777,8 +1777,8 @@ TireForces evaluate_contact_patch_grid_base(const TireParams& p, double kappa, d
             const double alpha_ij = rs::det::atan(tan_a_ij);
 
             // Local sliding velocity across the patch (center slip speed + yaw spin arm)
-            const double vs_spin = std::abs(yaw_r) * std::hypot(x_i, y_j);
-            const double vs_ij = std::hypot(op.slip_speed, vs_spin);
+            const double vs_spin = std::abs(yaw_r) * rs::det::hypot(x_i, y_j);
+            const double vs_ij = rs::det::hypot(op.slip_speed, vs_spin);
             const double stribeck = stribeck_friction_factor(p, vs_ij, col_surf_c[j], flash_c);
             const double cell_surface_mu = has_profile ? op.patch->mu_cell[idx] : 1.0;
             const double cell_mu = mu_scale * cell_surface_mu * col_wlf_mu[j] * stribeck;
@@ -1933,7 +1933,7 @@ TireForces magic_formula_base(const TireParams& p, double kappa, double tan_alph
     const double mu_y_ref = std::max(mu_y_of(p, dfz, gamma, mu_scale, dpi), 0.1);
     const double bx_ref = kx_of(p, fz, dfz, dpi) / (p.cx * mu_x_ref * fz + 1e-9);
     const double by_ref = ky_of(p, fz, gamma, dpi) / (p.cy * mu_y_ref * fz + 1e-9);
-    const double lam = std::hypot(bx_ref * eff_kappa, by_ref * eff_alpha);
+    const double lam = rs::det::hypot(bx_ref * eff_kappa, by_ref * eff_alpha);
     double adh_sum = 0.0;
     for (int i = 0; i < kPatchRows; ++i) {
         const double th = (kPatchU[i] * lam) / (0.5 * kPatchWLon[i] + 1e-6);
