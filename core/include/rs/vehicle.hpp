@@ -130,6 +130,7 @@ struct WheelOutput {
     double cold_micro_step_chatter = 0.0; // -1..+1 cold-tyre glass-transition stick-slip micro-step chatter
     double soil_sinkage_m = 0.0;     // m, Bekker-Wong off-road vertical wheel sinkage (0 on rigid asphalt)
     double soil_drag_n = 0.0;        // N, Bekker-Wong compaction + bulldozing drag on deformable soil
+    double mr_damper_scale = 1.0;    // 0.45..2.10 live MR semi-active Skyhook/Groundhook damper multiplier
 };
 
 // Chassis torsional stiffness (frame twist between front & rear strut towers), Active Torque-Vectoring E-Diff (AYC),
@@ -152,6 +153,18 @@ struct ChassisDynamicsConfig {
     double engine_braking_scale = 1.0;               // 0.4..1.6 adjustable in-car engine braking (EBR coast map)
     double throttle_map_gamma = 1.0;                 // 0.65 quali / 1.0 linear / 1.65 wet progressive pedal curve
     double brake_duct_open = 1.0;                    // 0.25..1.0 brake duct opening (closing cuts drag up to -2.4% at cost of hotter brakes)
+    // Active Four-Wheel Steering (4WS): counter-phase (< 50 km/h) for agility, in-phase (> 80 km/h) for stability
+    bool active_4ws_enabled = false;
+    double rear_steer_max_low_deg = 2.5;             // deg counter-phase max rear steer below low-speed threshold
+    double rear_steer_max_high_deg = 1.5;            // deg in-phase max rear steer above high-speed threshold
+    double rear_steer_low_speed_mps = 50.0 / 3.6;    // 50 km/h counter-phase cutoff
+    double rear_steer_high_speed_mps = 80.0 / 3.6;   // 80 km/h in-phase full authority
+    // Magnetorheological (MR) Semi-Active Skyhook/Groundhook Dampers (8-20 ms actuator lag)
+    bool mr_dampers_enabled = false;
+    double mr_tau_s = 0.014;                         // s, MR coil/fluid response time constant (0.008..0.020 s)
+    double mr_min_scale = 0.45;                      // soft isolation damper multiplier
+    double mr_max_scale = 2.10;                      // firm skyhook/groundhook control damper multiplier
+    double mr_skyhook_weight = 0.70;                 // 0..1 blend between Skyhook (body) and Groundhook (wheel-hop)
 };
 
 // Nearby traffic / rival car snapshot for 3D multi-car slipstream, side-drafting, tandem push-draft & wake buffeting.
@@ -267,6 +280,7 @@ struct VehicleOutput {
     bool hybrid_bbw_active = false;          // true when Brake-by-Wire is actively blending regen & hydraulic brakes
     double front_adhesion_ratio = 1.0;       // min(FL, FR) brush adhesion ratio (1 = stuck .. 0 = full slide; pre-squeal scrub audio)
     double wake_asymmetry = 0.0;             // -1..+1 off-center dirty-air wake gradient (asymmetric yaw/roll pull on overtake peek)
+    double rear_steer_angle_rad = 0.0;       // rad, active 4WS rear axle steering angle (+ = left, - = right)
 };
 
 // Physical effect multipliers (filled from DamageModel each tick when damage is enabled).
@@ -429,6 +443,11 @@ private:
     double prev_steer_vel_rads_ = 0.0;      // previous tick steering wheel angular velocity (rad/s)
     double col_twist_rad_ = 0.0;            // elastic 2-DOF steering column torsional twist state (rad)
     double col_twist_vel_rads_ = 0.0;       // elastic 2-DOF steering column torsional velocity state (rad/s)
+    std::array<double, 4> mr_damper_scale_{1.0, 1.0, 1.0, 1.0}; // MR semi-active damper lag state per corner
+    double ebd_rear_scale_ = 1.0;           // EBD dynamic rear brake pressure cap (0.45..1.0)
+    double prev_ay_mps2_ = 0.0;             // smoothed chassis lateral acceleration for Lenzo DYC ESC (m/s^2)
+    double prev_yaw_rate_ = 0.0;            // previous tick yaw rate for yaw-accel derivative damping (rad/s)
+    std::array<double, 4> prev_wheel_steer_{}; // previous tick road-wheel steer angle per corner (for parking scrub)
 
     double steer_angle(int wheel) const;
     double roll_centre(int wheel) const;      // roll centre height of the wheel's axle, m (migrates with heave)
