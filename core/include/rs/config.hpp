@@ -65,6 +65,9 @@ struct TireParams {
     double relax_x = 0.12, relax_y = 0.30;
     double rolling_resistance = 0.012;   // F_rr = (c_rr0 + c_rr2 * (v/30)^2) * Fz
     double rolling_resistance_v2 = 0.001; // speed-dependent rolling hysteresis
+    double speed_rating_mps = 115.0;     // m/s (~414 km/h hypercar ZR/Y default; override per-tyre for lower speed ratings): standing-wave C_rr spike engages above 0.85 * speed_rating
+    double ply_steer_alpha_rad = 0.0;    // rad, optional MF 6.2 belt ply-steer slip-angle offset (0 = symmetric)
+    double conicity_fy_ratio = 0.0;      // dimensionless optional conicity lateral force offset Fy/Fz at alpha=0 (0 = symmetric)
     // MF 6.1 additions
     // Friction falls with sliding speed (rubber friction, Persson): lambda_mu* = 1 / (1 + LMUV Vs / V0), Vs = |slip
     // velocity|, V0 = 16.7 m/s (LONGVL). The slip curves alone can't tell a 10 km/h slide from a 100 km/h one.

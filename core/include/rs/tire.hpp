@@ -267,4 +267,20 @@ double effective_rolling_radius_mf62(const TireParams& p, double fz, double gamm
 // Load-, camber-, and pressure-dependent transient relaxation lengths sigma_x(Fz), sigma_y(Fz, gamma) (Pacejka Ch. 7 + PTX/PTY).
 void relaxation_lengths(const TireParams& p, double fz, double gamma, double& sigma_x, double& sigma_y, double dpi = 0.0);
 
+// MF-Swift 2D/3D Tandem Elliptical Cam Obstacle Enveloping Filter (Pacejka Ch. 9 / Schmeitz 2004).
+// Filters discrete longitudinal contact-patch road elevation samples into smooth effective road height, slope,
+// and curvature for obstacles > 0.2 m wavelength, plus dynamic vertical load Fz = Cz*rho + Kz*rho_dot and
+// nonlinear loaded rolling radius R_e.
+struct EnvelopingResult {
+    double effective_height_m = 0.0;    // w_eff: mean elliptical-cam height relative to center sample (m)
+    double effective_slope_tan = 0.0;   // tan(beta_eff): effective road ramp slope across tandem base 2*l_s
+    double effective_curvature = 0.0;   // kappa_eff: effective road curvature (1/m; positive = convex crest/bump)
+    double dynamic_fz_n = 0.0;          // Fz = max(0, C_z * rho + K_z * rho_dot)
+    double effective_radius_m = 0.33;   // nonlinear loaded rolling radius R_e (BREFF/DREFF/FREFF)
+};
+
+EnvelopingResult evaluate_tandem_cam(const double* z_samples, const double* x_offsets, int n_samples,
+                                     const TireParams& p, double patch_half_len_m, double rho_m,
+                                     double rho_dot_mps = 0.0, double dpi = 0.0);
+
 }  // namespace rs
