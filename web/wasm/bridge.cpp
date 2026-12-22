@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rs/ai_strategy.hpp"
 #include "rs/campaign.hpp"
 #include "rs/crew_chief.hpp"
 #include "rs/incandescence.hpp"
@@ -26,8 +27,10 @@
 #include "rs/controls.hpp"
 #include "rs/damage.hpp"
 #include "rs/islands.hpp"
+#include "rs/neural_driver.hpp"
 #include "rs/pit_strategy.hpp"
 #include "rs/race.hpp"
+#include "rs/race_control.hpp"
 #include "rs/route.hpp"
 #include "rs/setup.hpp"
 #include "rs/street_surface.hpp"
@@ -1097,6 +1100,77 @@ EMSCRIPTEN_KEEPALIVE double* rs_cockpit_immersion(int id, double dt, double rain
         static_cast<double>(s.dash_shift_light),
     };
     return c.cockpit_buf.data();
+}
+
+// PR-P26: Neural Sophy v2 (26-dim), Race-Strategy AI & Fault-Attribution Steward WASM exports (parity with UE 5.8).
+static rs::NeuralSophyPolicy g_sophy_policy{};
+static std::array<double, 3> g_sophy_act_buf{};
+static rs::AIRaceStrategyController g_ai_strategy{};
+static rs::PitStrategyEngine g_ai_pit{};
+
+EMSCRIPTEN_KEEPALIVE int rs_sophy_load_json(const char* json_text) {
+    if (!json_text) return 0;
+    return g_sophy_policy.parse_json(json_text) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE double* rs_sophy_infer(const double* obs26) {
+    if (!obs26 || !g_sophy_policy.is_loaded()) return nullptr;
+    rs::SophyObs obs{};
+    for (int i = 0; i < rs::kSophyObsDim; ++i) obs[static_cast<std::size_t>(i)] = obs26[i];
+    const rs::NeuralAction act = g_sophy_policy.infer(obs);
+    g_sophy_act_buf = {act.steer, act.throttle, act.brake};
+    return g_sophy_act_buf.data();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_steward_eval_contact(
+    double track_s_a, double track_s_b, double speed_a, double speed_b,
+    double brake_a, double brake_b, double throttle_a, double throttle_b,
+    double steer_a, double steer_b, double curv, double lat_a, double lat_b,
+    double half_w, int rejoin_a, int rejoin_b, int overlap_a, int overlap_b,
+    int ahead_a, int ahead_b, double energy_kj) {
+    rs::CarCollisionTelemetry a{}, b{};
+    a.track_s_m = track_s_a; a.vel = {speed_a, 0.0, 0.0}; a.brake_01 = brake_a; a.throttle_01 = throttle_a;
+    a.steer_rad = steer_a; a.track_curvature = curv; a.on_open_straight = (std::abs(curv) < 0.002); a.lateral_offset_m = lat_a; a.road_half_width_m = half_w;
+    a.rejoining_track = (rejoin_a != 0); a.established_overlap_at_turn_in = (overlap_a != 0); a.has_car_ahead = (ahead_a != 0);
+    b.track_s_m = track_s_b; b.vel = {speed_b, 0.0, 0.0}; b.brake_01 = brake_b; b.throttle_01 = throttle_b;
+    b.steer_rad = steer_b; b.track_curvature = curv; b.on_open_straight = (std::abs(curv) < 0.002); b.lateral_offset_m = lat_b; b.road_half_width_m = half_w;
+    b.rejoining_track = (rejoin_b != 0); b.established_overlap_at_turn_in = (overlap_b != 0); b.has_car_ahead = (ahead_b != 0);
+    const rs::CollisionFaultVerdict v = rs::evaluate_collision_fault(a, b, energy_kj);
+    nlohmann::json j;
+    j["incident_a"] = static_cast<int>(v.incident_a);
+    j["incident_b"] = static_cast<int>(v.incident_b);
+    j["points_a"] = v.points_a;
+    j["points_b"] = v.points_b;
+    j["penalty_a"] = static_cast<int>(v.penalty_a);
+    j["penalty_b"] = static_cast<int>(v.penalty_b);
+    j["reason"] = v.reason;
+    g_json_ret = j.dump();
+    return g_json_ret.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_strategy_eval(
+    int cur_lap, int total_laps, double fuel_l, double fuel_per_lap,
+    double wear_01, double wear_per_lap, int cur_compound, double water_mm,
+    double gap_ahead_s, int rival_behind_pitted, int wx_box_now, int wx_best_comp) {
+    rs::AIRaceStrategyInput in{};
+    in.current_lap = cur_lap; in.total_laps = total_laps;
+    in.current_fuel_l = fuel_l; in.avg_fuel_per_lap_l = fuel_per_lap;
+    in.max_tyre_wear_01 = wear_01; in.wear_per_lap_01 = wear_per_lap;
+    in.current_compound = static_cast<rs::TyreCompoundKind>(std::clamp(cur_compound, 0, 4));
+    in.road_water_mm = water_mm; in.gap_to_car_ahead_s = gap_ahead_s;
+    in.rival_behind_just_pitted = (rival_behind_pitted != 0);
+    in.has_weather_advice = (wx_box_now != 0);
+    in.weather_advice.box_now = (wx_box_now != 0);
+    in.weather_advice.current_best = static_cast<rs::RecommendedTyreCompound>(std::clamp(wx_best_comp, 0, 2));
+    const rs::AIRaceStrategyOutput out = g_ai_strategy.evaluate(in, g_ai_pit);
+    nlohmann::json j;
+    j["call"] = static_cast<int>(out.call);
+    j["target_compound"] = static_cast<int>(out.target_compound);
+    j["pace_multiplier"] = out.pace_multiplier;
+    j["lift_and_coast"] = out.lift_and_coast_01;
+    j["box_this_lap"] = out.box_this_lap;
+    g_json_ret = j.dump();
+    return g_json_ret.c_str();
 }
 
 }  // extern "C"

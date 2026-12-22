@@ -173,6 +173,9 @@ struct SophyWeights {
     std::array<double, kSophyW3Size> w3{};
     std::array<double, kSophyB3Size> b3{};
     NeuralTrainingMeta meta{};
+
+    std::array<double, kSophyParamCount> to_flat() const noexcept;
+    void from_flat(const std::array<double, kSophyParamCount>& flat) noexcept;
 };
 
 class NeuralSophyPolicy {

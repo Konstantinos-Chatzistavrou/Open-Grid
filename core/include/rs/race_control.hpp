@@ -43,7 +43,10 @@ enum class IncidentKind : int {
     UnsafeRejoin4x = 6,
     IntentionalRam4x = 7,
     YellowOvertake = 8,
-    PitSpeeding = 9
+    PitSpeeding = 9,
+    BrakeCheck4x = 10,
+    ForcingOffTrack2x = 11,
+    LateDivebomb4x = 12
 };
 
 // ---- 2. Fault-Aware Telemetry Collision Attribution (Beats iRacing's No-Fault 4x!) ----------------
@@ -60,6 +63,13 @@ struct CarCollisionTelemetry {
     bool off_track = false;        // Currently outside white lines
     bool rejoining_track = false;  // Returning from off-track within last 2.0 s
     double car_length_m = 4.5;
+    // PR-P26: High-precision fault attribution (brake-checking, vortex-of-danger divebombs, forcing off-track)
+    double track_curvature = 0.0;                 // signed 1/m (|k| < 0.002 = straightaway, >= 0.004 = corner)
+    double lateral_offset_m = 0.0;                // + = left of centreline (m)
+    double road_half_width_m = 6.0;               // m
+    bool on_open_straight = false;                // true only when far (>120 m) from any corner braking zone
+    bool has_car_ahead = false;                   // true if legitimately braking for a car directly in front
+    bool established_overlap_at_turn_in = false;  // true if car earned racing room before turn-in
 };
 
 struct CollisionFaultVerdict {

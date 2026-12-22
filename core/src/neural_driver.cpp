@@ -389,6 +389,28 @@ AIOutput NeuralDriver::update(const ChassisState& chassis, const VehicleOutput& 
 // Open-Grid Neural Sophy v2 (26 -> 48 -> 32 -> 3)
 // =================================================================================================
 
+std::array<double, kSophyParamCount> SophyWeights::to_flat() const noexcept {
+    std::array<double, kSophyParamCount> flat{};
+    std::size_t off = 0;
+    std::copy(w1.begin(), w1.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += w1.size();
+    std::copy(b1.begin(), b1.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += b1.size();
+    std::copy(w2.begin(), w2.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += w2.size();
+    std::copy(b2.begin(), b2.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += b2.size();
+    std::copy(w3.begin(), w3.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += w3.size();
+    std::copy(b3.begin(), b3.end(), flat.begin() + static_cast<std::ptrdiff_t>(off));
+    return flat;
+}
+
+void SophyWeights::from_flat(const std::array<double, kSophyParamCount>& flat) noexcept {
+    std::size_t off = 0;
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), w1.size(), w1.begin()); off += w1.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), b1.size(), b1.begin()); off += b1.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), w2.size(), w2.begin()); off += w2.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), b2.size(), b2.begin()); off += b2.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), w3.size(), w3.begin()); off += w3.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), b3.size(), b3.begin());
+}
+
 NeuralSophyPolicy NeuralSophyPolicy::from_base_policy(const NeuralPolicy& base) noexcept {
     SophyWeights w{};
     const auto& bw = base.weights();
