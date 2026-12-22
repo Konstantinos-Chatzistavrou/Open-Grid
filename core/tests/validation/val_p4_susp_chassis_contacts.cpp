@@ -151,6 +151,38 @@ RS_VAL_TEST(validation_p4_susp_damper_flex) {
         check("Softer chassis twists significantly more than roll-caged race chassis", tw_soft > tw_stiff * 2.5);
         check("Dynamic split-inertia twist oscillator evolves smoothly per tick", d_soft < 0.05 && tw_soft > 0.02);
     }
+
+    // 4. Milliken Ch. 16 Series Tire+Spring Vertical Compliance: static height unchanged, cornering roll softens realistically (~+35-55%).
+    {
+        auto measure_roll_deg = [&](bool series_on, double& static_z_m) {
+            Simulation s(vela, flat);
+            s.dt = kDt400;
+            s.vehicle.chassis_dynamics().series_tire_compliance_enabled = series_on;
+            s.reset({}, 0.0, 0.0, 1);
+            DriverInput hold{};
+            hold.gear = 1;
+            hold.brake = 1.0;
+            for (int i = 0; i < 200; ++i) s.step(hold);
+            static_z_m = s.body.state.position.z;
+
+            s.reset({}, 0.0, 26.0, 3);
+            DriverInput turn{};
+            turn.gear = 3;
+            turn.steer = 0.09;
+            turn.throttle = 0.30;
+            for (int i = 0; i < 400; ++i) s.step(turn);
+            const Vec3 right_w = s.body.state.orientation.rotate({0.0, -1.0, 0.0});
+            const double ay_g = std::max(0.1, std::abs(s.last.accel.y) / kGravity);
+            return (std::abs(rs::det::asin(clamp(right_w.z, -1.0, 1.0))) * kDeg) / ay_g;
+        };
+        double z_off = 0.0, z_on = 0.0;
+        const double rg_off = measure_roll_deg(false, z_off);
+        const double rg_on = measure_roll_deg(true, z_on);
+        std::printf("         Milliken Series Tire+Spring Compliance (Vela GT): roll=%.2f -> %.2f deg/g (x%.2f), static dZ=%.4f mm\n",
+                    rg_off, rg_on, rg_on / std::max(rg_off, 1e-6), std::abs(z_on - z_off) * 1000.0);
+        check("Series tire+spring compliance preserves static ride height (< 0.1 mm)", std::abs(z_on - z_off) < 1e-4);
+        check_range("Series tire+spring compliance raises roll gradient (Milliken Ch. 16)", rg_on / rg_off, 1.25, 1.75, "x");
+    }
 }
 
 // =========================================================================

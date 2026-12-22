@@ -175,6 +175,8 @@ struct ChassisDynamicsConfig {
     // PR-P5: Longitudinal crank roll reaction & 3-node rotor/pad/fluid brakes + double-exp mu + curb pad knock-back
     bool crank_roll_reaction_enabled = false;        // longitudinal engine crank inertial roll torque (-I_crank * domega/dt)
     bool brake_3node_enabled = false;                // 93.4%/6.6% rotor/pad thermal split, double-exp mu(T) & curb knock-back
+    // Series tire+spring vertical ride & roll compliance (k_ride = k_s*k_t/(k_s+k_t), Milliken Ch. 16; opt-in, enabled in UE 5.8)
+    bool series_tire_compliance_enabled = false;     // puts radial tire vertical stiffness k_t in series with spring & ARB
 };
 
 // Nearby traffic / rival car snapshot for 3D multi-car slipstream, side-drafting, tandem push-draft & wake buffeting.
