@@ -131,6 +131,7 @@ struct WheelOutput {
     double soil_sinkage_m = 0.0;     // m, Bekker-Wong off-road vertical wheel sinkage (0 on rigid asphalt)
     double soil_drag_n = 0.0;        // N, Bekker-Wong compaction + bulldozing drag on deformable soil
     double mr_damper_scale = 1.0;    // 0.45..2.10 live MR semi-active Skyhook/Groundhook damper multiplier
+    double damper_oil_temp_c = 45.0; // C, hydraulic damper oil temperature (> 80 C viscosity fade)
 };
 
 // Chassis torsional stiffness (frame twist between front & rear strut towers), Active Torque-Vectoring E-Diff (AYC),
@@ -165,6 +166,10 @@ struct ChassisDynamicsConfig {
     double mr_min_scale = 0.45;                      // soft isolation damper multiplier
     double mr_max_scale = 2.10;                      // firm skyhook/groundhook control damper multiplier
     double mr_skyhook_weight = 0.70;                 // 0..1 blend between Skyhook (body) and Groundhook (wheel-hop)
+    // PR-P4: Damper oil thermal fade + MacPherson strut lateral stiction, 2-DOF fuel slosh, & damage mass shedding
+    bool damper_thermal_fade_enabled = false;        // damper viscous heating (> 80 C oil fade) + MacPherson lateral stiction
+    bool fuel_slosh_enabled = false;                 // 2-DOF damped fuel slosh oscillator for partial tank loads (20..80%)
+    bool damage_mass_shedding_enabled = false;       // subtract shed wheels/bumpers/wings mass & inertia dynamically
 };
 
 // Nearby traffic / rival car snapshot for 3D multi-car slipstream, side-drafting, tandem push-draft & wake buffeting.
@@ -223,6 +228,8 @@ struct VehicleOutput {
     double fuel_liters = 55.0;
     double mass_kg = 0.0;            // current total mass: spec mass minus the fuel burnt (see Vehicle::current_mass)
     Vec3 effective_inertia{};        // kg m^2 (roll Ixx, pitch Iyy, yaw Izz), scaled dynamically as fuel burns from rear tank
+    double effective_inertia_xz = 0.0; // kg m^2 off-diagonal roll-yaw product of inertia I_xz
+    Vec3 fuel_slosh_offset_m{};      // m, instantaneous 2-DOF fuel slosh mass displacement (body frame X/Y)
     double exhaust_primary_hz = 0.0; // Hz, fundamental 4-stroke exhaust firing pulse frequency (engine_rpm * cylinders / 120)
     double gear_whine_hz = 0.0;      // Hz, transmission gear-tooth meshing frequency (|input_shaft_omega| * active_drive_teeth / (2*pi))
     double turbo_surge = 0.0;        // 0..1 compressor surge flutter index when throttle closes abruptly under high boost
@@ -448,6 +455,13 @@ private:
     double prev_ay_mps2_ = 0.0;             // smoothed chassis lateral acceleration for Lenzo DYC ESC (m/s^2)
     double prev_yaw_rate_ = 0.0;            // previous tick yaw rate for yaw-accel derivative damping (rad/s)
     std::array<double, 4> prev_wheel_steer_{}; // previous tick road-wheel steer angle per corner (for parking scrub)
+    std::array<double, 4> damper_oil_temp_c_{45.0, 45.0, 45.0, 45.0}; // damper oil temperature per corner (C)
+    double chassis_twist_rad_ = 0.0;        // dynamic split-inertia front-rear torsional twist state (rad)
+    double chassis_twist_vel_rads_ = 0.0;   // dynamic front-rear torsional twist rate (rad/s)
+    double slosh_x_m_ = 0.0, slosh_y_m_ = 0.0;     // 2-DOF fuel slosh displacement in tank (m)
+    double slosh_vx_mps_ = 0.0, slosh_vy_mps_ = 0.0; // 2-DOF fuel slosh velocity (m/s)
+    Vec3 prev_accel_body_{};                // previous tick body accel for fuel slosh excitation (m/s^2)
+    double launch_clutch_state_ = 0.0;      // 1 kHz smooth hydraulic launch-clutch actuator state (timestep-invariant)
 
     double steer_angle(int wheel) const;
     double roll_centre(int wheel) const;      // roll centre height of the wheel's axle, m (migrates with heave)
