@@ -28,7 +28,7 @@ export const GAUGES: Record<string, Style> = {
 };
 export const FACTORY_GAUGES: Record<string, string> = {
   valenza_corsa: 'gg-sport', valenza_fiamma: 'gg-sport', valenza_sp3: 'gg-modern', valenza_evo37: 'gg-twin', valenza_integrale: 'gg-twin', kronos_taurus: 'gg-modern', kronos_fulmine: 'gg-modern', falcorn_9r: 'gg-sport', falcorn_9r_rs: 'gg-sport', falcorn_hellhound: 'gg-twin',
-  aether_solis: 'gg-modern', aether_borealis: 'gg-modern', kaze_ryujin: 'gg-twin', kaze_kurogane: 'gg-twin', kaze_kurogane_re: 'gg-sport', kaze_senkou_tr: 'gg-modern', kestrel_gt: 'gg-race', harrier_gt: 'gg-race', vela_gt: 'gg-race', hayate: 'gg-retro', basilisk_v12: 'gg-sport', strix_gt7: 'gg-modern', tornado_gt: 'gg-twin', tornado_gt3: 'gg-race',
+  aether_solis: 'gg-modern', aether_borealis: 'gg-modern', kaze_ryujin: 'gg-twin', kaze_kurogane: 'gg-twin', kaze_kurogane_re: 'gg-sport', kaze_senkou_tr: 'gg-modern', kestrel_gt: 'gg-race', harrier_gt: 'gg-race', vela_gt: 'gg-race', hayate: 'gg-twin', basilisk_v12: 'gg-sport', strix_gt7: 'gg-modern', tornado_gt: 'gg-twin', tornado_gt3: 'gg-race',
 };
 const RANGE: Record<string, [number, number, string]> = { fuel: [0, 1, 'FUEL'], water: [40, 130, '°C'], oil: [40, 150, 'OIL °C'], boost: [-1, 2, 'BAR'] };
 

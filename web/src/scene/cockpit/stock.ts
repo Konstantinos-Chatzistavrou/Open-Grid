@@ -22,8 +22,9 @@ const CARS: Record<string, Record<string, Stuff | Look>> = {
   kronos_fulmine: { mat_alcantara: wrong('suede', '#1d1d20', true), mat_carbonio: { is: 'carbon', all: true }, panels: { is: 'gloss', color: '#141517' }, mat_black_interior: { is: 'plastic', all: true } },
   aether_borealis: { material: wrong('leather', '#2a2b2f', true), phong8: wrong('plastic', '#2b2c30', true), Tela_Int: 'suede', CARBON: { is: 'carbon', all: true } },
   basilisk_v12: { car_body: 'leather' },
-  kestrel_gt: { carbon: { is: 'carbon', all: true } }, harrier_gt: { carbon: { is: 'carbon', all: true } },
-  strix_gt7: { InteriorFabric: { is: 'suede', all: true }, InteriorFabricAccent: { is: 'suede', all: true }, CarbonFibreChassis: { is: 'carbon', all: true } },
+  kestrel_gt: { carbon: wrong('carbon', '#b4b4b8', true), interior_dark: { is: 'plastic', all: true } }, harrier_gt: { 'Mirror.005': wrong('gloss', '#0b0c0e', true), carbon: wrong('carbon', '#b4b4b8', true), interior_dark: { is: 'plastic', all: true } },
+  vela_gt: { interior_accent: { is: 'suede', color: '#3d2a1e', all: true } },
+  strix_gt7: { InteriorFabric: { is: 'suede', all: true }, InteriorFabricAccent: { is: 'suede', color: '#3a4745', all: true }, AluminumInterior: wrong('plastic', '#1b1c1f', true), CarbonFibreChassis: { is: 'carbon', all: true } },
   falcorn_9r: { 'INT_Carpet_fine.001': { is: 'carpet', color: '#3b3b3e' }, 'INT_Carpet_Base.001': { is: 'carpet', color: '#2f2f32' }, 'INT_Carpaint.004': { is: 'plastic', color: '#3c3d41', all: true }, 'INT_Carbon.001': { is: 'carbon', all: true }, 'INT_Metal_Rollbar.001': 'gloss', 'INT_Skin_White.001': { is: 'leather', color: '#b04a14', all: true }, 'INT_Plastic_Speaker_base.001': { is: 'plastic', color: '#2b2c30', all: true }, 'INT_Plastic_Speaker_Octagon.001': { is: 'plastic', color: '#303136', all: true }, 'INT_Plastic_Flat.001': { is: 'plastic', color: '#303135', all: true } },
   falcorn_9r_rs: { 'TwiXeR_992_ID05_leather_coarse_mglshifterassy_a_2.002': { is: 'leather', color: '#2c2d31', all: true }, 'TwiXeR_992.001': 'plastic', 'TwiXeR_992_headlight_1.001': { is: 'carbon', color: '#8f8f92' }, 'TwiXeR_992_headlight_1.001_1': wrong('carbon', '#ffffff'), 'TwiXeR_992_headlight_1.001_2': wrong('suede', '#2a2a2e', true) },
 };
@@ -34,6 +35,8 @@ const NAMES: [RegExp, Stuff][] = [
   [/alcant|velvet|suede/i, 'suede'], [/tela|fabric|belt|cloth/i, 'cloth'], [/carpet|interior_mat|moquet/i, 'carpet'], [/skin|leath|cuir|cuero|kreslo|seat|interior_accent/i, 'leather'], [/plast|rubber|dark|panel|smooth|black|dash/i, 'plastic'],
 ];
 export const lookOf = (car: string, name: string): Look => { const c = CARS[car]?.[name]; return typeof c === 'object' ? c : { is: c ?? NAMES.find(([r]) => r.test(name))?.[1] ?? 'as is' }; };
+/** a material this car's list names as cabin trim wherever it is used */
+export const listed = (car: string, name: string) => { const c = CARS[car]?.[name]; return typeof c === 'object' && !!c.all; };
 /** belongs to the cabin although it hangs on a door or the body */
 export const insideName = (car: string, name: string) => { const c = CARS[car]?.[name]; return (typeof c === 'object' && !!c.all) || /^int_|interior|_leather|alcant/i.test(name); };
 
@@ -47,7 +50,7 @@ export function dressStock(m: THREE.MeshStandardMaterial, stuff: Stuff, base: TH
   const N = m as unknown as THREE.MeshStandardNodeMaterial, lit = max(base, vec3(0.03)) as unknown as THREE.Node<'vec3'>;      // black leather and moulded plastic measure about 3 %
   if (stuff === 'as is') { if (m.metalness > 0.5 && !m.metalnessMap) m.roughness = Math.max(0.22, m.roughness); return base; }
   m.metalness = 0; m.metalnessMap = null; m.envMapIntensity = 1.15;
-  { const k = m as THREE.MeshPhysicalMaterial; if (k.isMeshPhysicalMaterial && stuff !== 'carbon' && stuff !== 'gloss') k.clearcoat = 0; }
+  { const k = m as THREE.MeshPhysicalMaterial; if (k.isMeshPhysicalMaterial && stuff !== 'carbon' && stuff !== 'gloss') k.clearcoat = 0; else if (k.isMeshPhysicalMaterial && stuff === 'carbon') k.clearcoat = Math.min(k.clearcoat, 0.35); }
   if (stuff === 'carbon' && m.map) { m.roughness = 0.42; m.roughnessMap = null; return lit; }
   if (stuff === 'gloss') { m.roughness = Math.min(0.2, Math.max(0.08, m.roughness)); return lit; }
   const [id, size, relief, rough, show] = stuff === 'carbon' ? CARBON : KIND[stuff], p0 = pattern(id), P = positionLocal.mul(modelWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz.length()) as unknown as THREE.Node<'vec3'>, a = abs(normalLocal), isX = a.x.greaterThan(a.y).and(a.x.greaterThan(a.z)), isY = a.y.greaterThanEqual(a.x).and(a.y.greaterThan(a.z));

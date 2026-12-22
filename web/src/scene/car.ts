@@ -626,6 +626,8 @@ export function setupCarMaterials(model: THREE.Object3D, cfg: CarVisualConfig, p
         }
         phys.envMapIntensity = 1.9;
       }
+      // glass that asks for real refraction costs a second drawing of the whole scene and, being black, shows nothing: plain tinted panes instead
+      { const p = mat as THREE.MeshPhysicalMaterial; if ((p.transmission ?? 0) > 0) { const c = p.color, dark = Math.max(c.r, c.g, c.b) < 0.2; p.transmission = 0; p.transmissionMap = null; p.thickness = 0; p.transparent = true; p.depthWrite = false; p.opacity = Math.min(p.opacity < 1 ? p.opacity : 0.35, dark ? 0.6 : 0.35); if (dark) p.opacity = 0.6; } }
       if (mat.name === 'light_beam') m.visible = false;   // fake beams: replaced by real spot lights
     });
   });

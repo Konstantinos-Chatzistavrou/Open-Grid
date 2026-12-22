@@ -59,7 +59,7 @@ const IDM = { a: 1.8, b: 2.6, T: 1.4, s0: 2.5 };
 const BLEND = 10;          // m over which the pose changes from the old road's lane to the new one's
 const LOOKAHEAD = 90;      // m: how far a car looks for a leader on the next road
 const BRAKE_PLAN = 2.2;    // m/s^2 a driver plans to brake at when anticipating a lower speed
-const STALL_LIMIT = 7.5;   // s without moving before a car is replaced (prevents 30 s city gridlocks!)
+const STALL_LIMIT = 12;    // s without moving before a car is replaced: shorter and cars in an ordinary queue vanish (Tokyo: 13 % of them at 7.5 s)
 const JUNCTION_STALL_RELEASE = 3.2; // s: release junction lock quickly if holder stalls so 4-way jams never freeze
 
 function mulberry32(seed: number) {
