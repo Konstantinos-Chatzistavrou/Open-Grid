@@ -4,7 +4,7 @@ Every external dataset, government benchmark, tyre oracle, real telemetry trace,
 programmatically verified in CI by `validation_p17_verify_all_sources` (`tools/validation/verify_all_sources.py`) and
 `validation_p17_all_cars_epa_fuel_and_sources` (`core/tests/validation/val_p16_validation_closure.cpp`).
 
-Last verified: 2026-12-22 (**26/26** source & license audits PASS, **0** failures).
+Last verified: 2026-12-22 (**30/30** source & license audits PASS, **0** failures).
 
 ## 1. Master Source Verification Ledger
 
@@ -32,6 +32,10 @@ Last verified: 2026-12-22 (**26/26** source & license audits PASS, **0** failure
 | 20 | **Loughborough 25%-Scale DrivAer Wind Tunnel** | `data/validation/external_benchmarks/loughborough_drivaer_wind_tunnel.json` | **24** wind-tunnel balance runs (Estate/Fastback/Notchback) | **CC BY-NC 4.0** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p20_drivaerml_loughborough_aero` + `verify_all_sources.py` |
 | 21 | **US DOE NREL FASTSim / Argonne D3 Powertrains** | `data/validation/external_benchmarks/nrel_fastsim_dyno_powertrains.json` | **10** ICE & EV chassis-dyno efficiency curves | **Apache-2.0** | Validation / reference (safe) | `validation_p20_nrel_argonne_dyno_powertrains` + `verify_all_sources.py` |
 | 22 | **Stanford Corvette Grand Sport PBIR + VeMo 250 km/h Extract** | `data/validation/external_benchmarks/{stanford_corvette_grandsport_20hz,vemo_highspeed_20hz_segment}.csv` | **1,182 + 800** 20 Hz track telemetry rows (data only, zero AGPL code) | **Validation-only** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p20_stanford_vemo_highspeed_delta` + `verify_all_sources.py` |
+| 23 | **Zenodo 17232645 (Tan & Foo 2025) ISO 8608 Suspension** | `data/validation/external_benchmarks/zenodo_17232645_iso8608_suspension.json` | **5** ISO 8608 classes (A–E) + 200 m road profiles | **CC BY 4.0** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p21_zenodo17232645_iso8608_suspension` + `verify_all_sources.py` |
+| 24 | **TUM CommonRoad Vehicle Models v3.0.2** | `data/validation/external_benchmarks/commonroad_tum_vehicles.json` | **3** peer-reviewed multi-body cars (Escort, BMW 320i, Vanagon) | **BSD-3-Clause** | Validation / reference (safe) | `validation_p21_commonroad_dixon_kc_audit` + `verify_all_sources.py` |
+| 25 | **TUMFTM `TAM__long_acc_control`** | `data/validation/external_benchmarks/tumftm_tam_racecar.json` | **6** Indy Autonomous / A2RL racecar configs | **Apache-2.0** | Validation / reference (safe) | `validation_p21_commonroad_dixon_kc_audit` + `verify_all_sources.py` |
+| 26 | **ETH Zurich AMZ 2017 Kistler Correvit SFII Optical Beta** | `data/validation/external_benchmarks/amz_correvit_optical_sideslip_20hz.csv` | **1,457** 20 Hz optical sideslip (`β`) + SBG IMU rows (data only, zero GPL code) | **Validation-only** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p21_amz_correvit_optical_sideslip` + `verify_all_sources.py` |
 
 ## 2. How to Use the 27,077-Car EPA Fuel & Road-Load Catalog for Future Cars
 

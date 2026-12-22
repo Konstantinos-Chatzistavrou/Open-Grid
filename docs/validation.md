@@ -203,6 +203,17 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   Validates Open-Grid 65 mph part-load engine brake thermal efficiency (**`28.3%`** on 2.0L turbo I4 `Mistra 200T`,
   **`22.4%`** on 6.2L V8 `Vela GT`) and drag area (`Cd·A = 0.685 m²` vs DOE Golf `0.608 m²`) against 10 US DOE
   NREL/Argonne-calibrated ICE (`42%` peak) & EV (`95%` peak) powertrain models.
+- **Zenodo 17232645 (Tan & Foo 2025) Exact ISO 8608 Suspension Profiles (`validation_p21_zenodo17232645_iso8608_suspension`)**:
+  Drives `Vela GT` @ `80 km/h` (400 Hz, full player physics ON) directly over Tan & Foo's published 200 m Class B and
+  Class D elevation profiles (`CC BY 4.0`): Class D sprung-body transmissibility is **`0.973×`** (matching Tan & Foo's
+  `0.945×` within 3%) with `3.3×` higher heave & tyre load RMS than Class B (`53 N → 173 N`).
+- **TUM CommonRoad v3.0.2 + TUMFTM TAM + Dixon (1996 App. C) K&C Audit (`validation_p21_commonroad_dixon_kc_audit`)**:
+  Verifies street K&C geometry windows (`RC 60/72 mm`, `anti-dive 25%`, ride frequencies `1.92–2.36 Hz` vs CommonRoad
+  `1.27–1.80 Hz` and `Tornado GT3 3.26 Hz`) and dynamic 400 Hz SVSA anti-dive pitch reduction (`1.11° → 0.99°`, `-10.8%`).
+- **ETH Zurich AMZ 2017 Kistler Correvit SFII Optical Sideslip (`validation_p21_amz_correvit_optical_sideslip`)**:
+  Cross-checks `1,457` real 20 Hz optical ground-speed & true sideslip `β` rows (`peak ay = 1.91 g`, `mean |β|(>=1g) = 1.81°`,
+  `peak |β| = 19.42°`) against Open-Grid `Tornado GT3` (`β = 0.53° @ 0.8 g → 1.87° @ >= 1.35 g`) with **`0.006 m/s²`**
+  RMS kinematic closure on `ay = vx·r + dvy/dt`.
 
 ### Layer 4 — Open-Loop Real-Telemetry Replay (Commercial-Safe Datasets)
 - **MIT `comma2k19` Real California Highway CAN + IMU Replay** (`validation_p9_comma2k19_highway_replay` &
