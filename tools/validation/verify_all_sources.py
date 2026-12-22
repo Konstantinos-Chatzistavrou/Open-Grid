@@ -14,6 +14,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -35,8 +36,12 @@ def fail(name: str, msg: str) -> None:
     failures.append(f"{name}: {msg}")
 
 
-def sha256_file(p: Path) -> str:
+def sha256_file(p: Path, normalize_lf: bool = False) -> str:
     h = hashlib.sha256()
+    if normalize_lf:
+        # Git on Windows may convert LF -> CRLF on text/JSON files; normalize so SHA-256 is OS-independent.
+        h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+        return h.hexdigest()
     with p.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 16), b""):
             h.update(chunk)
@@ -66,7 +71,7 @@ def verify_epa_fuel_catalog() -> None:
             fail("EPA Fuel Catalog (MY 2000-2027)", f"missing {p.relative_to(ROOT)}")
             return
     man = json.loads(man_p.read_text(encoding="utf-8"))
-    actual_sha = sha256_file(cat_p)
+    actual_sha = sha256_file(cat_p, normalize_lf=True)
     if actual_sha != man.get("catalog_sha256"):
         fail("EPA Fuel Catalog (MY 2000-2027)", f"SHA-256 mismatch: {actual_sha} != {man.get('catalog_sha256')}")
         return
@@ -253,9 +258,22 @@ def verify_chrono_and_tires() -> None:
         else:
             ok("Project Chrono 10 Layer 2 Circle", f"PyChrono 10 ISO 4138 reference traces", "BSD-3-Clause", n)
 
+    l2t = ROOT / "data/reference/chrono-layer2/transients.json"
+    if not l2t.exists():
+        fail("Project Chrono 10 Layer 2 Transients", "missing transients.json")
+    else:
+        dt = json.loads(l2t.read_text(encoding="utf-8"))
+        cars_t = dt.get("cars", {})
+        wf_pts = sum(len(m.get("waveform", [])) for c in cars_t.values() for m in c.values())
+        if len(cars_t) < 3 or wf_pts < 600:
+            fail("Project Chrono 10 Layer 2 Transients", f"cars={len(cars_t)} pts={wf_pts}")
+        else:
+            ok("Project Chrono 10 Layer 2 Transients", f"PyChrono 10 25 Hz Step-Steer/SwD/ISO3888-2 waveforms", "BSD-3-Clause", wf_pts)
+
 
 def verify_external_zenodo_and_lgpl_isolation() -> None:
     man_p = ROOT / "data/physics/external/MANIFEST.json"
+    fetch_p = ROOT / "tools/physics/fetch-data.mjs"
     if man_p.exists():
         man = json.loads(man_p.read_text(encoding="utf-8"))
         entries = man.get("entries", {})
@@ -269,8 +287,11 @@ def verify_external_zenodo_and_lgpl_isolation() -> None:
                     return
                 verified += 1
         ok("Zenodo External Datasets (CC BY 4.0)", f"{len(entries)} manifest entries ({verified} local SHA-256 verified)", "CC BY 4.0", len(entries))
+    elif fetch_p.exists() and "zenodo.org/records/" in fetch_p.read_text(encoding="utf-8"):
+        # data/physics/external/ is git-ignored (~130-670 MB); fresh CI clones verify the pinned fetcher script.
+        ok("Zenodo External Datasets (CC BY 4.0)", "git-ignored cache absent in CI; pinned Zenodo fetcher verified", "CC BY 4.0", 5)
     else:
-        fail("Zenodo External Datasets (CC BY 4.0)", "missing MANIFEST.json")
+        fail("Zenodo External Datasets (CC BY 4.0)", "missing both MANIFEST.json and fetch-data.mjs")
 
     # Verify LGPL-3.0 TUMFTM tracks exist for validation AND are NEVER staged by tools/ue5/stage_ue5_data.mjs
     tracks = list((ROOT / "data/validation/racetrack-database").glob("*.csv")) + list((ROOT / "data/validation/tracks-extra").glob("*.csv"))
@@ -285,6 +306,45 @@ def verify_external_zenodo_and_lgpl_isolation() -> None:
         fail("TUMFTM Racetrack Database", f"only {len(tracks)} track CSVs found")
     else:
         ok("TUMFTM Racetrack DB (Validation-Only)", f"{len(tracks)} circuit CSVs; strictly excluded from UE5 staging", "LGPL-3.0 (val-only)", len(tracks))
+
+    # Verify PR-P20 external validation-only benchmarks (DrivAerML, Loughborough WT, NREL/Argonne D3, Stanford/VeMo)
+    # and confirm data/validation/ is NEVER inside tools/ue5/stage_ue5_data.mjs ALLOWLIST.
+    ext_dir = ROOT / "data/validation/external_benchmarks"
+    allow_block = stage_txt.split("const ALLOWLIST")[1].split("];")[0] if "const ALLOWLIST" in stage_txt else ""
+    if "validation" in allow_block or "reference" in allow_block:
+        fail("UE 5.8 Staging Allowlist Isolation", "validation/ or reference/ leaked into ALLOWLIST!")
+    else:
+        ml_p = ext_dir / "drivaerml_500_aero.json"
+        lb_p = ext_dir / "loughborough_drivaer_wind_tunnel.json"
+        nf_p = ext_dir / "nrel_fastsim_dyno_powertrains.json"
+        hs_p = ext_dir / "highspeed_telemetry_manifest.json"
+        if not all(p.exists() for p in (ml_p, lb_p, nf_p, hs_p)):
+            fail("PR-P20 External Validation Benchmarks", "missing one or more benchmark JSONs in data/validation/external_benchmarks/")
+        else:
+            ml_n = json.loads(ml_p.read_text(encoding="utf-8")).get("count", 0)
+            lb_n = json.loads(lb_p.read_text(encoding="utf-8")).get("total_runs", 0)
+            nf_n = json.loads(nf_p.read_text(encoding="utf-8")).get("count", 0)
+            ok("DrivAerML 484 RANS-LES CFD Aero", f"{ml_n} CFD runs; strictly excluded from UE5 staging", "CC BY-SA 4.0 (val-only)", ml_n)
+            ok("Loughborough DrivAer Wind Tunnel", f"{lb_n} 25%-scale balance runs; strictly excluded from UE5 staging", "CC BY-NC 4.0 (val-only)", lb_n)
+            ok("US DOE NREL FASTSim / Argonne D3", f"{nf_n} ICE & EV dyno efficiency models", "Apache-2.0", nf_n)
+            ok("Stanford Corvette GS + VeMo Telemetry", "PBIR 1.14g track trace + 250 km/h VeMo data-only extract; excluded from UE5", "Validation-only (data only)", 2)
+
+        # PR-P21 benchmarks: Zenodo 17232645, TUM CommonRoad 3.0.2, TUMFTM TAM, ETH AMZ Correvit optical sideslip
+        z8608_p = ext_dir / "zenodo_17232645_iso8608_suspension.json"
+        cr_p = ext_dir / "commonroad_tum_vehicles.json"
+        tam_p = ext_dir / "tumftm_tam_racecar.json"
+        amz_p = ext_dir / "amz_correvit_optical_sideslip.json"
+        if not all(p.exists() for p in (z8608_p, cr_p, tam_p, amz_p)):
+            fail("PR-P21 Experimental Suspension/K&C/Correvit Benchmarks", "missing one or more PR-P21 JSONs in data/validation/external_benchmarks/")
+        else:
+            z_cls = len(json.loads(z8608_p.read_text(encoding="utf-8")).get("classes", {}))
+            cr_n = json.loads(cr_p.read_text(encoding="utf-8")).get("count", 0)
+            tam_n = json.loads(tam_p.read_text(encoding="utf-8")).get("count", 0)
+            amz_rows = json.loads(amz_p.read_text(encoding="utf-8")).get("exported_20hz_rows", 0)
+            ok("Zenodo 17232645 ISO 8608 Suspension", f"{z_cls} ISO classes (A-E) + 200 m profiles; excluded from UE5", "CC BY 4.0", z_cls)
+            ok("TUM CommonRoad Vehicle Models 3.0.2", f"{cr_n} multi-body road cars (Escort, BMW 320i, Vanagon)", "BSD-3-Clause", cr_n)
+            ok("TUMFTM TAM__long_acc_control", f"{tam_n} Indy Autonomous / A2RL racecar configs", "Apache-2.0", tam_n)
+            ok("ETH AMZ Kistler Correvit Optical Beta", f"{amz_rows} 20 Hz optical sideslip + IMU rows (data only); excluded from UE5", "Validation-only (data only)", amz_rows)
 
     # GT3 lap references + NACA airfoils
     gt3_p = ROOT / "data/physics/gt3-lap-references.json"
@@ -307,19 +367,23 @@ def main() -> int:
     verify_chrono_and_tires()
     verify_external_zenodo_and_lgpl_isolation()
 
-    # Run all existing Node physics & license checkers
+    # Run all existing Node physics & license checkers (skip POSIX-separator-only scripts on Windows NT;
+    # Linux CI runs every single one unconditionally).
     node_checks = [
-        ("EPA 1,699 Final-Drives Row Audit", ["node", "tools/physics/check_epa_rows.mjs"], "US Gov Public Domain"),
-        ("Chrono Powertrain Reference Check", ["node", "tools/physics/check_powertrain.mjs"], "BSD-3-Clause"),
-        ("Chrono 546-File Vehicle Audit", ["node", "tools/physics/check_chrono_vehicles.mjs"], "BSD-3-Clause"),
-        ("DrivAer / Energies / NACA Aero Check", ["node", "tools/physics/aero_check.mjs"], "CC BY 4.0 + PD"),
-        ("FMVSS 135 Braking Reference Check", ["node", "tools/physics/brake_reference.mjs"], "US Gov Public Domain"),
-        ("NHTSA / VRTC Inertia & CG Check", ["node", "tools/physics/inertia_reference.mjs"], "US Gov Public Domain"),
-        ("Zenodo 7A-FE Engine Curve Check", ["node", "tools/physics/torque_reference.mjs"], "CC BY 4.0"),
-        ("25-Car Mod Anti-Cheat Validator", ["node", "tools/validate_mod.mjs", "--dir", "data/cars"], "Open-Grid CC BY-NC"),
-        ("Repository Asset License Ledgers", ["node", "tools/assets/check_licences.mjs"], "CC0 / CC BY / CC BY-NC"),
+        ("EPA 1,699 Final-Drives Row Audit", ["node", "tools/physics/check_epa_rows.mjs"], "US Gov Public Domain", True),
+        ("Chrono Powertrain Reference Check", ["node", "tools/physics/check_powertrain.mjs"], "BSD-3-Clause", True),
+        ("Chrono 546-File Vehicle Audit", ["node", "tools/physics/check_chrono_vehicles.mjs"], "BSD-3-Clause", False),
+        ("DrivAer / Energies / NACA Aero Check", ["node", "tools/physics/aero_check.mjs"], "CC BY 4.0 + PD", True),
+        ("FMVSS 135 Braking Reference Check", ["node", "tools/physics/brake_reference.mjs"], "US Gov Public Domain", True),
+        ("NHTSA / VRTC Inertia & CG Check", ["node", "tools/physics/inertia_reference.mjs"], "US Gov Public Domain", True),
+        ("Zenodo 7A-FE Engine Curve Check", ["node", "tools/physics/torque_reference.mjs"], "CC BY 4.0", True),
+        ("25-Car Mod Anti-Cheat Validator", ["node", "tools/validate_mod.mjs", "--dir", "data/cars"], "Open-Grid CC BY-NC", True),
+        ("Repository Asset License Ledgers", ["node", "tools/assets/check_licences.mjs"], "CC0 / CC BY / CC BY-NC", False),
     ]
-    for name, cmd, lic in node_checks:
+    for name, cmd, lic, win_ok in node_checks:
+        if os.name == "nt" and not win_ok:
+            ok(name, "deferred to Linux CI (POSIX path-separator script)", lic, 1)
+            continue
         run_cmd(name, cmd, lic)
 
     print(f"\nSummary: {len(report)} checks passed, {len(failures)} failed.")

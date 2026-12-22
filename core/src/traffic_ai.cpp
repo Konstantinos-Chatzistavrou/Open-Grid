@@ -209,6 +209,26 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
             }
         }
 
+        // 2b. Perceive non-player dynamic obstacles (AI racers, police cruisers, crashed wrecks) in forward corridor
+        bool wreck_blocking_lane = false;
+        for (const OtherCar& obs : stim.dynamic_obstacles) {
+            const Route::Projection op = route_.project(obs.position);
+            const double ds_o = route_.delta(c.s, op.s) * static_cast<double>(c.direction);
+            if (ds_o <= 0.5 || ds_o > 75.0) continue;
+            const double dlat_o = op.lateral - c.lateral_m;
+            if (std::abs(dlat_o) < 0.55 * (c.width_m + std::max(1.8, obs.width))) {
+                const double o_gap = ds_o - 0.5 * (c.length_m + std::max(4.0, obs.length));
+                const double o_dir_v = dot(obs.velocity, route_.tangent(op.s)) * static_cast<double>(c.direction);
+                if (o_gap < best_gap) {
+                    best_gap = o_gap;
+                    lead_v = std::max(0.0, o_dir_v);
+                }
+                if (o_gap < 38.0 && o_dir_v < 3.0) {
+                    wreck_blocking_lane = true;
+                }
+            }
+        }
+
         // 3. Police siren shoulder yield
         bool police_yield = false;
         if (stim.police_siren_active) {
@@ -223,9 +243,9 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
             }
         }
 
-        // 4. MOBIL-style safe lane change (overtaking slower lead OR yielding to speeding player)
+        // 4. MOBIL-style safe lane change (overtaking slower lead, bypassing stopped wreck, OR yielding to speeding player)
         if (!police_yield && cfg_.lanes_per_direction > 1 && c.lane_change_cooldown_s <= 0.0) {
-            const bool blocked_by_slow = (best_gap < 26.0 && lead_v < v_des - 2.2);
+            const bool blocked_by_slow = (best_gap < 28.0 && lead_v < v_des - 2.2) || wreck_blocking_lane;
             if (blocked_by_slow || player_threat_behind) {
                 const int pref_lane = player_threat_behind
                     ? (cfg_.lanes_per_direction - 1)
@@ -246,9 +266,19 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
                         }
                     }
                     if (safe) {
+                        for (const OtherCar& obs : stim.dynamic_obstacles) {
+                            const Route::Projection op = route_.project(obs.position);
+                            const double ds_o = route_.delta(c.s, op.s) * static_cast<double>(c.direction);
+                            if (std::abs(op.lateral - cand_lat) < 2.3 && ds_o > -14.0 && ds_o < 20.0) {
+                                safe = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (safe) {
                         c.lane_index = pref_lane;
                         c.target_lateral_m = cand_lat;
-                        c.lane_change_cooldown_s = 3.2;
+                        c.lane_change_cooldown_s = wreck_blocking_lane ? 1.8 : 3.2;
                         c.reaction = player_threat_behind ? TrafficReaction::YieldingToPlayer : TrafficReaction::ChangingLane;
                     }
                 }
@@ -292,6 +322,19 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
         c.accel_mps2 = clamp(idm_accel, -8.5, 3.2);
         c.speed_mps = std::max(0.0, c.speed_mps + c.accel_mps2 * dt);
         c.brake_lights = (c.accel_mps2 < -1.1) || (c.speed_mps < 0.3 && red_stop);
+
+        // Deadlock recovery: if stuck (not at a red light) for > 4 s behind a jam, switch to outer lane & turn hazards on
+        if (!red_stop && c.speed_mps < 0.45) {
+            c.stalled_s += dt;
+            if (c.stalled_s > 4.0) {
+                c.hazard_lights = true;
+                if (cfg_.lanes_per_direction > 1) {
+                    c.lane_index = (c.lane_index + 1) % cfg_.lanes_per_direction;
+                }
+            }
+        } else {
+            c.stalled_s = 0.0;
+        }
 
         // Smooth lateral lane tracking + turn signals
         const double lat_goal = lane_center_lateral(c.lane_index, c.direction, sample);

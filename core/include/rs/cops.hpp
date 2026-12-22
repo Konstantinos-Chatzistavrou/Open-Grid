@@ -143,6 +143,7 @@ public:
 
     bool active() const { return active_; }
     PursuitPhase pursuit_phase() const { return phase_; }
+    int heat_level() const { return heat_level_; }
     double dispatch_remaining_s() const { return dispatch_remaining_s_; }
     const std::vector<SpeedCameraTrap>& cameras() const { return cameras_; }
     const std::array<CopUnit, 2>& units() const { return units_; }

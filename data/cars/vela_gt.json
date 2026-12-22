@@ -196,7 +196,7 @@
     },
     "lateral": {
       "C": 1.3507,
-      "mu": 1.284,
+      "mu": 1.282,
       "load_sensitivity": -0.17192,
       "camber_sensitivity": -2.8821,
       "E": -0.0074722,
@@ -311,7 +311,7 @@
     },
     "lateral": {
       "C": 1.3507,
-      "mu": 1.305,
+      "mu": 1.308,
       "load_sensitivity": -0.17192,
       "camber_sensitivity": -2.8821,
       "E": -0.0074722,

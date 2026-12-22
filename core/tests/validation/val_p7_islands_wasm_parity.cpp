@@ -117,9 +117,25 @@ RS_VAL_TEST(validation_p7_islands_and_scaling) {
                 ms_24, static_cast<unsigned long long>(alloc_24));
     check("8-car Physics Islands hot loop has ZERO heap allocations", alloc_8 == 0);
     check("24-car Physics Islands hot loop has ZERO heap allocations", alloc_24 == 0);
-    // Generous ceiling so ASan/UBSan CI jobs never flake while native Release sits around ~0.04 ms / ~0.12 ms!
-    check_range("8-car native 400Hz tick stays well under 2.5 ms frame budget", ms_8, 0.0001, 2.5, "ms");
-    check_range("24-car native 400Hz tick scales linearly (< 8.0 ms)", ms_24, 0.0001, 8.0, "ms");
+    // Keep strict 2.5 ms / 8.0 ms limits in Release/Windows builds (~0.04 ms / ~0.12 ms typical),
+    // and scale only under AddressSanitizer instrumentation (5-10x overhead under parallel CTest).
+#if defined(__SANITIZE_ADDRESS__)
+    constexpr double kMaxMs8 = 15.0;
+    constexpr double kMaxMs24 = 45.0;
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+    constexpr double kMaxMs8 = 15.0;
+    constexpr double kMaxMs24 = 45.0;
+#  else
+    constexpr double kMaxMs8 = 2.5;
+    constexpr double kMaxMs24 = 8.0;
+#  endif
+#else
+    constexpr double kMaxMs8 = 2.5;
+    constexpr double kMaxMs24 = 8.0;
+#endif
+    check_range("8-car native 400Hz tick stays well under frame budget", ms_8, 0.0001, kMaxMs8, "ms");
+    check_range("24-car native 400Hz tick scales linearly", ms_24, 0.0001, kMaxMs24, "ms");
 
     nlohmann::json j = {
         {"schema", "open-grid-pr-p7-islands/1"},

@@ -1,0 +1,255 @@
+{
+  "source": "Loughborough University Large Wind Tunnel \u2014 25%-scale FKFS DrivAer Experimental Aerodynamic Dataset (Varney, 2020)",
+  "url": "https://repository.lboro.ac.uk/articles/dataset/DrivAer_Experimental_Aerodynamic_Dataset/12881213",
+  "license": "CC BY-NC 4.0 (validation-only, strictly excluded from UE 5.8 / commercial runtime staging)",
+  "upstream_zip_sha256": "c9ff889310901e62d725d19a27a694ab55b16bd3be53193c831365adefe1509d",
+  "total_runs": 24,
+  "variants": {
+    "estateback": {
+      "runs": 8,
+      "cd_mean": 0.33419,
+      "cd_std": 0.00132,
+      "cl_mean": -0.02199,
+      "cl_std": 0.01138,
+      "cm_pitch_mean": -0.02089,
+      "samples": [
+        {
+          "plane": "Y=0",
+          "v_mps": 39.87,
+          "rho_kgm3": 1.23,
+          "cd": 0.3321,
+          "cl": -0.0231,
+          "cs": 0.0001,
+          "cm_pitch": -0.0211
+        },
+        {
+          "plane": "Y=-0.095",
+          "v_mps": 39.84,
+          "rho_kgm3": 1.239,
+          "cd": 0.333,
+          "cl": 0.0037,
+          "cs": 0.0059,
+          "cm_pitch": -0.0281
+        },
+        {
+          "plane": "Y=-0.190",
+          "v_mps": 39.85,
+          "rho_kgm3": 1.268,
+          "cd": 0.3333,
+          "cl": -0.0246,
+          "cs": -0.0007,
+          "cm_pitch": -0.0224
+        },
+        {
+          "plane": "Y=0.095",
+          "v_mps": 39.84,
+          "rho_kgm3": 1.254,
+          "cd": 0.3345,
+          "cl": -0.024,
+          "cs": 0.0031,
+          "cm_pitch": -0.0202
+        },
+        {
+          "plane": "Y=0.0475",
+          "v_mps": 40.13,
+          "rho_kgm3": 1.255,
+          "cd": 0.3347,
+          "cl": -0.0211,
+          "cs": 0.0055,
+          "cm_pitch": -0.0201
+        },
+        {
+          "plane": "Y=-0.0475",
+          "v_mps": 40.14,
+          "rho_kgm3": 1.244,
+          "cd": 0.3348,
+          "cl": -0.0354,
+          "cs": 0.0011,
+          "cm_pitch": -0.0148
+        },
+        {
+          "plane": "Y=-0.1425",
+          "v_mps": 40.19,
+          "rho_kgm3": 1.226,
+          "cd": 0.3363,
+          "cl": -0.0221,
+          "cs": 0.0029,
+          "cm_pitch": -0.0209
+        },
+        {
+          "plane": "Y=0FRONTEND",
+          "v_mps": 40.19,
+          "rho_kgm3": 1.226,
+          "cd": 0.3348,
+          "cl": -0.0293,
+          "cs": 0.0009,
+          "cm_pitch": -0.0195
+        }
+      ]
+    },
+    "fastback": {
+      "runs": 8,
+      "cd_mean": 0.31106,
+      "cd_std": 0.00153,
+      "cl_mean": 0.10636,
+      "cl_std": 0.00421,
+      "cm_pitch_mean": -0.04596,
+      "samples": [
+        {
+          "plane": "Y=0",
+          "v_mps": 39.89,
+          "rho_kgm3": 1.227,
+          "cd": 0.3088,
+          "cl": 0.1015,
+          "cs": -0.0031,
+          "cm_pitch": -0.0464
+        },
+        {
+          "plane": "Y=-0.095",
+          "v_mps": 39.86,
+          "rho_kgm3": 1.237,
+          "cd": 0.309,
+          "cl": 0.1155,
+          "cs": 0.0017,
+          "cm_pitch": -0.046
+        },
+        {
+          "plane": "Y=-0.190",
+          "v_mps": 39.8,
+          "rho_kgm3": 1.275,
+          "cd": 0.3113,
+          "cl": 0.1043,
+          "cs": 0.0001,
+          "cm_pitch": -0.0472
+        },
+        {
+          "plane": "Y=0.095",
+          "v_mps": 40.21,
+          "rho_kgm3": 1.262,
+          "cd": 0.3108,
+          "cl": 0.1083,
+          "cs": 0.0015,
+          "cm_pitch": -0.0461
+        },
+        {
+          "plane": "Y=0.0475",
+          "v_mps": 40.18,
+          "rho_kgm3": 1.255,
+          "cd": 0.3111,
+          "cl": 0.1066,
+          "cs": 0.0025,
+          "cm_pitch": -0.0458
+        },
+        {
+          "plane": "Y=-0.0475",
+          "v_mps": 40.16,
+          "rho_kgm3": 1.247,
+          "cd": 0.313,
+          "cl": 0.1046,
+          "cs": 0.005,
+          "cm_pitch": -0.0455
+        },
+        {
+          "plane": "Y=-0.1425",
+          "v_mps": 40.14,
+          "rho_kgm3": 1.241,
+          "cd": 0.3119,
+          "cl": 0.1061,
+          "cs": 0.007,
+          "cm_pitch": -0.0446
+        },
+        {
+          "plane": "Y=0FRONTEND",
+          "v_mps": 40.21,
+          "rho_kgm3": 1.225,
+          "cd": 0.3126,
+          "cl": 0.104,
+          "cs": 0.0009,
+          "cm_pitch": -0.0461
+        }
+      ]
+    },
+    "notchback": {
+      "runs": 8,
+      "cd_mean": 0.31185,
+      "cd_std": 0.00162,
+      "cl_mean": 0.0949,
+      "cl_std": 0.00447,
+      "cm_pitch_mean": -0.03614,
+      "samples": [
+        {
+          "plane": "Y=0",
+          "v_mps": 39.93,
+          "rho_kgm3": 1.225,
+          "cd": 0.3096,
+          "cl": 0.088,
+          "cs": -0.0046,
+          "cm_pitch": -0.0368
+        },
+        {
+          "plane": "Y=-0.095",
+          "v_mps": 39.86,
+          "rho_kgm3": 1.236,
+          "cd": 0.3094,
+          "cl": 0.1037,
+          "cs": 0.0038,
+          "cm_pitch": -0.035
+        },
+        {
+          "plane": "Y=-0.190",
+          "v_mps": 39.86,
+          "rho_kgm3": 1.27,
+          "cd": 0.3121,
+          "cl": 0.094,
+          "cs": 0.0015,
+          "cm_pitch": -0.0379
+        },
+        {
+          "plane": "Y=0.095",
+          "v_mps": 40.16,
+          "rho_kgm3": 1.262,
+          "cd": 0.3122,
+          "cl": 0.0934,
+          "cs": 0.0041,
+          "cm_pitch": -0.0354
+        },
+        {
+          "plane": "Y=0.0475",
+          "v_mps": 40.17,
+          "rho_kgm3": 1.254,
+          "cd": 0.3117,
+          "cl": 0.097,
+          "cs": 0.0055,
+          "cm_pitch": -0.0362
+        },
+        {
+          "plane": "Y=-0.0475",
+          "v_mps": 40.18,
+          "rho_kgm3": 1.248,
+          "cd": 0.3134,
+          "cl": 0.0923,
+          "cs": 0.006,
+          "cm_pitch": -0.0362
+        },
+        {
+          "plane": "Y=-0.1425",
+          "v_mps": 40.16,
+          "rho_kgm3": 1.243,
+          "cd": 0.3125,
+          "cl": 0.0956,
+          "cs": 0.0089,
+          "cm_pitch": -0.0347
+        },
+        {
+          "plane": "Y=0FRONTEND",
+          "v_mps": 40.21,
+          "rho_kgm3": 1.225,
+          "cd": 0.3139,
+          "cl": 0.0952,
+          "cs": 0.0045,
+          "cm_pitch": -0.0369
+        }
+      ]
+    }
+  }
+}

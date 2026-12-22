@@ -384,6 +384,11 @@ void TacticalCopSystem::update_realistic(const Route& route,
         if (u.crashed) {
             u.crash_timer_s = std::max(0.0, u.crash_timer_s - step_dt);
             u.speed_ms *= std::max(0.0, 1.0 - step_dt * 3.5);
+            // Pull disabled cruiser toward outer shoulder so it never seals off the racing line
+            const RouteSample cs = route.at(u.route_s);
+            const double shoulder_lat = (u.lateral_m >= 0.0) ? (cs.width_left - 0.85) : -(cs.width_right - 0.85);
+            u.lateral_m += (shoulder_lat - u.lateral_m) * std::min(1.0, step_dt * 1.6);
+            u.position = cs.p + route.left(u.route_s) * u.lateral_m;
             u.driver_input = DriverInput{};
             if (u.crash_timer_s <= 0.0) {
                 u.active = false;
@@ -397,6 +402,11 @@ void TacticalCopSystem::update_realistic(const Route& route,
         if (u.has_visual) any_visual = true;
 
         const RouteSample pre_sample = route.at(u.route_s);
+        // Look ahead 14..44 m for upcoming tight corners so interceptors brake BEFORE hairpins instead of crashing blindly
+        double lookahead_curv = std::fabs(pre_sample.curvature);
+        for (double look_m : {14.0, 28.0, 44.0}) {
+            lookahead_curv = std::max(lookahead_curv, std::fabs(route.at(u.route_s + look_m).curvature));
+        }
         u.corner_grip_factor = compute_corner_grip_factor(std::fabs(pre_sample.curvature), std::max(u.speed_ms, eff.speed_ms));
 
         // Heavy interceptor corner overcook mistake: tight corner + high entry speed can spin/crash the cruiser
@@ -430,18 +440,31 @@ void TacticalCopSystem::update_realistic(const Route& route,
         const double want_s_offset = (u.role == CopRole::Pit) ? -kPitRearOffsetM : kFlankAheadOffsetM;
         const double target_slot_s = route.wrap(nav_target.route_s + want_s_offset);
         const double ds = route.delta(u.route_s, target_slot_s);
-        const double abs_curv = std::fabs(pre_sample.curvature);
-        const double corner_cap = (abs_curv > 0.005)
-                                      ? std::sqrt((1.08 * kGravity * u.corner_grip_factor) / abs_curv)
+        const double corner_cap = (lookahead_curv > 0.005)
+                                      ? std::sqrt((1.05 * kGravity * u.corner_grip_factor) / lookahead_curv)
                                       : top_speed_ms;
         const double raw_speed = clamp(nav_target.speed_ms + ds * 1.15, 0.0, top_speed_ms * u.corner_grip_factor);
         const double desired_speed = std::min(raw_speed, corner_cap);
 
-        const double accel_rate = (desired_speed >= u.speed_ms) ? (4.4 * u.corner_grip_factor) : 7.0;
+        const double accel_rate = (desired_speed >= u.speed_ms) ? (4.4 * u.corner_grip_factor) : 7.5;
         u.speed_ms += (desired_speed - u.speed_ms) * std::min(1.0, step_dt * accel_rate);
         u.route_s = route.wrap(u.route_s + u.speed_ms * step_dt);
 
+        // Keep squad interceptors safely inside road bounds and separated laterally from fellow cruisers
         const RouteSample cur_sample = route.at(u.route_s);
+        double want_lat = clamp(nav_target.lateral_m + ((u.role == CopRole::Pit) ? kPitLateralOffsetM : kFlankLateralOffsetM) *
+                                    static_cast<double>(u.preferred_side),
+                                -(cur_sample.width_right - 1.15), cur_sample.width_left - 1.15);
+        for (std::size_t j = 0; j < units_.size(); ++j) {
+            if (j == idx || !units_[j].active || units_[j].crashed) continue;
+            const double d_s_cop = std::fabs(route.delta(u.route_s, units_[j].route_s));
+            const double d_l_cop = want_lat - units_[j].lateral_m;
+            if (d_s_cop < 6.5 && std::fabs(d_l_cop) < 2.6) {
+                const double push = (d_l_cop >= 0.0 ? 1.0 : -1.0) * (2.6 - std::fabs(d_l_cop));
+                want_lat = clamp(want_lat + push, -(cur_sample.width_right - 1.15), cur_sample.width_left - 1.15);
+            }
+        }
+        u.lateral_m += (want_lat - u.lateral_m) * std::min(1.0, step_dt * 3.4);
         const Vec3 left_vec = route.left(u.route_s);
         const Vec3 tan_vec = route.tangent(u.route_s);
         u.position = cur_sample.p + left_vec * u.lateral_m;
@@ -590,14 +613,17 @@ void TacticalCopSystem::update(const Route& route,
                                              : kFlankAheadOffsetM;
             const double target_slot_s = route.wrap(eff.route_s + want_s_offset);
             const double ds = route.delta(u.route_s, target_slot_s);
-            const double abs_curv = std::fabs(pre_sample.curvature);
-            const double corner_cap = (abs_curv > 0.005)
-                                          ? std::sqrt((1.08 * kGravity * u.corner_grip_factor) / abs_curv)
+            double look_curv = std::fabs(pre_sample.curvature);
+            for (double look_m : {14.0, 28.0, 44.0}) {
+                look_curv = std::max(look_curv, std::fabs(route.at(u.route_s + look_m).curvature));
+            }
+            const double corner_cap = (look_curv > 0.005)
+                                          ? std::sqrt((1.05 * kGravity * u.corner_grip_factor) / look_curv)
                                           : top_speed_ms;
             const double raw_want_speed = clamp(eff.speed_ms + ds * 1.45, 0.0, top_speed_ms * u.corner_grip_factor);
             desired_speed = std::min(raw_want_speed, corner_cap);
 
-            const double accel_rate = (desired_speed >= u.speed_ms) ? (4.8 * u.corner_grip_factor) : 7.5;
+            const double accel_rate = (desired_speed >= u.speed_ms) ? (4.8 * u.corner_grip_factor) : 7.8;
             u.speed_ms += (desired_speed - u.speed_ms) * std::min(1.0, dt * accel_rate);
             u.route_s = route.wrap(u.route_s + u.speed_ms * dt);
 
@@ -605,9 +631,18 @@ void TacticalCopSystem::update(const Route& route,
                                         ? (kPitLateralOffsetM * static_cast<double>(u.preferred_side))
                                         : (kFlankLateralOffsetM * static_cast<double>(u.preferred_side));
             const double understeer_push = (1.0 - u.corner_grip_factor) * (-sign(pre_sample.curvature)) * 1.8;
-            const double want_lat = clamp(eff.lateral_m + base_lat + understeer_push,
-                                          -pre_sample.width_right,
-                                          pre_sample.width_left);
+            double want_lat = clamp(eff.lateral_m + base_lat + understeer_push,
+                                    -(pre_sample.width_right - 1.15),
+                                    pre_sample.width_left - 1.15);
+            for (std::size_t j = 0; j < units_.size(); ++j) {
+                if (j == idx || !units_[j].active || units_[j].crashed) continue;
+                const double d_s_cop = std::fabs(route.delta(u.route_s, units_[j].route_s));
+                const double d_l_cop = want_lat - units_[j].lateral_m;
+                if (d_s_cop < 6.5 && std::fabs(d_l_cop) < 2.6) {
+                    const double push = (d_l_cop >= 0.0 ? 1.0 : -1.0) * (2.6 - std::fabs(d_l_cop));
+                    want_lat = clamp(want_lat + push, -(pre_sample.width_right - 1.15), pre_sample.width_left - 1.15);
+                }
+            }
             u.lateral_m += (want_lat - u.lateral_m) * std::min(1.0, dt * 3.8 * u.corner_grip_factor);
         }
 
