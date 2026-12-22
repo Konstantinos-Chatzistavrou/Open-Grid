@@ -1024,6 +1024,34 @@ void UOpenGridVehicleComponent::PublishOutputs(const rs::VehicleOutput& Out, con
     FrontAdhesionRatio = static_cast<float>(Out.front_adhesion_ratio);
     WakeAsymmetry = static_cast<float>(Out.wake_asymmetry);
 
+    // PR-P22: Update physics-driven cockpit micro-shake, windshield rain/wiper shader uniforms & dash state
+    {
+        const double DtVis = (ElapsedTimeS_ > LastCockpitVisualTimeS_)
+                                 ? FMath::Clamp(ElapsedTimeS_ - LastCockpitVisualTimeS_, 1.0 / 400.0, 0.05)
+                                 : (1.0 / 60.0);
+        LastCockpitVisualTimeS_ = ElapsedTimeS_;
+        double MaxWaterMm = 0.0;
+        for (int32 w = 0; w < 4; ++w) MaxWaterMm = FMath::Max(MaxWaterMm, Out.wheels[w].water_depth_mm);
+        const rs::ue5::UeCockpitImmersionState CI =
+            CockpitImmersion_.step(Out, Config_, DtVis, static_cast<double>(RainRateMmPerHr), MaxWaterMm);
+        CockpitVisuals.ShakeOffsetCm = FVector(CI.shake_offset_cm.x, CI.shake_offset_cm.y, CI.shake_offset_cm.z);
+        CockpitVisuals.ShakePitchDeg = CI.shake_pitch_deg;
+        CockpitVisuals.ShakeRollDeg = CI.shake_roll_deg;
+        CockpitVisuals.RainIntensityNorm = CI.rain_intensity_norm;
+        CockpitVisuals.WindshieldRainFlow = CI.windshield_rain_flow;
+        CockpitVisuals.WiperPhase = CI.wiper_phase;
+        CockpitVisuals.WiperPeriodS = CI.wiper_period_s;
+        CockpitVisuals.bWipersActive = CI.wipers_active;
+        CockpitVisuals.RoadWetnessRutMask = CI.road_wetness_rut_mask;
+        CockpitVisuals.RainGlassAudioGain = CI.rain_glass_audio_gain;
+        CockpitVisuals.WiperWetAudioGain = CI.wiper_wet_audio_gain;
+        CockpitVisuals.WiperSqueakAudioGain = CI.wiper_squeak_audio_gain;
+        CockpitVisuals.DashGear = CI.dash_gear;
+        CockpitVisuals.DashSpeedKph = CI.dash_speed_kph;
+        CockpitVisuals.DashWaterTempC = CI.dash_water_temp_c;
+        CockpitVisuals.DashShiftLight = CI.dash_shift_light;
+    }
+
     // Interpolate wheel poses in body-local space between PrevRecord_ and LastRecord_ and transform by the live
     // game-thread RenderChassis so wheels in UE 5.8 never lag the interpolated chassis by one step.
     const rs::rt::StepRecord& Prev = bHavePrevRecord_ ? PrevRecord_ : LastRecord_;

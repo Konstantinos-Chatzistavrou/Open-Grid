@@ -731,4 +731,132 @@ inline UeCrushMorphWeights compute_crush_morph_weights(const DamageReport& dmg) 
     return compute_crush_morph_weights(dmg.zone, dmg.node_norm, dmg.hood_unlatched, top_impact);
 }
 
+// ---- PR-P22: 400 Hz Physics-Driven UE 5.8 Cockpit Immersion (Micro-Shake, Windshield Rain & Wiper, Dash) ------
+struct UeCockpitImmersionState {
+    UeVec3 shake_offset_cm{};           // 3-axis damped cockpit/helmet camera offset in UE cm (~0.4-1.0 cm on rough rally road)
+    float  shake_pitch_deg = 0.0f;      // high-frequency dash/head pitch jolt (deg)
+    float  shake_roll_deg = 0.0f;       // high-frequency dash/head roll jolt (deg)
+    float  rain_intensity_norm = 0.0f;  // 0..1 normalized rainfall rate driving OpenGridWindshieldRain.ush
+    float  windshield_rain_flow = 0.0f; // accumulated airflow integral (smears raindrops outward as v^2 increases)
+    float  wiper_phase = 0.0f;          // 0..1 continuous wiper sweep phase (0 = parked)
+    float  wiper_period_s = 1.6f;       // current wiper sweep cycle period in seconds (faster in heavy rain)
+    bool   wipers_active = false;       // auto-enabled when rain_mm_per_hr > 0.2 or standing spray > 0.1 mm
+    float  road_wetness_rut_mask = 0.0f;// 0..1 live wheel-rut puddle wetness driving OpenGridWetRoadPuddles.ush
+    float  rain_glass_audio_gain = 0.0f;// 0..1 MetaSound gain for sfx_rain_windshield_loop.wav
+    float  wiper_wet_audio_gain = 0.0f; // 0..1 MetaSound gain for sfx_wiper_sweep_wet.wav
+    float  wiper_squeak_audio_gain = 0.0f; // 0..1 MetaSound gain for sfx_wiper_squeak_damp.wav (peaks on damp glass)
+    int    dash_gear = 1;               // 0=R, 1=N, 2..=forward gear (minimal motorsport cockpit dash)
+    float  dash_speed_kph = 0.0f;       // km/h
+    float  dash_water_temp_c = 88.0f;   // coolant temperature proxy (C)
+    float  dash_shift_light = 0.0f;     // 0..1 progressive LED shift bar (0 below 75% redline, 1 at 97% redline)
+};
+
+class CockpitImmersionIntegrator {
+public:
+    void reset() {
+        vel_m_ = {0, 0, 0};
+        pos_m_ = {0, 0, 0};
+        prev_unsprung_z_ = 0.0;
+        rain_flow_ = 0.0;
+        wiper_phase_ = 0.0;
+        have_prev_ = false;
+    }
+
+    UeCockpitImmersionState step(const VehicleOutput& out, const CarConfig& cfg,
+                                 double dt, double rain_mm_per_hr, double max_water_depth_mm = 0.0) {
+        UeCockpitImmersionState s{};
+        if (dt <= 0.0 || dt > 0.1) dt = 1.0 / 60.0;
+
+        // 1. Physically driven cockpit micro-shake (2nd-order damped spring-mass @ ~6.5 Hz, zeta=0.38):
+        //    excited by mean wheel unsprung vertical velocity changes, left/right kerb asymmetry, & rim strikes.
+        double mean_uz = 0.0;
+        double lr_diff = 0.0;
+        double fb_diff = 0.0;
+        double rim_impulse = 0.0;
+        for (int w = 0; w < 4; ++w) {
+            const double uz = out.wheels[w].unsprung_vel_mps;
+            mean_uz += 0.25 * uz;
+            rim_impulse = std::max(rim_impulse, out.wheels[w].rim_strike_force_n / 18000.0);
+        }
+        lr_diff = 0.5 * ((out.wheels[FL].unsprung_vel_mps + out.wheels[RL].unsprung_vel_mps)
+                       - (out.wheels[FR].unsprung_vel_mps + out.wheels[RR].unsprung_vel_mps));
+        fb_diff = 0.5 * ((out.wheels[FL].unsprung_vel_mps + out.wheels[FR].unsprung_vel_mps)
+                       - (out.wheels[RL].unsprung_vel_mps + out.wheels[RR].unsprung_vel_mps));
+
+        const double duz_dt = have_prev_ ? clamp((mean_uz - prev_unsprung_z_) / dt, -80.0, 80.0) : 0.0;
+        prev_unsprung_z_ = mean_uz;
+        have_prev_ = true;
+
+        // Excite 3-axis cockpit head/dash spring-damper (natural frequency ~6.5 Hz, matching real rally dash shake)
+        constexpr double kWn = 2.0 * kPi * 6.5;
+        constexpr double kZeta = 0.38;
+        const Vec3 drive{
+            clamp(-0.14 * fb_diff, -16.0, 16.0),
+            clamp( 0.18 * lr_diff, -16.0, 16.0),
+            clamp(-0.85 * duz_dt - 14.0 * mean_uz - 16.0 * clamp(rim_impulse, 0.0, 1.5), -60.0, 60.0),
+        };
+        const Vec3 acc = drive - pos_m_ * (kWn * kWn) - vel_m_ * (2.0 * kZeta * kWn);
+        vel_m_ = vel_m_ + acc * dt;
+        pos_m_ = pos_m_ + vel_m_ * dt;
+        // Soft physical clamp so violent crashes never clip the camera outside the cockpit
+        pos_m_.x = clamp(pos_m_.x, -0.025, 0.025);
+        pos_m_.y = clamp(pos_m_.y, -0.025, 0.025);
+        pos_m_.z = clamp(pos_m_.z, -0.030, 0.030);
+
+        s.shake_offset_cm = pos_to_ue(pos_m_);
+        s.shake_pitch_deg = static_cast<float>(clamp(fb_diff * 0.45 + pos_m_.z * 28.0, -3.5, 3.5));
+        s.shake_roll_deg  = static_cast<float>(clamp(lr_diff * 0.55 + pos_m_.y * 24.0, -3.5, 3.5));
+
+        // 2. Windshield rain airflow integral, wiper phase & MetaSound audio gains
+        const double rain_norm = clamp(rain_mm_per_hr / 12.0, 0.0, 1.0);
+        const double wet_norm  = clamp(std::max(rain_norm, max_water_depth_mm / 2.5), 0.0, 1.0);
+        const double speed_norm = clamp(out.speed / 38.9, 0.0, 1.5);  // 1.0 @ 140 km/h
+        rain_flow_ += dt * (0.18 + 1.85 * speed_norm * speed_norm) * (0.25 + 0.75 * wet_norm);
+        if (rain_flow_ > 1e5) rain_flow_ -= 1e5;
+
+        const bool want_wipers = (rain_mm_per_hr > 0.25) || (max_water_depth_mm > 0.15 && out.speed > 5.0);
+        const double period_s = clamp(1.85 - 1.05 * rain_norm, 0.72, 1.85);
+        double wiper_vel = 0.0;
+        if (want_wipers) {
+            wiper_phase_ += dt / period_s;
+            if (wiper_phase_ >= 1.0) wiper_phase_ -= std::floor(wiper_phase_);
+            wiper_vel = std::abs(std::sin(2.0 * kPi * wiper_phase_));
+        } else if (wiper_phase_ > 0.002) {
+            // Smoothly return blade to park position when rain stops
+            wiper_phase_ = std::max(0.0, wiper_phase_ - dt / 0.85);
+            wiper_vel = 0.5;
+        } else {
+            wiper_phase_ = 0.0;
+        }
+
+        s.rain_intensity_norm = static_cast<float>(rain_norm);
+        s.windshield_rain_flow = static_cast<float>(rain_flow_);
+        s.wiper_phase = static_cast<float>(wiper_phase_);
+        s.wiper_period_s = static_cast<float>(period_s);
+        s.wipers_active = want_wipers || (wiper_phase_ > 0.002);
+        s.road_wetness_rut_mask = static_cast<float>(wet_norm);
+        s.rain_glass_audio_gain = static_cast<float>(clamp(rain_norm * (0.55 + 0.45 * clamp(speed_norm, 0.0, 1.0)), 0.0, 1.0));
+        s.wiper_wet_audio_gain = static_cast<float>(s.wipers_active ? wiper_vel * (0.35 + 0.65 * rain_norm) : 0.0);
+        // Damp rubber squeak peaks when glass is lightly damp (rain_norm ~ 0.05..0.30) near sweep reversals
+        const double damp_band = (rain_norm > 0.02 && rain_norm < 0.35) ? (1.0 - rain_norm / 0.35) : 0.0;
+        s.wiper_squeak_audio_gain = static_cast<float>(s.wipers_active ? wiper_vel * damp_band * 0.85 : 0.0);
+
+        // 3. Minimal motorsport dash telemetry (gear, km/h, coolant temp, shift LED bar)
+        s.dash_gear = out.gear;
+        s.dash_speed_kph = static_cast<float>(out.speed * 3.6);
+        s.dash_water_temp_c = static_cast<float>(clamp(78.0 + 0.16 * std::max(0.0, out.oil_temp_c - 60.0), 75.0, 118.0));
+        const double redline = std::max(4000.0, cfg.engine.redline_rpm);
+        s.dash_shift_light = static_cast<float>(clamp((out.engine_rpm / redline - 0.75) / 0.22, 0.0, 1.0));
+        return s;
+    }
+
+private:
+    Vec3 vel_m_{};
+    Vec3 pos_m_{};
+    double prev_unsprung_z_ = 0.0;
+    double rain_flow_ = 0.0;
+    double wiper_phase_ = 0.0;
+    bool have_prev_ = false;
+};
+
 }  // namespace rs::ue5
