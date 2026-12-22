@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type V3 = [number, number, number];
-export type Slot = 'multi' | 'soft' | 'soft2' | 'grip' | 'trim' | 'carpet' | 'glow' | 'lining';
+export type Slot = 'multi' | 'soft' | 'top' | 'soft2' | 'grip' | 'trim' | 'carpet' | 'glow' | 'lining';
 /** colour, metalness, roughness of a 'multi' part */
 export type Fin = [number, number, number];
 export const FIN = {

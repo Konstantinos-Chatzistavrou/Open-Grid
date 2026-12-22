@@ -95,6 +95,9 @@ export class Driver {
     void loadFigure().then((f) => this.build(f), () => { /* the seat stays empty */ });
   }
 
+  /** the cabin's shade (cockpit/room.ts); set before the figure has loaded */
+  setRoom(light: THREE.Node<'float'>) { this.room = light; }
+  private room: THREE.Node<'float'> | null = null;
   private build(f: Figure) {
     this.fig = f; const u = this.u, t = f.tex, U = uv(), fres = float(1).sub(abs(dot(normalView, positionViewDirection))), N4 = (n: unknown) => n as THREE.Node<'vec4'>;
     // suit: folds, seams and ribs from the baked maps, the weave from the scan; accent panels follow the helmet's second colour
@@ -105,7 +108,7 @@ export class Driver {
     const glove = new THREE.MeshStandardNodeMaterial({ name: 'driver_gloves', metalness: 0, envMapIntensity: 0.9 }), G = U.mul(11), sc = N4(texture(t.suedeC, G)); glove.colorNode = rgb(u.gloves).mul(sc.x.mul(1.35)).mul(fres.pow(2.5).mul(0.7).add(0.95)); glove.roughnessNode = float(0.9); glove.normalNode = normalMap(texture(t.suedeN, G) as unknown as THREE.Node<'vec3'>, vec3(1.3, 1.3, 1).xy as never) as unknown as THREE.Node<'vec3'>;
     const knitM = new THREE.MeshStandardNodeMaterial({ name: 'driver_knit', roughness: 0.95 }), kc = N4(texture(t.clothC, U.mul(24))); knitM.colorNode = vec3(0.020, 0.021, 0.024).mul(kc.x.mul(1.6)).mul(fres.pow(2).mul(1.4).add(1)); knitM.normalNode = normalMap(texture(t.clothN, U.mul(24)) as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
     const boots = new THREE.MeshStandardNodeMaterial({ name: 'driver_boots', roughness: 0.75 }), bc = N4(texture(t.suedeC, U.mul(9))); boots.colorNode = mix(rgb(u.gloves), vec3(0.02, 0.02, 0.022), 0.6).mul(bc.x.mul(1.4)); boots.normalNode = normalMap(texture(t.suedeN, U.mul(9)) as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
-    for (const m of [suit, glove, knitM, boots]) m.emissiveNode = filled(m.colorNode);
+    for (const m of [suit, glove, knitM, boots]) { const r = this.room; m.emissiveNode = filled(m.colorNode, r ?? undefined); if (r) m.aoNode = m.aoNode ? (m.aoNode as THREE.Node<'float'>).mul(r) : r; }
     const helmet = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.32, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.2, name: 'driver_helmet' });
     helmet.colorNode = Fn(() => {
       const p = positionLocal, ax = abs(p.x), is = (k: number) => float(1).sub(smoothstep(0.4, 0.6, abs(u.design.sub(k)))), ln = (d: THREE.Node<'float'>, w: number) => float(1).sub(smoothstep(w - 0.0008, w + 0.0008, abs(d)));
@@ -173,7 +176,7 @@ export class Driver {
     this.root.position.copy(hip); this.root.scale.setScalar(scale); this.eyeRel = new V().subVectors(eye, hip).divideScalar(scale).add(this.f1.set(0, -0.012, -0.088)); this.fit();
   }
   /** cockpit view: no head or chest in front of the camera; arms and legs as chosen */
-  setView(seated: boolean, arms: boolean) { this.body.visible = !seated; this.arms.visible = !seated || arms; }
+  setView(seated: boolean, arms: boolean) { this.head.visible = !seated; const n = this.body.getObjectByName('neck'); if (n) n.visible = !seated; this.body.visible = !seated || arms; this.arms.visible = !seated || arms; }
 
   setSkin(s: Skin, override?: { helmet?: string; accent?: string; visor?: string; suit?: string; gloves?: string }) {
     const o = override; this.u.helmet.value.set(o?.helmet || s.helmet); this.u.accent.value.set(o?.accent || s.accent); this.u.design.value = s.design; this.u.suit.value.set(o?.suit || s.suit); this.u.gloves.value.set(o?.gloves || s.gloves); this.visor.color.set(o?.visor || s.visor);
