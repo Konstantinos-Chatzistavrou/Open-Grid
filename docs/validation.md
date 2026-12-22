@@ -49,22 +49,23 @@ Sources for the real car: [VW US Press Release](https://media.vw.com/releases/34
 [UltimateSpecs 230 PS PP](https://www.ultimatespecs.com/car-specs/Volkswagen/65179/Volkswagen-Golf-7-GTI-Performance-20-TSI-230HP-.html),
 [ZePerfs](https://zeperfs.com/en/fiche4572-vw-golf-vii-gti-performance.htm).
 
-### Third reference benchmark: 2019–2024 Mazda MX-5 ND2 (2.0L 181 hp 6MT, full player physics ON)
+### Third reference benchmark: 2019–2024 Mazda MX-5 ND2 (2.0L 181 hp 6MT, square `205/45 R17`, full player physics ON)
 
 To prepare a direct head-to-head 3-way benchmark against **Gran Turismo 7**, **Assetto Corsa**, and a real
 instrumented track log on a car shared by all three sims, `data/reference/mx5_nd_benchmark.json`
 (`validation_p18_mx5_nd_benchmark`) models the 2019–2024 **Mazda MX-5 Miata ND2 Club 6MT** strictly from published
 Mazda OEM specs + US EPA MY 2019–2024 Test Car List road-load/gearing (`1,062 kg`, `135 kW / 205 Nm`, exact 6MT
-ratios `5.087..1.000`, `2.866` final drive, `CdA = 0.638 m²`), tested with the **full player physics stack ON**:
+ratios `5.087..1.000`, `2.866` final drive, `CdA = 0.638 m²`, **square `205/45 R17` front & rear tyres**,
+`width = 0.205 m`, `AR = 0.45`, `r = 0.308 m`), tested with the **full player physics stack ON**:
 
-| test | Mazda MX-5 ND2 (published) | Open Grid (player physics ON) | result |
+| test | Mazda MX-5 ND2 (published) | Open Grid (square `205/45 R17`, player physics ON) | result |
 |---|---|---|---|
-| 0–60 mph, 1 ft rollout | 5.7–6.0 s (C&D / MT / Edmunds) | **5.89 s** | pass |
-| 60–0 mph, full brake, ABS | 32.3 m (MT), 33.5 m (Edmunds) | **33.11 m** | pass |
-| skidpad, 300 ft circle | 0.93 g (MT), 0.94 g (C&D) | **0.935 g** | pass |
-| body roll gradient @ 0.5 g | playful soft street roadster | **2.76 deg/g** | pass |
-| ISO 7401 step-steer (80 km/h) | quick roadster turn-in | **t90 = 0.185 s** (1.15× overshoot) | pass |
-| 65 mph highway cruise | EPA 48.6 MPG unadj / 34 label | **5.55 L/100 km (42.4 MPG)** | pass |
+| 0–60 mph, 1 ft rollout | 5.7–6.0 s (C&D / MT / Edmunds) | **5.93 s** | pass |
+| 60–0 mph, full brake, ABS | 32.3 m (MT), 33.5 m (Edmunds), 34.1 m (C&D) | **34.59 m** | pass |
+| skidpad, 300 ft circle | 0.93 g (MT), 0.94 g (C&D) | **0.943 g** | pass |
+| body roll gradient @ 0.5 g | playful soft street roadster | **2.82 deg/g** | pass |
+| ISO 7401 step-steer (80 km/h) | quick roadster turn-in | **t90 = 0.203 s** (1.21× overshoot) | pass |
+| 65 mph highway cruise | EPA 48.6 MPG unadj / 34 label | **5.60 L/100 km (42.0 MPG)** | pass |
 
 **Method** (`core/tests/test_reference.cpp`): flat dry asphalt, 15 °C, sea level, a scripted driver. 0-60 mph is
 timed the US-magazine way, from 1 ft of rollout, with a manual gearbox and a human-speed shift (0.35 s) and a launch
@@ -149,7 +150,12 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   | **Chrono Patrol** | FMVSS 126 Sine-with-Dwell (80 km/h) | **0.921** | 0.167 rad/s | **0.922** | 0.276 g | **0.858** | 0.616 / 0.752 rad/s | 0.73° / 1.22° |
   | **Chrono Patrol** | ISO 3888-2 Double Lane Change (68 km/h) | **0.983** | 0.099 rad/s | **0.983** | 0.115 g | **0.882** | 0.648 / 0.781 rad/s | 0.66° / 1.36° |
 
-  All 9 transient waveforms across 3 completely different vehicle classes correlate at **`r = 0.847–0.997`** between Open Grid and Project Chrono 10.0.0.
+  All 9 transient waveforms across 3 completely different vehicle classes show strong curve-shape/phase correlation
+  (**`r = 0.847–0.997`**), with measured amplitude residuals of **`ay RMS = 0.043–0.283 g`** and
+  **`yaw RMS = 0.021–0.313 rad/s`** (note: Pearson `r` measures waveform shape/phase, not amplitude equality; as the
+  peak columns show, Audi roll matches closely at `1.97°–2.14°` vs `2.29°–2.50°`, whereas the heavy utility HMMWV and
+  Patrol chassis still under-roll Project Chrono by ~35–55% due to simplified rigid suspension bushings vs Chrono's
+  full double-wishbone/solid-axle multibody joints).
 - **Closed-Loop Chrono Transient Checks (`validation_p16_layer2_chrono_transients_and_r2`)**:
   - **ISO 7401 Step-Steer (80 km/h)**: Chrono Audi `t90 = 0.142 s` (overshoot `1.21×`), Patrol `0.230 s` (`1.10×`),
     HMMWV `0.375 s` (`1.20×`) — sedan responds strictly quicker than heavy utility chassis.

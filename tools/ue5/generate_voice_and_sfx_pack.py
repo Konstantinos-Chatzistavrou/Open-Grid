@@ -245,6 +245,42 @@ def synth_sfx_pack() -> List[Path]:
     _write_wav(p, _norm(_loop_crossfade(screech, 0.18), 0.82))
     created.append(p)
 
+    # 13. Cockpit rain-on-windshield & roof patter loop (3.0 s, PR-P22)
+    n = int(3.2 * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    rain_glass = _bandpass(rng.standard_normal(n).astype(np.float32), 1400.0, 5200.0) * 0.42
+    rain_roof = _bandpass(rng.standard_normal(n).astype(np.float32), 240.0, 950.0) * 0.35
+    # Crisp individual droplet ticks hitting laminated windscreen glass
+    ticks = np.zeros(n, dtype=np.float32)
+    for _ in range(180):
+        idx = int(rng.integers(0, n - 400))
+        dt_tk = np.arange(400, dtype=np.float32) / SR
+        f_tk = float(rng.uniform(2200.0, 4800.0))
+        ticks[idx : idx + 400] += np.sin(2.0 * math.pi * f_tk * dt_tk) * np.exp(-dt_tk * 380.0) * float(rng.uniform(0.15, 0.55))
+    p = SFX_OUT / "sfx_rain_windshield_loop.wav"
+    _write_wav(p, _norm(_loop_crossfade(rain_glass + rain_roof + ticks, 0.20), 0.82))
+    created.append(p)
+
+    # 14. Wet rubber wiper blade sweep one-shot (0.65 s, PR-P22)
+    n = int(0.65 * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    env_w = np.sin(math.pi * np.clip(t / 0.65, 0.0, 1.0)) ** 1.4
+    wipe_wet = _bandpass(rng.standard_normal(n).astype(np.float32), 750.0, 2600.0) * env_w
+    p = SFX_OUT / "sfx_wiper_sweep_wet.wav"
+    _write_wav(p, _norm(wipe_wet, 0.78))
+    created.append(p)
+
+    # 15. Damp glass rubber wiper squeak one-shot (0.55 s, PR-P22)
+    n = int(0.55 * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    env_s = np.sin(math.pi * np.clip(t / 0.55, 0.0, 1.0)) ** 1.6
+    f_sq = 1380.0 + 260.0 * np.sin(math.pi * t / 0.55)
+    ph_sq = 2.0 * math.pi * np.cumsum(f_sq) / SR
+    squeak = (np.sin(ph_sq) * 0.55 + np.sin(2.0 * ph_sq) * 0.25 + _bandpass(rng.standard_normal(n).astype(np.float32), 1100.0, 3200.0) * 0.35) * env_s
+    p = SFX_OUT / "sfx_wiper_squeak_damp.wav"
+    _write_wav(p, _norm(squeak, 0.76))
+    created.append(p)
+
     return created
 
 
