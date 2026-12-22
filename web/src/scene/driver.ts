@@ -1,60 +1,12 @@
-// The driver in the seat (no cockpit view, so a figure seen through the glass is enough): suit, gloves, helmet with a
-// design and a visor. Skins are bought in the Shop, equipped in the Garage, and are the player's avatar in
+// The driver in the seat: suit, gloves, helmet with a design and a visor. Hands hold the rim of the car's own steering wheel
+// (scene/cockpit) and the arms bend to follow them; in the cockpit view head and chest are left out and the arms stay. Skins are bought in the Shop, equipped in the Garage, and are the player's avatar in
 // multiplayer (lobby list as an SVG helmet, and in their car on everyone else's screen).
 // Low poly (~2k triangles) and three materials whose looks are uniforms: changing skin never compiles a shader.
 import * as THREE from 'three/webgpu';
 import { Fn, abs, float, mix, positionLocal, smoothstep, uniform, vec3 } from 'three/tsl';
 import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
 import { mergeStaticMeshes } from './merge';
-import { loadGLTF } from './loaders';
-import { pubUrl } from '../assetBase';
 
-let cockpitKitP: Promise<{ wheel: THREE.Object3D | null; seat: THREE.Object3D | null }> | null = null;
-function loadCockpitKit() {
-  if (!cockpitKitP) {
-    const prep = (url: string, targetMax: number, stripLogo = false) =>
-      loadGLTF(pubUrl(url))
-        .then((g) => {
-          const root = g.scene;
-          root.updateMatrixWorld(true);
-          const bb = new THREE.Box3().setFromObject(root);
-          const sz = new THREE.Vector3(), ctr = new THREE.Vector3();
-          bb.getSize(sz); bb.getCenter(ctr);
-          const mx = Math.max(0.05, sz.x, sz.y, sz.z);
-          const sc = targetMax / mx;
-          const wrap = new THREE.Group();
-          root.scale.setScalar(sc);
-          root.position.set(-ctr.x * sc, -ctr.y * sc, -ctr.z * sc);
-          root.traverse((o) => {
-            const m = o as THREE.Mesh;
-            if (!m.isMesh) return;
-            m.castShadow = false;
-            m.receiveShadow = true;
-            m.layers.set(PROP_DETAIL_LAYER);
-            if (stripLogo) {
-              const mats = Array.isArray(m.material) ? m.material : [m.material];
-              for (const mt of mats) {
-                const std = mt as THREE.MeshStandardMaterial;
-                if (std && /logo|badge|emblem|brand|lambo/i.test(std.name || '')) {
-                  std.map = null;
-                  std.color.setHex(0x181a20);
-                  std.metalness = 0.7;
-                  std.roughness = 0.25;
-                }
-              }
-            }
-          });
-          wrap.add(root);
-          return wrap;
-        })
-        .catch(() => null);
-    cockpitKitP = Promise.all([
-      prep('/assets/kit/models/sketchfab_cockpit_wheel/model.glb', 0.30, true),
-      prep('/assets/kit/models/sketchfab_bucket_seat/model.glb', 0.94, false),
-    ]).then(([wheel, seat]) => ({ wheel, seat }));
-  }
-  return cockpitKitP;
-}
 /** a colour uniform as an rgb node (the typings keep 'color' and 'vec3' apart; the shader does not) */
 const rgb = (u: THREE.UniformNode<'color', THREE.Color>) => u as unknown as THREE.Node<'vec3'>;
 
@@ -103,19 +55,18 @@ const capsule = (a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Mater
 
 export class Driver {
   readonly root = new THREE.Group();
+  /** head and chest: hidden when the camera sits where the eyes are */
+  private body = new THREE.Group();
   private arms = new THREE.Group();
+  private limbs: { up: THREE.Mesh; lo: THREE.Mesh; hand: THREE.Object3D; sh: THREE.Vector3; side: number }[] = [];
   private head = new THREE.Group();
-  private wheelPivot = new THREE.Group();
   private mixer: THREE.AnimationMixer;
-  private steerLeftAct: THREE.AnimationAction;
-  private steerRightAct: THREE.AnimationAction;
   private leanLeftAct: THREE.AnimationAction;
   private leanRightAct: THREE.AnimationAction;
   private u = { helmet: uniform(new THREE.Color()), accent: uniform(new THREE.Color()), design: uniform(0) };
   private suit: THREE.MeshStandardMaterial;
   private gloves: THREE.MeshStandardMaterial;
   private visor: THREE.MeshPhysicalMaterial;
-  private steer = 0;
   private roll = 0;
 
   /** seat: hip point in the car's model space (x = left, y = up, z = forward). */
@@ -154,53 +105,30 @@ export class Driver {
     this.head.position.set(0, 0.7, -0.11);
     // thighs toward the pedals (mostly hidden below the dash)
     const legs = [-1, 1].map((sx) => capsule(new THREE.Vector3(sx * 0.1, 0.06, 0.02), new THREE.Vector3(sx * 0.12, 0.12, 0.42), 0.075, this.suit));
-    // arms to a wheel 0.42 m ahead of the chest; they turn with the steering (this.arms pivots at the wheel centre)
-    const wheel = new THREE.Vector3(0, 0.4, 0.33);
+    // arms: two bones and a hand each; setHands() poses them every frame
     this.arms.name = 'driver_arms';
-    this.arms.position.copy(wheel);
-    for (const sx of [-1, 1]) {
-      const sh = new THREE.Vector3(sx * 0.19, 0.47, -0.12).sub(wheel), el = new THREE.Vector3(sx * 0.23, 0.31, 0.1).sub(wheel), ha = new THREE.Vector3(sx * 0.17, 0.0, 0);
-      this.arms.add(capsule(sh, el, 0.05, this.suit), capsule(el, ha, 0.045, this.suit));
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), this.gloves);
-      hand.position.copy(ha);
-      this.arms.add(hand);
+    const bone = (r0: number, r1: number) => { const g = new THREE.CylinderGeometry(r1, r0, 1, 12, 1); g.translate(0, 0.5, 0); const ball = new THREE.SphereGeometry(r0, 12, 8); return [g, ball] as const; };
+    for (const side of [1, -1]) {
+      const mk = (r0: number, r1: number) => { const [g, b] = bone(r0, r1), m = new THREE.Mesh(g, this.suit), j = new THREE.Mesh(b, this.suit); m.add(j); return m; };
+      const up = mk(0.056, 0.044), lo = mk(0.045, 0.032), hand = this.makeHand(side);
+      this.arms.add(up, lo, hand);
+      this.limbs.push({ up, lo, hand, sh: new THREE.Vector3(side * 0.185, 0.47, -0.13), side });
     }
-    this.root.add(torso, neck, this.head, this.arms, ...legs);
+    this.body.name = 'driver_body'; this.body.add(torso, neck, this.head);
+    this.root.add(this.body, this.arms, ...legs);
     this.root.updateMatrixWorld(true);
-    // Merge rigid suit limbs (torso+neck+legs -> 1 mesh; 4 arm capsules -> 1 mesh; 2 gloves -> 1 mesh): 12 -> 5 draws!
-    mergeStaticMeshes(this.root, [this.head, this.arms]);
-    mergeStaticMeshes(this.arms, []);
+    mergeStaticMeshes(this.body, [this.head]);
+    mergeStaticMeshes(this.root, [this.body, this.arms]);
     this.root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         o.castShadow = false;
         o.receiveShadow = true;
         o.layers.set(PROP_DETAIL_LAYER);   // visible in main camera & garage, skipped in wet-road planar reflection & mirror
-        o.updateMatrix();
-        o.matrixAutoUpdate = false;
+        if (!this.limbs.some((l) => l.up === o || l.lo === o)) { o.updateMatrix(); o.matrixAutoUpdate = false; }
       }
     });
-    this.root.updateMatrix();
-    this.root.matrixAutoUpdate = false;
+    this.setHands([new THREE.Vector3(0.17, 0.4, 0.33), new THREE.Vector3(-0.17, 0.4, 0.33)], null);
     this.setSkin(SKINS[0]);
-
-    // Mount live-rotating CC-BY 4.0 carbon GT3 steering wheel & motorsport bucket seat inside every hero car cabin
-    this.wheelPivot.name = 'cockpit_steering_wheel';
-    this.wheelPivot.position.set(0, 0.37, 0.36);
-    this.wheelPivot.rotation.x = -0.32;
-    this.root.add(this.wheelPivot);
-    void loadCockpitKit().then(({ wheel, seat }) => {
-      if (wheel) {
-        const w = wheel.clone(true);
-        this.wheelPivot.add(w);
-      }
-      if (seat) {
-        const s = seat.clone(true);
-        s.position.set(0, 0.32, -0.07);
-        s.updateMatrix();
-        s.matrixAutoUpdate = false;
-        this.root.add(s);
-      }
-    });
 
     // Three.js AnimationMixer + makeClipAdditive pose layers for organic cockpit breathing, steering & cornering g-force head lean
     this.mixer = new THREE.AnimationMixer(this.root);
@@ -210,7 +138,6 @@ export class Driver {
     };
     const breathClip = new THREE.AnimationClip('driver_idle', 2.6, [
       new THREE.QuaternionKeyframeTrack('driver_head.quaternion', [0, 1.3, 2.6], [...qOf(0, 0, 0), ...qOf(-0.035, 0.02, 0), ...qOf(0, 0, 0)]),
-      new THREE.QuaternionKeyframeTrack('driver_arms.quaternion', [0, 1.3, 2.6], [...qOf(0, 0, 0), ...qOf(0.015, 0, 0), ...qOf(0, 0, 0)]),
     ]);
     const baseAct = this.mixer.clipAction(breathClip);
     baseAct.play();
@@ -228,11 +155,44 @@ export class Driver {
       return act;
     };
 
-    this.steerLeftAct = makeAdditivePose('steer_left', 'driver_arms', 0, 0, -0.95);
-    this.steerRightAct = makeAdditivePose('steer_right', 'driver_arms', 0, 0, 0.95);
     this.leanLeftAct = makeAdditivePose('lean_left', 'driver_head', 0.04, 0.14, 0.22);
     this.leanRightAct = makeAdditivePose('lean_right', 'driver_head', 0.04, -0.14, -0.22);
   }
+
+  /** a gloved hand closed round a rim: local z along the rim, x away from the wheel's centre, y towards the driver */
+  private makeHand(side: number) {
+    const g = new THREE.Group(), parts: THREE.Mesh[] = [], add = (geo: THREE.BufferGeometry) => { const m = new THREE.Mesh(geo, this.gloves); parts.push(m); g.add(m); return m; };
+    add(new THREE.SphereGeometry(0.036, 14, 10)).scale.set(0.62, 0.72, 1.25); parts[0].position.set(0.022, 0.012, 0);
+    for (let k = 0; k < 4; k++) { const z = (k - 1.5) * 0.0205, a: THREE.Vector3[] = []; for (let i = 0; i <= 7; i++) { const t = -0.55 - i * 0.50, r = 0.0265; a.push(new THREE.Vector3(Math.cos(t) * r, Math.sin(t) * r, z)); } add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(a), 10, 0.0098, 7)); }
+    const th = [[0.024, 0.018, 0.028], [0.006, 0.028, 0.044], [-0.014, 0.022, 0.054]].map(([x, y, z]) => new THREE.Vector3(x, y, z)); add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(th), 8, 0.0115, 8));
+    const cuff = add(new THREE.CylinderGeometry(0.036, 0.031, 0.05, 12)); cuff.position.set(0.045, 0.022, -0.030); cuff.rotation.z = -1.1;
+    if (side < 0) g.userData.mirror = true;
+    g.updateMatrixWorld(true); mergeStaticMeshes(g, []); return g;
+  }
+  private t1 = new THREE.Vector3(); private t2 = new THREE.Vector3(); private t3 = new THREE.Vector3(); private el = new THREE.Vector3(); private hm = new THREE.Matrix4();
+  /**
+   * Hands to these points (left, right; the driver's own space), bent round the rim when `rim` gives its direction and the
+   * wheel's axis there. The elbows drop down and out.
+   */
+  setHands(at: THREE.Vector3[], rim: { along: THREE.Vector3; out: THREE.Vector3 }[] | null) {
+    this.limbs.forEach((l, i) => {
+      const H = at[i], S = l.sh, w = this.t1.copy(H).addScaledVector(rim ? rim[i].out : this.t3.set(0, 0, 0), 0.05).add(this.t2.set(0, -0.012, -0.040)), d = this.t2.subVectors(w, S), D = Math.max(0.2, d.length()), k = Math.max(1, D / 0.545), a = 0.285 * k, b = 0.275 * k;
+      const c = (a * a + D * D - b * b) / (2 * a * D), s = Math.sqrt(Math.max(0, 1 - c * c)); d.divideScalar(D); const pole = this.t3.set(l.side * 0.75, -1, -0.15); pole.addScaledVector(d, -pole.dot(d)).normalize();
+      this.el.copy(S).addScaledVector(d, a * c).addScaledVector(pole, a * s);
+      const pose = (m: THREE.Mesh, p: THREE.Vector3, q: THREE.Vector3) => { const v = this.t3.subVectors(q, p), n = v.length(); m.position.copy(p); m.quaternion.setFromUnitVectors(this.yAxis, v.divideScalar(n)); m.scale.set(1, n, 1); (m.children[0] as THREE.Object3D | undefined)?.scale.set(1, 1 / n, 1); (m.children[0] as THREE.Object3D | undefined)?.updateMatrix(); };
+      pose(l.up, S, this.el); pose(l.lo, this.el, w);
+      l.hand.position.copy(H);
+      if (rim) { const x = rim[i].out, z = this.t2.copy(rim[i].along).multiplyScalar(-1), y = this.t3.crossVectors(z, x); l.hand.quaternion.setFromRotationMatrix(this.hm.makeBasis(x, y, z)); }
+    });
+  }
+  private yAxis = new THREE.Vector3(0, 1, 0);
+  /** hip and eyes in the car's model space: the figure is set to them */
+  place(hip: THREE.Vector3, eye: THREE.Vector3, scale: number) {
+    this.root.position.copy(hip); this.root.scale.setScalar(scale);
+    this.head.position.copy(eye).sub(hip).divideScalar(scale).add(this.t1.set(0, -0.005, -0.085));
+  }
+  /** cockpit view: no head or chest in front of the camera; arms and legs as chosen */
+  setView(seated: boolean, arms: boolean) { this.body.visible = !seated; this.arms.visible = !seated || arms; }
 
   setSkin(s: Skin, override?: { helmet?: string; accent?: string; visor?: string; suit?: string; gloves?: string }) {
     this.u.helmet.value.set(override?.helmet || s.helmet);
@@ -243,17 +203,12 @@ export class Driver {
     this.visor.color.set(override?.visor || s.visor);
   }
 
-  /** Every frame: blend additive steering & cornering g-force head lean smoothly over base cockpit breathing. */
-  update(steer: number, latAccel: number, dt: number) {
+  /** Every frame: cornering g-force head lean, smoothly over breathing. */
+  update(latAccel: number, dt: number) {
     const safeDt = Math.max(0.001, Math.min(0.06, dt));
-    const k = Math.min(1, safeDt * 12);
-    this.steer += (Math.max(-1, Math.min(1, steer)) - this.steer) * k;
     this.roll += (Math.max(-1, Math.min(1, latAccel / 12)) - this.roll) * Math.min(1, safeDt * 5);
-    this.steerLeftAct.setEffectiveWeight(Math.max(0, this.steer));
-    this.steerRightAct.setEffectiveWeight(Math.max(0, -this.steer));
     this.leanLeftAct.setEffectiveWeight(Math.max(0, this.roll));
     this.leanRightAct.setEffectiveWeight(Math.max(0, -this.roll));
-    this.wheelPivot.rotation.z = -this.steer * 1.45;
     this.mixer.update(safeDt);
   }
 }

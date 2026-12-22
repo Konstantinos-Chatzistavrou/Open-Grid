@@ -2,6 +2,8 @@
 // service (cloud/) can check the looks it stores with each car; scene/custom.ts draws them.
 import { AERO_NAMES, BODY_NAMES, CANARD_NAMES, DOOR_NAMES, HINGE_NAMES, RIM_NAMES, ROOF_NAMES, TIP_NAMES, TRUNK_NAMES, TYRE_NAMES, WING_NAMES, type AeroPartKind, type BodyPartKind } from './parts-names';
 
+import { cleanCabin, defaultCabin, type Cabin } from './cabin-data';
+
 /** the model's own wing is 'stock'; 'none' removes it; everything else is a generated design */
 export type WingKind = string;
 export type AeroFinish = 'carbon' | 'gloss' | 'matte' | 'body';
@@ -36,6 +38,7 @@ export interface Custom {
   trunk: string;
   roof: string;
   canards: string;
+  cabin: Cabin;              // everything inside: cabin-data.ts
 }
 export const LIVERIES = ['None', 'Twin stripes', 'Wide stripe', 'Side stripe', 'Two-tone'];
 export const WINGS: Record<WingKind, string> = {
@@ -67,7 +70,7 @@ export function defaultCustom(): Custom {
   return { livery: 0, liveryColor: '#f4f4f6', wing: 'stock', aero: 'carbon', rimColor: '#9aa0aa', rimFinish: 'chrome', caliper: '#c0160f',
     splitter: 'stock', diffuser: 'stock', skirt: 'stock', frontB: 'stock', rearB: 'stock', hood: 'stock', fenders: 'stock', rims: 'stock',
     headlights: 'white', smokedTails: false, underglow: '', tint: 1, exhaust: 'chrome',
-    rimsR: 'same', tyres: 'stock', tips: 'stock', doors: 'stock', hinge: 'stock', trunk: 'stock', roof: 'stock', canards: 'stock' };
+    rimsR: 'same', tyres: 'stock', tips: 'stock', doors: 'stock', hinge: 'stock', trunk: 'stock', roof: 'stock', canards: 'stock', cabin: defaultCabin() };
 }
 const hexOk = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 /** Anything from storage or the network becomes a valid Custom. */
@@ -102,5 +105,6 @@ export function cleanCustom(v: unknown): Custom {
     trunk: s.trunk && s.trunk in TRUNKS ? s.trunk : d.trunk,
     roof: s.roof && s.roof in ROOFS ? s.roof : d.roof,
     canards: s.canards && s.canards in CANARDS ? s.canards : d.canards,
+    cabin: cleanCabin(s.cabin),
   };
 }

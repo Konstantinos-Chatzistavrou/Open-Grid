@@ -15,6 +15,7 @@ import type { CarPaintWgslUniforms } from '../fx/carPaintWgsl';
 import { exactBox } from './parts/fit';
 import { Driver } from './driver';
 import { mergeStaticMeshes } from './merge';
+import { Cockpit, type CockpitCfg } from './cockpit/cockpit';
 import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
 import { prepareModularCarPanels, type ModularPanelRig } from './garage/carPanelSplitter';
 
@@ -57,6 +58,8 @@ export interface CarVisualConfig extends DamageVisualConfig {
   /** driver's hip point in model space (x = left, y = up, z = forward) and figure scale */
   driver_seat_m?: [number, number, number];
   driver_scale?: number;
+  /** measured cabin (tools/pipeline/car_cockpit.py): wheel, eye point, gauges, inner shape */
+  cockpit?: CockpitCfg;
   /** opaque cabin shells that would hide the driver (no cockpit is drawn: the driver is) */
   hide_for_driver?: string[];
   /** Model track minus physics track, per side (m): the wheels sit this much further out. */
@@ -678,6 +681,8 @@ export class CarVisual {
   /** garage parts and colours (custom.ts) and the driver in the seat (driver.ts) */
   readonly custom: CarCustomizer;
   readonly driver: Driver;
+  /** steering wheel, instruments, mirror, seats and the rest of the inside (null: a car without cabin measurements) */
+  readonly cockpit: Cockpit | null = null;
   /** True modular hinged doors, hood, trunk, hydraulic struts & engine/frunk/trunk bays (carPanelSplitter.ts). */
   readonly modularPanels: ModularPanelRig;
 
@@ -761,6 +766,8 @@ export class CarVisual {
     this.driver = new Driver(new THREE.Vector3(...(cfg.driver_seat_m ?? [0.36, 0.25, -0.3])));
     this.driver.root.scale.setScalar(cfg.driver_scale ?? 0.93);
     model.add(this.driver.root);
+    if (cfg.cockpit) this.cockpit = new Cockpit(model, cfg.cockpit, cfg.model.match(/([a-z0-9_]+)_hero/)?.[1] ?? '', this.driver, this.modularPanels, cfg.driver_scale ?? 0.93);
+    this.custom.onCabin = (c) => this.cockpit?.apply(c);
     for (const nm of cfg.hide_for_driver ?? []) { const o = model.getObjectByName(nm); if (o) o.visible = false; }
     if (typeof location === 'undefined' || new URLSearchParams(location.search).get('merge') !== '0') this.mergeStatic();
     this.custom.prepareWidebody();   // after the merge: the widebody deforms the meshes the car really draws
@@ -779,7 +786,7 @@ export class CarVisual {
    */
   private mergeStatic() {
     const cfg = this.cfg, model = this.model;
-    const keep: THREE.Object3D[] = [this.contactShadow, this.driver.root, ...this.modularPanels.ownedNodes(), ...this.custom.ownedNodes()];
+    const keep: THREE.Object3D[] = [this.contactShadow, this.driver.root, ...(this.cockpit?.ownedNodes() ?? []), ...this.modularPanels.ownedNodes(), ...this.custom.ownedNodes()];
     for (const w of this.wheels) { keep.push(w.node); if (w.caliper) keep.push(w.caliper); }
     for (const nm of [...(cfg.front_lights ?? []), ...(cfg.rear_lights ?? []), ...(cfg.hide_for_driver ?? [])]) {
       const o = model.getObjectByName(nm);
@@ -819,6 +826,7 @@ export class CarVisual {
     const movingDirect = new Set<THREE.Object3D>([
       this.contactShadow,
       this.driver.root,
+      ...(this.cockpit?.ownedNodes() ?? []),
       ...rigid,
       ...this.modularPanels.ownedNodes(),
       ...this.custom.ownedNodes(),
@@ -834,9 +842,12 @@ export class CarVisual {
         : '';
       return /^(interior|dash|hardware|mechanical|caliper|disc|wheel_well|trim|rubber|grille|exhaust_bore)/i.test(matName);
     };
+    const inCabin = new Set<THREE.Object3D>();   // these freeze and layer their own
+    for (const r of [this.driver.root, ...(this.cockpit?.ownedNodes() ?? [])]) r.traverse((o) => { inCabin.add(o); });
+    saved += this.cockpit?.mergeStock() ?? 0;
     model.updateMatrixWorld(true);
     model.traverse((o) => {
-      if (o === model) return;
+      if (o === model || inCabin.has(o)) return;
       if ((o as THREE.Mesh).isMesh && isDetailPart(o)) {
         o.layers.set(PROP_DETAIL_LAYER);
       }
@@ -1408,7 +1419,7 @@ export class CarVisual {
     const tNow = performance.now(), dtS = Math.min(0.05, Math.max(0.001, (tNow - this.lastUpdate) / 1000));
     const first = this.lastUpdate === 0;
     this.lastUpdate = tNow;
-    this.driver.update(out[OUT.steer] || 0, out[OUT.steer + 2] || 0, dtS);   // steering applied; body lateral accel (core y = left)
+    this.driver.update(out[OUT.steer + 2] || 0, dtS); this.cockpit?.update(out, dtS, tNow, this.dim > 0.5 || !this.cockpit.view.seated);   // steering applied; body lateral accel (core y = left)
 
     // Detect uninitialised `out` (all wheel world centres at origin while car isn't at origin)
     const outValid = (out[OUT.wheel(0)] !== 0 || out[OUT.wheel(0) + 1] !== 0 || out[OUT.wheel(0) + 2] !== 0

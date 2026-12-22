@@ -27,6 +27,8 @@ import {
 import { GarageCarInteractController } from './scene/garage/carDoors';
 import { toAvatarGear } from './scene/garage/avatarCustomizer';
 import { createNavScreen } from './scene/navScreen';
+import { Cockpit } from './scene/cockpit/cockpit';
+import { cleanView, defaultView, type CockpitView } from './cabin-data';
 import { SHOW_PRESETS, ShowroomPost } from './showroomPost';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CoreCar, CoreRace, OUT, configureWeather, loadCore, stepWeather, type LapInfo, type RawInput } from './physics/core';
@@ -1067,10 +1069,27 @@ async function main() {
     cam.lookAt(cam.position.x - mirrorFwd.x * 20, cam.position.y - 1.1, cam.position.z - mirrorFwd.z * 20);
     cam.updateMatrixWorld();
   };
+  // ---- sitting inside: eye point, what is shown, the player's own seat settings, the mirrors' picture -----------------------
+  let cockpitView: CockpitView = defaultView();
+  try { const v = localStorage.getItem('nr.cockpit'); if (v) cockpitView = cleanView(JSON.parse(v)); } catch { /* blocked */ }
+  const seatIn = (vis: CarVisual, r: CameraRig, inside: boolean) => {
+    const c = vis.cockpit; r.view = cockpitView; if (!c) { r.near(inside); return; }
+    r.eye.copy(c.eye).sub(vis.cg); r.near(inside);
+    const v = c.view; v.seated = inside; v.wheel = cockpitView.wheel; v.arms = cockpitView.arms; v.mph = cockpitView.mph; v.range = cockpitView.wheelRange || input.settings.wheelLockToLock;
+  };
+  let mirrorTexSet: unknown = null;
+  const cockpitFrame = () => {
+    const inside = rig.mode === 'cockpit' && !inGarage && !photoMode.active && !replay.active && state !== 'spectate';
+    seatIn(visual, rig, inside); if (visual.cockpit) { visual.cockpit.setRedline(core.info.redline); visual.cockpit.input.clutch = input.raw.clutch; visual.cockpit.input.handbrake = input.raw.handbrake; }
+    const live = inside && !!visual.cockpit && !potato; post.mirrorInCar = live; Cockpit.mirrorOn.value = live ? 1 : 0;
+    if (live) { const t = post.mirrorTexture; if (t !== mirrorTexSet) { mirrorTexSet = t; Cockpit.mirrorTex.value = t; } }
+    return live;
+  };
   const updateMirror = (now: number) => {
-    const want = mirrorOn && driving() && state !== 'spectate' && !inGarage && !photoMode.active && !replay.active && screenNone();   // not under pause / results / photo / replay
+    const inCar = cockpitFrame(), hideStrip = inCar && !!visual.cockpit?.hasMirror;
+    const want = mirrorOn && driving() && state !== 'spectate' && !inGarage && !photoMode.active && !replay.active && !hideStrip && screenNone();   // not under pause / results / photo / replay
     if (mirrorEl.hidden === want) mirrorEl.hidden = !want;
-    if (!want) { post.mirror = false; mirrorLaidOut = false; return; }
+    if (!want) { post.mirror = false; mirrorLaidOut = false; if (inCar) { post.mirrorEvery = post.preset === 'low' || post.preset === 'medium' ? 4 : 2; const c = post.mirrorCam; if (Math.abs(c.aspect - 3.4) > 1e-3) { c.aspect = 3.4; c.updateProjectionMatrix(); } placeMirrorCam(); } return; }
     if (!mirrorLaidOut || now - mirrorRectAt > 500) {
       mirrorRectAt = now;
       const c = renderer.domElement.getBoundingClientRect(), r = mirrorEl.getBoundingClientRect();
@@ -2453,7 +2472,9 @@ async function main() {
   // a physical nav screen in the cabin, textured from the same GPS canvas; the texture is only re-uploaded while a camera
   // that can see the dash is active (cockpit / hood / orbit). ?navscreen=0 leaves it out of the car.
   const navScreen = params.get('navscreen') === '0' ? null : createNavScreen(minimap.cv);
-  if (navScreen) { visual.model.add(navScreen.group); (g.__game as Record<string, unknown>).navScreen = navScreen; }
+  /** the screen stands where this car's driver can see it */
+  function mountNav() { if (!navScreen) return; const c = visual.cockpit; visual.model.add(navScreen.group); if (c) { navScreen.place(c.nav); c.onNav = (n) => navScreen.place(n); } }
+  if (navScreen) { mountNav(); (g.__game as Record<string, unknown>).navScreen = navScreen; }
   minimap.setRoute(route.samples, route.closed !== false);
   minimap.setLandmarks(cityInfo.landmarks);
   minimap.setTileBase(cityInfo.base);   // buildings for the 3D view stream from the city's tiles
@@ -2853,7 +2874,7 @@ async function main() {
       setGarage(false, false);
       scene.remove(visual.root);
       damage.dispose();
-      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg);
+      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg); mountNav();
       syncForzaWheelRadii();
       fitAuthored(next, path);
       drawEarly(visual.model);
@@ -3197,7 +3218,7 @@ async function main() {
       setGarage(false, false);
       scene.remove(visual.root);
       damage.dispose();
-      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg);
+      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg); mountNav();
       syncForzaWheelRadii();
       fitAuthored(next, path);
       visual.setPlate(sel.name);

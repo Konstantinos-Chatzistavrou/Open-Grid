@@ -673,6 +673,7 @@ export class CarCustomizer {
       au.rough.value = c.aero === 'matte' ? 0.72 : c.aero === 'carbon' ? 0.28 : 0.14;
     }
     this.showOptional();
+    this.onCabin?.(c.cabin);
     const [met, rough] = RIM[c.rimFinish];
     for (const m of this.rim) { m.color.set(c.rimColor); m.metalness = met; m.roughness = rough; }
     const d0 = defaultCustom(), asBuilt = c.rimColor === d0.rimColor && c.rimFinish === d0.rimFinish;
@@ -755,6 +756,9 @@ export class CarCustomizer {
   getWidebodyTrackOffset(): number {
     return widebodyTrack(WIDEBODY[this.current.fenders]);
   }
+
+  /** the inside of the car (scene/cockpit), wired by CarVisual */
+  onCabin?: (c: Custom['cabin']) => void;
 
   /** Optional callback notified whenever widebody track offset changes (wired by CarVisual). */
   onWidebodyTrack?: (offsetM: number) => void;

@@ -283,6 +283,12 @@ def axle_offsets(phys, hubs):
     return [round((abs(hubs[f"wheel_{a}L"][0]) + abs(hubs[f"wheel_{a}R"][0])) / 2 - t / 2, 3) for a, t in zip("FR", track)]
 
 
+def dump(vis):
+    """indented, with the cockpit's tables on lines of their own"""
+    ck = vis.get("cockpit"); t = json.dumps({**vis, "cockpit": "@@"} if ck else vis, indent=2) + "\n"
+    return t.replace('"@@"', "{\n" + ",\n".join(f"    {json.dumps(k)}: {json.dumps(v)}" for k, v in ck.items()) + "\n  }") if ck else t
+
+
 def update_visual_json(car_id, meta, lic_record):
     vis_path = os.path.join(DATA_CARS_DIR, f"{car_id}.visual.json")
     with open(vis_path) as f:
@@ -335,6 +341,7 @@ def update_visual_json(car_id, meta, lic_record):
         [round(-w * 0.33, 3), round(h * 0.46, 3), round(mx[2] - 0.14, 3)],
         [round(w * 0.33, 3), round(h * 0.46, 3), round(mx[2] - 0.14, 3)],
     ]
+    vis["cockpit"] = meta["cockpit"]
     vis["exhaust_nozzles"] = meta.get("exhaust_nozzles", vis.get("exhaust_nozzles", []))
     vis["front_lights"] = meta.get("front_lights", [])
     vis["rear_lights"] = meta.get("rear_lights", [])
@@ -344,8 +351,7 @@ def update_visual_json(car_id, meta, lic_record):
     vis["detachable"] = {}
 
     with open(vis_path, "w") as f:
-        json.dump(vis, f, indent=2)
-        f.write("\n")
+        f.write(dump(vis))
 
 
 def update_source_ledger(car_id, lic_record, pct):
@@ -451,6 +457,12 @@ def process_one_car(entry, src_path, lic_record, blender_bin, target_tris, max_t
         meta_path = os.path.join(work_dir, f"{car_id}_meta.json")
         with open(meta_path) as f:
             meta = json.load(f)
+        # the driver's place: steering wheel and mirror out, seats and cabin as own nodes, measurements for web/src/scene/cockpit
+        ck = os.path.join(prebuilt or work_dir, f"{car_id}_cockpit.json")
+        if not (prebuilt and os.path.exists(ck)):
+            ck = os.path.join(work_dir, f"{car_id}_cockpit.json"); full = raw_glb.replace("_raw", "_full"); os.rename(raw_glb, full)
+            subprocess.run([blender_bin, "-b", "--factory-startup", "-P", os.path.join(os.path.dirname(BLENDER_SCRIPT), "car_cockpit.py"), "--", car_id, full, raw_glb, ck], check=True, stdout=subprocess.DEVNULL)
+        meta["cockpit"] = json.load(open(ck))
 
         out_glb = os.path.join(OUT_GLB_DIR, f"{car_id}_hero.glb")
         print(f"  [compress] Running gltf-transform meshopt -> {os.path.relpath(out_glb, REPO)}")

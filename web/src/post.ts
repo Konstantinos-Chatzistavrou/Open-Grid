@@ -226,6 +226,9 @@ export class Post {
   private mirrorTick = 1;
   get mirror() { return this.mirrorMix.value > 0; }
   set mirror(on: boolean) { this.mirrorMix.value = on ? 1 : 0; }
+  /** draw the rear view without the strip on screen: the mirrors inside the car show it (scene/cockpit) */
+  mirrorInCar = false;
+  get mirrorTexture() { return this.mirrorPass.getTexture('output'); }
 
   /** Optional hook called immediately before any scene pass (main, planar road reflection, rear-view mirror) renders. */
   onBeforeScenePass: ((cam: THREE.Camera) => void) | null = null;
@@ -301,7 +304,7 @@ export class Post {
       const mp = this.mirrorPass as unknown as { updateBefore(f: unknown): unknown };
       const render = mp.updateBefore.bind(mp);
       mp.updateBefore = (f) => {
-        if (this.mirrorMix.value > 0 && this.mirrorTick++ % Math.max(1, this.mirrorEvery) === 0) {
+        if ((this.mirrorMix.value > 0 || this.mirrorInCar) && this.mirrorTick++ % Math.max(1, this.mirrorEvery) === 0) {
           this.onBeforeScenePass?.(this.mirrorCam);
           return render(f);
         }
