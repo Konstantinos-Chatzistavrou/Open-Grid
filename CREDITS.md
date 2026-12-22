@@ -267,12 +267,16 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Boulder 01** by Rico Cilliers (https://polyhaven.com/a/boulder_01). Kit id `boulder_01`.
 - **Brushed Concrete ** by Dario Barresi (Processing), Dimitrios Savva (Photography) (https://polyhaven.com/a/brushed_concrete). Kit id `brushed_concrete`.
 - **Canary Wharf** by Andreas Mischok (https://polyhaven.com/a/canary_wharf). Kit id `canary_wharf`.
+- **Carpet 016** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Carpet016). Kit id `carpet_016`.
 - **Clay Roof Tiles 02** by Amal Kumar (https://polyhaven.com/a/clay_roof_tiles_02). Kit id `clay_roof_tiles_02`.
 - **Clean Asphalt** by Dimitrios Savva (https://polyhaven.com/a/clean_asphalt). Kit id `clean_asphalt`.
 - **Cobblestone Street Night** by Greg Zaal, Jenelle van Heerden (Backplates) (https://polyhaven.com/a/cobblestone_street_night). Kit id `cobblestone_street_night`.
 - **Concrete Pavers 02** by Amal Kumar (https://polyhaven.com/a/concrete_pavers_02). Kit id `concrete_pavers_02`.
 - **Concrete Road Barrier** by Amal Kumar (https://polyhaven.com/a/concrete_road_barrier). Kit id `concrete_road_barrier`.
 - **Covered Car** by MP (https://polyhaven.com/a/covered_car). Kit id `covered_car`.
+- **Human Base Meshes v1.4.1 (realistic male body)** by Blender Studio (https://www.blender.org/download/demo-files/). Kit id `driver`.
+- **Fabric 030** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Fabric030). Kit id `fabric_030`.
+- **Fabric 061** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Fabric061). Kit id `fabric_061`.
 - **Fern 02** by Rob Tuytel, Rico Cilliers (https://polyhaven.com/a/fern_02). Kit id `fern_02`.
 - **Grass 004** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Grass004). Kit id `grass_004`.
 - **Grass Medium 01** by Rob Tuytel, Rico Cilliers (https://polyhaven.com/a/grass_medium_01). Kit id `grass_medium_01`.
@@ -280,6 +284,9 @@ CC0 1.0 (no credit required; listed with thanks):
 - **Hansaplatz** by Greg Zaal (https://polyhaven.com/a/hansaplatz). Kit id `hansaplatz`.
 - **Island Tree 02** by Rob Tuytel, Rico Cilliers (https://polyhaven.com/a/island_tree_02). Kit id `island_tree_02`.
 - **Kiara 1 Dawn** by Greg Zaal (https://polyhaven.com/a/kiara_1_dawn). Kit id `kiara_1_dawn`.
+- **Leather 026** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Leather026). Kit id `leather_026`.
+- **Leather 034C** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Leather034C). Kit id `leather_034c`.
+- **Leather 037** by Lennart Demes (ambientCG) (https://ambientcg.com/a/Leather037). Kit id `leather_037`.
 - **Modular Chainlink Fence** by James Ray Cock, Amal Kumar (https://polyhaven.com/a/modular_chainlink_fence). Kit id `modular_chainlink_fence`.
 - **Modular Factory Facade** by James Ray Cock (https://polyhaven.com/a/modular_factory_facade). Kit id `modular_factory_facade`.
 - **Modular Street Seating** by Stuart Attenborrow (https://polyhaven.com/a/modular_street_seating). Kit id `modular_street_seating`.
