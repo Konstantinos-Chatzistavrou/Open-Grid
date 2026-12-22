@@ -3,6 +3,7 @@
 //   - W. F. Milliken & D. L. Milliken, "Race Car Vehicle Dynamics" (SAE, 1995), Ch. 17.
 //   - J. C. Dixon, "Suspension Geometry and Computation" (Wiley, 2009), Ch. 3-6.
 #include "rs/kinematics.hpp"
+#include "rs/det_math.hpp"
 #include "rs/config.hpp"
 #include <algorithm>
 #include <cmath>
@@ -25,13 +26,13 @@ bool solve_circle_sphere(const Vec3& C, const Vec3& e1, const Vec3& e2, double R
     const Vec3 D = C - S;
     const double A = dot(D, e1);
     const double B = dot(D, e2);
-    const double M = std::hypot(A, B);
+    const double M = rs::det::hypot(A, B);
     if (M < 1e-12) return false;
     const double rhs = (target_dist * target_dist - dot(D, D) - R * R) / (2.0 * R);
     const double cos_val = rhs / M;
     if (std::abs(cos_val) > 1.0 + 1e-6) return false;
-    const double alpha = std::atan2(B, A);
-    const double delta = std::acos(clamp(cos_val, -1.0, 1.0));
+    const double alpha = rs::det::atan2(B, A);
+    const double delta = rs::det::acos(clamp(cos_val, -1.0, 1.0));
     const double p1 = alpha + delta;
     const double p2 = alpha - delta;
     const double d1 = std::abs(wrap_pi(p1 - prev_phi));
@@ -155,7 +156,7 @@ KinematicSolver::KinematicSolver(const SuspensionHardpoints& hp) : hp_(hp) {
     // Static wheel outward spindle vector (left wheel: nominal +Y, negative camber = top inward -> +Z component)
     const double steer0 = -hp_.static_toe_rad;
     const double c0 = hp_.static_camber_rad;
-    const Vec3 s0{-std::sin(steer0) * std::cos(c0), std::cos(steer0) * std::cos(c0), -std::sin(c0)};
+    const Vec3 s0{-rs::det::sin(steer0) * rs::det::cos(c0), rs::det::cos(steer0) * rs::det::cos(c0), -rs::det::sin(c0)};
     spindle_local_ = {dot(s0, up_u0_), dot(s0, up_v0_), dot(s0, up_w0_)};
 
     // Static contact patch vertical offset (so static ground plane sits at z = 0)
@@ -180,7 +181,7 @@ KinematicPose KinematicSolver::pose_from_theta(double theta_l, double y_rack,
                                                double prev_phi_u, double prev_psi,
                                                double& out_phi_u, double& out_psi) const {
     KinematicPose p;
-    const double cl = std::cos(theta_l), sl = std::sin(theta_l);
+    const double cl = rs::det::cos(theta_l), sl = rs::det::sin(theta_l);
     p.lca_outer = lca_center_ + (lca_e1_ * cl + lca_e2_ * sl) * lca_radius_;
 
     Vec3 kp{};
@@ -189,7 +190,7 @@ KinematicPose KinematicSolver::pose_from_theta(double theta_l, double y_rack,
                                  p.lca_outer, len_ul_, prev_phi_u, out_phi_u)) {
             return p;
         }
-        p.uca_outer = uca_center_ + (uca_e1_ * std::cos(out_phi_u) + uca_e2_ * std::sin(out_phi_u)) * uca_radius_;
+        p.uca_outer = uca_center_ + (uca_e1_ * rs::det::cos(out_phi_u) + uca_e2_ * rs::det::sin(out_phi_u)) * uca_radius_;
         kp = normalized(p.uca_outer - p.lca_outer);
     } else {
         out_phi_u = 0.0;
@@ -206,7 +207,7 @@ KinematicPose KinematicSolver::pose_from_theta(double theta_l, double y_rack,
     if (!solve_circle_sphere(c_tr, e1, e2, tr_radius_, p.tie_inner, len_tie_, prev_psi, out_psi)) {
         return p;
     }
-    p.tie_outer = c_tr + (e1 * std::cos(out_psi) + e2 * std::sin(out_psi)) * tr_radius_;
+    p.tie_outer = c_tr + (e1 * rs::det::cos(out_psi) + e2 * rs::det::sin(out_psi)) * tr_radius_;
 
     // Reconstruct displaced rigid upright triad (u1, v1, w1)
     const Vec3 u1 = kp;
@@ -233,7 +234,7 @@ KinematicPose KinematicSolver::pose_from_theta(double theta_l, double y_rack,
 KinematicPose KinematicSolver::solve_pose(double dz, double y_rack,
                                           double* io_theta_l, double* io_phi_u, double* io_psi) const {
     const double target_z = hp_.wheel_center.z + dz;
-    double theta = io_theta_l ? *io_theta_l : (lca_radius_ > 1e-6 ? std::asin(clamp(dz / lca_radius_, -0.9, 0.9)) : 0.0);
+    double theta = io_theta_l ? *io_theta_l : (lca_radius_ > 1e-6 ? rs::det::asin(clamp(dz / lca_radius_, -0.9, 0.9)) : 0.0);
     double phi_u = io_phi_u ? *io_phi_u : 0.0;
     double psi = io_psi ? *io_psi : 0.0;
 
@@ -315,7 +316,7 @@ WheelKinematicSample KinematicSolver::evaluate(double dz, double y_rack,
         s.svic_w = svic.z;
         return s;
     }
-    double th = io_theta_l ? *io_theta_l : (lca_radius_ > 1e-6 ? std::asin(clamp(dz / lca_radius_, -0.9, 0.9)) : 0.0);
+    double th = io_theta_l ? *io_theta_l : (lca_radius_ > 1e-6 ? rs::det::asin(clamp(dz / lca_radius_, -0.9, 0.9)) : 0.0);
     double fu = io_phi_u ? *io_phi_u : 0.0;
     double ps = io_psi ? *io_psi : 0.0;
 
@@ -327,8 +328,8 @@ WheelKinematicSample KinematicSolver::evaluate(double dz, double y_rack,
     if (io_psi) *io_psi = ps;
 
     s.wheel_offset = p.wheel_center - hp_.wheel_center;
-    s.steer_rad = std::atan2(-p.spindle_out.x, p.spindle_out.y);
-    s.camber_rad = -std::asin(clamp(p.spindle_out.z, -1.0, 1.0));
+    s.steer_rad = rs::det::atan2(-p.spindle_out.x, p.spindle_out.y);
+    s.camber_rad = -rs::det::asin(clamp(p.spindle_out.z, -1.0, 1.0));
     s.toe_rad = -s.steer_rad; // exact at y_rack == 0; overwritten in table with zero-rack toe
 
     // Tyre contact patch in chassis axle-local frame
@@ -341,8 +342,8 @@ WheelKinematicSample KinematicSolver::evaluate(double dz, double y_rack,
     // Steering axis (kingpin) caster, KPI, scrub radius, mechanical caster trail
     const Vec3 kp = p.uca_outer - p.lca_outer; // LBJ -> UBJ (or LBJ -> strut_top)
     if (std::abs(kp.z) > 1e-9) {
-        s.caster_rad = std::atan2(-kp.x, kp.z);
-        s.kpi_rad = std::atan2(-kp.y, kp.z);
+        s.caster_rad = rs::det::atan2(-kp.x, kp.z);
+        s.kpi_rad = rs::det::atan2(-kp.y, kp.z);
         const double t_g = (s.cp_z - p.lca_outer.z) / kp.z;
         const Vec3 pg = p.lca_outer + kp * t_g;
         s.scrub_radius_m = s.cp_y - pg.y;
@@ -402,16 +403,16 @@ WheelKinematicSample KinematicSolver::evaluate(double dz, double y_rack,
     const KinematicPose pp = solve_pose(dz + h, y_rack, &th_p, &fu_p, &ps_p);
     const KinematicPose pm = solve_pose(dz - h, y_rack, &th_m, &fu_m, &ps_m);
     if (pp.valid && pm.valid) {
-        const double cam_p = -std::asin(clamp(pp.spindle_out.z, -1.0, 1.0));
-        const double cam_m = -std::asin(clamp(pm.spindle_out.z, -1.0, 1.0));
+        const double cam_p = -rs::det::asin(clamp(pp.spindle_out.z, -1.0, 1.0));
+        const double cam_m = -rs::det::asin(clamp(pm.spindle_out.z, -1.0, 1.0));
         s.dcamber_dz = (cam_p - cam_m) / (2.0 * h);
         s.motion_ratio = std::abs(pp.shock_length - pm.shock_length) / (2.0 * h);
     } else if (pp.valid) {
-        const double cam_p = -std::asin(clamp(pp.spindle_out.z, -1.0, 1.0));
+        const double cam_p = -rs::det::asin(clamp(pp.spindle_out.z, -1.0, 1.0));
         s.dcamber_dz = (cam_p - s.camber_rad) / h;
         s.motion_ratio = std::abs(pp.shock_length - p.shock_length) / h;
     } else if (pm.valid) {
-        const double cam_m = -std::asin(clamp(pm.spindle_out.z, -1.0, 1.0));
+        const double cam_m = -rs::det::asin(clamp(pm.spindle_out.z, -1.0, 1.0));
         s.dcamber_dz = (s.camber_rad - cam_m) / h;
         s.motion_ratio = std::abs(p.shock_length - pm.shock_length) / h;
     }
@@ -441,7 +442,7 @@ AxleRollCentre compute_axle_roll_centre(const WheelKinematicSample& left,
     // Road line from right CP to left CP
     const double ry = cp_l.x - cp_r.x;
     const double rz = cp_l.y - cp_r.y;
-    const double rlen = std::hypot(ry, rz);
+    const double rlen = rs::det::hypot(ry, rz);
     if (rlen < 1e-6) return out;
     const double ty = ry / rlen, tz = rz / rlen;
     const double ny = -tz, nz = ty; // unit upward normal to the road in chassis YZ
@@ -500,8 +501,8 @@ std::shared_ptr<const AxleKinematicsTable> AxleKinematicsTable::build(
             const KinematicPose pp = solver.solve_pose(0.0, rack_sign * mag, &tl_p, &fu_p, &ps_p);
             const KinematicPose pm = solver.solve_pose(0.0, -rack_sign * mag, &tl_m, &fu_m, &ps_m);
             if (!pp.valid || !pm.valid) return -1.0;
-            const double st_l = std::atan2(-pp.spindle_out.x, pp.spindle_out.y);
-            const double st_r = -std::atan2(-pm.spindle_out.x, pm.spindle_out.y);
+            const double st_l = rs::det::atan2(-pp.spindle_out.x, pp.spindle_out.y);
+            const double st_r = -rs::det::atan2(-pm.spindle_out.x, pm.spindle_out.y);
             return 0.5 * (st_l + st_r);
         };
 
@@ -657,9 +658,9 @@ SuspensionHardpoints synthesize_fitted_hardpoints(const AxleParams& ax, const Ti
 
     // Place ball joints inside wheel hub with exact KPI and caster
     const double lbj_y = half_track - 0.045;
-    const double ubj_y = lbj_y - h_knuckle * std::tan(kpi);
+    const double ubj_y = lbj_y - h_knuckle * rs::det::tan(kpi);
     const double lbj_x = 0.005;
-    const double ubj_x = lbj_x - h_knuckle * std::tan(caster);
+    const double ubj_x = lbj_x - h_knuckle * rs::det::tan(caster);
 
     hp.lca_outer = {lbj_x, lbj_y, lbj_z};
     hp.uca_outer = {ubj_x, ubj_y, ubj_z};

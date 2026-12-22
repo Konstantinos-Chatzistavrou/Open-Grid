@@ -184,6 +184,27 @@ inline double asin(double x) {
     return det::atan2(x, std::sqrt(1.0 - x * x));
 }
 
+inline double acos(double x) {
+    if (std::isnan(x)) return x;
+    if (x <= -1.0) return kPi;
+    if (x >= 1.0) return 0.0;
+    return det::atan2(std::sqrt(1.0 - x * x), x);
+}
+
+// IEEE-754 bit-exact across glibc / musl / MSVC / WASM (hardware sqrtsd / f64.sqrt with safe overflow guard).
+inline double hypot(double x, double y) {
+    const double ax = x < 0.0 ? -x : x;
+    const double ay = y < 0.0 ? -y : y;
+    const double hi = ax > ay ? ax : ay;
+    const double lo = ax > ay ? ay : ax;
+    if (hi == 0.0) return 0.0;
+    if (hi > 1.0e150 || hi < 1.0e-150) {
+        const double r = lo / hi;
+        return hi * std::sqrt(1.0 + r * r);
+    }
+    return std::sqrt(x * x + y * y);
+}
+
 inline double exp(double x) {
     if (std::isnan(x)) return x;
     if (x > 709.782712893384) return std::numeric_limits<double>::infinity();

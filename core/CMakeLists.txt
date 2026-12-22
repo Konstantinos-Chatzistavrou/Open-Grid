@@ -22,6 +22,7 @@ add_library(rs_core STATIC
   src/controls.cpp
   src/damage.cpp
   src/contact.cpp
+  src/islands.cpp
   src/route.cpp
   src/ai.cpp
   src/neural_driver.cpp
@@ -39,7 +40,9 @@ add_library(rs_core STATIC
   src/esports.cpp
   src/race_control.cpp
   src/weather.cpp)
+find_package(Threads REQUIRED)
 target_include_directories(rs_core PUBLIC include PRIVATE third_party)
+target_link_libraries(rs_core PUBLIC Threads::Threads)
 set_target_properties(rs_core PROPERTIES POSITION_INDEPENDENT_CODE ON)   # needed to link into the GDExtension
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(rs_core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -ffp-contract=off)
@@ -199,7 +202,7 @@ if(RS_BUILD_TESTS)
   elseif(MSVC)
     target_compile_options(rs_validation PRIVATE /W3 /EHsc /utf-8 /fp:precise)
   endif()
-  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia validation_iso4138_circle_and_bump validation_iso7401_transient_freq validation_iso7975_and_9816 validation_iso13674_on_center validation_iso3888_and_fmvss validation_iso8608_ride validation_oracle_opentire validation_oracle_chrono validation_p2_enveloping_and_spin validation_p2_wet_roadsaw_and_split_mu validation_p2_terramechanics validation_p3_steering_ffb_on_center validation_p3_active_controls validation_p3_micro_surface validation_p4_susp_damper_flex validation_p4_slosh_ixz_contacts validation_p5_aero4d_and_track_evo validation_p5_powertrain_diffs_ev validation_p5_brakes_3node_knockback validation_p6_setup_equilibrium validation_p6_telemetry_delta_grid validation_p6_golden_car_and_recovery)
+  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia validation_iso4138_circle_and_bump validation_iso7401_transient_freq validation_iso7975_and_9816 validation_iso13674_on_center validation_iso3888_and_fmvss validation_iso8608_ride validation_oracle_opentire validation_oracle_chrono validation_p2_enveloping_and_spin validation_p2_wet_roadsaw_and_split_mu validation_p2_terramechanics validation_p3_steering_ffb_on_center validation_p3_active_controls validation_p3_micro_surface validation_p4_susp_damper_flex validation_p4_slosh_ixz_contacts validation_p5_aero4d_and_track_evo validation_p5_powertrain_diffs_ev validation_p5_brakes_3node_knockback validation_p6_setup_equilibrium validation_p6_telemetry_delta_grid validation_p6_golden_car_and_recovery validation_p7_islands_and_scaling validation_p7_wasm_parity_hash)
     add_test(NAME ${vt} COMMAND rs_validation ${vt})
   endforeach()
   # tyre file in, checked car out (tools/new_car.mjs + rs_carcheck, with deliberately broken cars): needs Node
@@ -211,5 +214,8 @@ if(RS_BUILD_TESTS)
     # the tyre registry (registry/): every entry is valid, and the checker refuses each kind of bad entry
     add_test(NAME registry_check COMMAND ${RS_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/registry/build.mjs --check --adapter $<TARGET_FILE:rs_conformance>)
     add_test(NAME registry_test COMMAND ${RS_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/registry/test_registry.mjs $<TARGET_FILE:rs_conformance>)
+    # PR-P7: Native <-> WASM bit-exact parity proof & < 0.5 ms 8-car WASM performance lock
+    add_test(NAME validation_p7_wasm_parity_and_perf COMMAND ${RS_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/validation/verify_wasm_parity.mjs $<TARGET_FILE:rs_validation>)
+    set_tests_properties(validation_p7_wasm_parity_and_perf PROPERTIES RUN_SERIAL TRUE)
   endif()
 endif()
