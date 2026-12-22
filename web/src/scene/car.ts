@@ -9,6 +9,7 @@ import { materialsOf } from './city';
 import { assetUrl, loadGLTF } from './loaders';
 
 import type { DamageVisualConfig } from './damage';
+import { Lamps } from './lamps';
 import { FINISHES, type Finish } from '../garage';
 import { CarCustomizer, installAero, installLivery } from './custom';
 import type { CarPaintWgslUniforms } from '../fx/carPaintWgsl';
@@ -663,7 +664,7 @@ export class CarVisual {
   private blurOp = uniform(0);
   private shadowOp = uniform(0.92);
   private contactShadow: THREE.Mesh;
-  private tailMats: THREE.MeshStandardMaterial[] = [];
+  private tailMats: THREE.MeshStandardMaterial[] = []; private lamps: Lamps | null = null;
   private lastUpdate = 0;
   /** headlight strength factor: 1 driving, ~0.015 in the showroom (title/garage), where bright nose spots otherwise bloom into a fireball */
   dim = 1;
@@ -731,6 +732,7 @@ export class CarVisual {
         }
       });
     }
+    if (cfg.lamps) this.lamps = Lamps.build(model, cfg.lamps);
     // Soft ground contact shadow beneath chassis + 4 tires
     const cb = cfg.collision_box;
     this.contactShadow = createContactShadow(cb.size_m[0] * 1.24, cb.size_m[2] * 1.18, cb.centre_in_model_m[2], this.shadowOp as unknown as THREE.Node<'float'>);
@@ -1495,6 +1497,10 @@ export class CarVisual {
     }
 
     // Dynamic brake light response (running tail glow -> crisp HDR crimson under braking)
+    if (this.lamps) {
+      const live = !this.lightsBroken, braking = live && this.dim > 0.5 ? THREE.MathUtils.clamp(out[OUT.brake] || 0, 0, 1) : 0;
+      this.lamps.tail.value = live ? (this.lightsOn ? 1.5 : 0) + (braking > 0.05 ? 2.5 + braking * 4 : 0) : 0; this.lamps.head.value = live && this.lightsOn ? 5 : 0;
+    }
     if (this.tailMats.length && !this.lightsBroken) {
       const braking = this.dim > 0.5 && out[OUT.brake] > 0.05 ? THREE.MathUtils.clamp(out[OUT.brake], 0, 1) : 0;
       const baseGlow = this.lightsOn ? (this.dim > 0.5 ? 1.85 : 1.15) : 0.08;

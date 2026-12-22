@@ -36,6 +36,8 @@ export interface DamageVisualConfig {
   detachable: Record<string, [string, number]>;
   front_lights: string[];
   rear_lights: string[];
+  /** lamp signatures drawn on the lens, for files without lamp parts (lamps.ts) */
+  lamps?: import('./lamps').LampCfg;
   /** where engine smoke and fire come from (model space); optional: estimated from the collision box when a config lacks it */
   engine_smoke_in_model_m?: [number, number, number];
   collision_box?: { size_m: [number, number, number]; centre_in_model_m: [number, number, number] };

@@ -64,6 +64,7 @@
   "detachable": {},
   "front_lights": [],
   "rear_lights": [],
+  "lamps": {"tail": [["bar", 0.775, 0.885, 0.315, 0.888, 0.024]]},
   "exhaust_nozzles": [
     {
       "x": -0.28,

@@ -70,6 +70,7 @@
     "light_front_2",
     "light_front_3"
   ],
+  "lamps": {"tail": [["bar", 0.93, 0.748, 0.7, 0.76, 0.02], ["bar", 0.54, 0.476, 0.435, 0.481, 0.016]]},
   "rear_lights": [
     "light_rear_0",
     "light_rear_1"
