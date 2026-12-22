@@ -587,24 +587,27 @@ RS_TEST(ue5_async_bridge) {
     phys.start();
     std::uint64_t expect_tick = 0, gaps = 0, got = 0;
     rs::rt::StepRecord latest;
-    const auto t_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(450);
-    int frame = 0;
-    while (std::chrono::steady_clock::now() < t_end) {
+    const auto t_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    bool impact_sent = false;
+    while ((got < 550) && std::chrono::steady_clock::now() < t_end) {
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
         rs::rt::VehicleCommand cmd;
         cmd.apply_tick = 0;
-        cmd.raw.throttle = frame >= 3 ? 0.9 : 0.0;
-        cmd.raw.brake = frame < 3 ? 0.2 : 0.0;
+        // Gate brake->throttle transition on physics ticks (not OS sleep_for count) so Windows 15.6 ms
+        // timer jitter under parallel CI load cannot starve the throttle window.
+        cmd.raw.throttle = got >= 50 ? 0.9 : 0.0;
+        cmd.raw.brake = got < 50 ? 0.2 : 0.0;
         cmd.raw.device = rs::InputDevice::Gamepad;
         cmd.has_settings = true;
         cmd.settings.turbo_stage = 1;
         bridge.submit_command(cmd);
-        if (frame == 10) {
+        if (!impact_sent && got >= 200) {
             rs::rt::ImpactCommand imp;
             imp.point_world = {latest.chassis.position.x + 1.5, latest.chassis.position.y, 0.5};
             imp.impulse = 2500.0;
             imp.other = 42;
             bridge.submit_impact(imp);
+            impact_sent = true;
         }
         publish_flat_ground(true);
         bridge.drain_records([&](const rs::rt::StepRecord& r) {
@@ -613,7 +616,6 @@ RS_TEST(ue5_async_bridge) {
             latest = r;
             ++got;
         });
-        ++frame;
     }
     phys.stop();
 
