@@ -66,6 +66,7 @@
     "beam_L",
     "beam_R"
   ],
+  "lamps": {"head": [["bar", 0.7, 0.553, 0.825, 0.578, 0.008]]},
   "rear_lights": [
     "taillight_bar"
   ],

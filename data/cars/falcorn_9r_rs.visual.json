@@ -85,6 +85,7 @@
     "light_front_11",
     "light_front_12"
   ],
+  "lamps": {"head": [["ring", 0.645, 0.79, 0.07, 0.008], ["disc", 0.645, 0.79, 0.028]]},
   "rear_lights": [
     "light_rear_0"
   ],

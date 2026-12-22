@@ -61,6 +61,7 @@
   },
   "detachable": {},
   "front_lights": [],
+  "lamps": {"head": [["disc", 0.435, 0.619, 0.032], ["disc", 0.545, 0.627, 0.032]]},
   "rear_lights": [
     "taillight_bar"
   ],
