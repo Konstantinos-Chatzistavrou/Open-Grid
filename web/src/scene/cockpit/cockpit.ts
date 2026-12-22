@@ -102,7 +102,7 @@ export class Cockpit {
     this.cluster = new Cluster(cfg.cluster.w, cfg.cluster.h, this.mats, cfg.cabin === 'built'); this.root.add(this.cluster.group);
     this.apply(this.cur);
   }
-  private seatedWas = false; private skins = new Set<THREE.Vector4>(); private panes = new Map<THREE.Material, number>();
+  private seatedWas: boolean | null = null; private skins = new Set<THREE.Vector4>(); private panes = new Map<THREE.Material, number>();
   /** window tint is for those outside: from the seat every pane is nearly clear (several bodies have two of them, one behind the other) */
   private clearPanes(inside: boolean) {
     if (!inside) { for (const [m, o] of this.panes) if (m.opacity === PANE) m.opacity = o; this.panes.clear(); return; }
@@ -177,7 +177,7 @@ export class Cockpit {
   update(out: Float64Array, dt: number, now: number, on = true) {
     if (this.stale && (this.view.range > 0 || this.view.seated)) this.measure();   // only the player's own car: nobody looks into the others that closely
     if (this.backs.length && this.backs[0].visible !== this.view.seated) for (const b of this.backs) b.visible = this.view.seated;
-    if (this.seatedWas !== this.view.seated) { this.seatedWas = this.view.seated; this.clearPanes(this.view.seated); for (const v of this.skins) v.set(this.view.seated ? 0.88 : 0, this.cfg.eye[1] - 0.17, this.cfg.eye[2] - 0.8, this.cfg.wheel.c[2] + 0.45); }
+    if (this.seatedWas !== this.view.seated) { this.seatedWas = this.view.seated; this.clearPanes(this.view.seated); const tub = this.cfg.tub; for (const v of this.skins) if (tub && !this.view.seated) v.set(...tub); else v.set(this.view.seated ? 0.88 : 0, this.cfg.eye[1] - 0.17, this.cfg.eye[2] - 0.8, this.cfg.wheel.c[2] + 0.45); }
     const V = this.view, info = { redline: this.redline, mph: V.mph }, st = Math.max(-1, Math.min(1, out[OUT.steer] || 0)), range = (V.range || 540) * Math.PI / 360;
     this.angle += (st * range - this.angle) * Math.min(1, dt * 30); this.spin.rotation.z = this.angle; this.col.visible = !V.seated || V.wheel; this.driver.setView(V.seated, V.arms && V.wheel);
     if (!V.seated) this.room.lamp(V.lamp); if (V.seated) { const f = cabinFill.value; if (on) f.set(this.cur.ambient || '#000000').multiplyScalar(0.10).add(NIGHT_FILL); else f.copy(NIGHT_FILL); this.room.lamp(this.view.lamp); }

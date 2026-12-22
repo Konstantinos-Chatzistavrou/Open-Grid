@@ -8,8 +8,10 @@ export interface Env { z: number[]; y: number[]; hw: number[][]; top: number[]; 
 export interface CockpitCfg {
   cabin: 'stock' | 'built'; wheel: { c: V3; n: V3; r: number }; eye: V3; cluster: { c: V3; n: V3; w: number; h: number }; roof: number;
   seats: string[]; nav: { c: V3; n: V3 } | null; mirror: V3 | null; env: Env;
-  /** bodywork that reaches in over the door tops at this height: covered by a padded roll whose inner edge is at x */
-  coaming?: { x: number; y: number };
+  /** bodywork that reaches in over the door tops at this height: covered by a padded roll from x out to `out`, no further forward than `front` */
+  coaming?: { x: number; y: number; out?: number; front?: number };
+  /** painted sheet metal inside the glasshouse, dark trim from outside too: half width, top, rear, front */
+  tub?: [number, number, number, number];
   /** half width the dash and doors may reach (m), for bodies wider inside than 0.80 */
   wide?: number;
   /** the dash top runs on to here (z, y), front first: the edge of a bonnet that starts above the dash */
@@ -126,7 +128,7 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
   // fixed side panels: beside the feet and behind the doors
   for (const s of [1, -1]) for (const [za, zb] of [[zFire, zd + 0.005], [zBack + 0.075, zBack - 0.34]]) { const Z = Array.from({ length: 7 }, (_, k) => za + (zb - za) * (k / 6)); K.add(race ? 'multi' : za > zd ? 'lining' : 'soft2', loft(Z.map((z) => { const t = Math.min(S.belt + 0.01, S.top(z) - 0.03); return [t, t - 0.02, (t + F) / 2, F + 0.02, F].map((y, k) => [s * Math.min(HW, S.w(z, y, k ? 0.014 : 0.004)), y, z] as V3); })), { fin: FIN.dark }); }
 
-  if (c.coaming) for (const s of [1, -1]) { const { x, y } = c.coaming, Z = Array.from({ length: 20 }, (_, k) => zf + 0.02 + (zBack - 0.36 - zf) * (k / 19)); K.add('top', loft(Z.map((z) => ([[0.80, y - 0.004], [x + 0.05, y + 0.004], [x + 0.018, y + 0.001], [x + 0.004, y - 0.010], [x, y - 0.026], [x + 0.001, y - 0.060], [x + 0.02, y - 0.085], [x + 0.12, y - 0.12]] as [number, number][]).map(([a, b]) => [s * a, b, z] as V3)))); }
+  if (c.coaming) for (const s of [1, -1]) { const { x, y, out = 0.80 } = c.coaming, z0 = Math.min(zf, c.coaming.front ?? 9) + 0.02, Z = Array.from({ length: 20 }, (_, k) => z0 + (zBack - 0.34 - z0) * (k / 19)); K.add('top', loft(Z.map((z) => ([[out, y - 0.004], [x + 0.05, y + 0.004], [x + 0.018, y + 0.001], [x + 0.004, y - 0.010], [x, y - 0.026], [x + 0.001, y - 0.060], [x + 0.02, y - 0.085], [x + 0.12, y - 0.12]] as [number, number][]).map(([a, b]) => [s * a, b, z] as V3)))); }
 
   // door cards: follow the skin, or the door's own trim where that comes further in, from the dash to the seat back
   const soft = (z: number, y: number) => { let a = 0, n = 0; for (let i = -2; i <= 2; i++) { const v = inner(z + i * 0.05, y); if (v < 2) { a += v; n++; } } return n ? Math.min(a / n, inner(z, y) + 0.01) : 9; };
