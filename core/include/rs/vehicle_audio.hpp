@@ -594,23 +594,16 @@ public:
         prevBov_ = t.bov_venting;
 
         if (t.shift_cut_active && !prevShiftCut_) {
-            // Subtle high-load upshift exhaust bark ONLY (never gunshot spam on limiter or coast!)
-            if (t.throttle > 0.55f && t.rpm > t.redline_rpm * 0.62f) {
-                if (t.exhaust_stage == ExhaustStage::RaceTitanium) {
-                    engine_.triggerExhaustPop(0.48f);
-                } else if (t.exhaust_stage == ExhaustStage::Sport) {
-                    engine_.triggerOverrunBurble(0.45f);
-                }
+            // Pure thermodynamic ignition cut only — zero synthetic anti-lag pop spam on normal shifts!
+            if (t.throttle > 0.82f && t.rpm > t.redline_rpm * 0.85f && t.exhaust_stage == ExhaustStage::RaceTitanium) {
+                engine_.triggerExhaustPop(0.16f);
             }
-        }
-        if (t.engine_misfire && !prevMisfire_) {
-            engine_.triggerOverrunBurble(0.42f);
         }
         prevShiftCut_ = t.shift_cut_active;
         prevMisfire_ = t.engine_misfire;
 
-        if (t.driveline_clunk_nm > 25.0f && prevClunkNm_ <= 25.0f) {
-            clunkEnv_ = audio::clampf(t.driveline_clunk_nm / 280.0f, 0.25f, 1.0f);
+        if (t.driveline_clunk_nm > 130.0f && prevClunkNm_ <= 130.0f) {
+            clunkEnv_ = audio::clampf((t.driveline_clunk_nm - 110.0f) / 320.0f, 0.12f, 0.55f);
             clunkPhase1_ = clunkPhase2_ = 0.0f;
         }
         prevClunkNm_ = t.driveline_clunk_nm;
@@ -951,12 +944,12 @@ private:
                 absPhase_ += audio::kTwoPiF * 15.5f * invFs_; // ~15.5 Hz hydraulic ABS valve modulator
                 if (absPhase_ > audio::kTwoPiF) absPhase_ -= audio::kTwoPiF;
                 const float absPulse = std::pow(0.5f + 0.5f * std::sin(absPhase_), 3.0f);
-                mechMono += (absPulse * 2.0f - 0.5f) * 0.095f;
+                mechMono += (absPulse * 2.0f - 0.5f) * 0.030f;
             }
             if (clunkEnv_ > 0.002f) {
                 clunkPhase1_ += audio::kTwoPiF * 105.0f * invFs_;
                 clunkPhase2_ += audio::kTwoPiF * 340.0f * invFs_;
-                mechMono += (std::sin(clunkPhase1_) * 0.68f + std::sin(clunkPhase2_) * 0.32f) * clunkEnv_ * 0.34f;
+                mechMono += (std::sin(clunkPhase1_) * 0.68f + std::sin(clunkPhase2_) * 0.32f) * clunkEnv_ * 0.07f;
                 clunkEnv_ *= std::exp(-34.0f * invFs_);
             }
             if (tel_.gear_grind) {

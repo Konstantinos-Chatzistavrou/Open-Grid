@@ -103,8 +103,9 @@ export class TouchControls {
 
     const applySteer = (clientX: number, force = false) => {
       const u = Math.max(-1, Math.min(1, (clientX - centerX) / halfTrackPx));
-      const shaped = Math.sign(u) * (0.40 * Math.abs(u) + 0.60 * u * u);
-      this.state.steer = -shaped;   // core: +1 = left
+      // Send linear 1:1 thumb position — core's Controls already applies smooth Gamepad shaping
+      // (a second quadratic curve here stacked with pad_curve crushed mid-turn steering by ~68%!).
+      this.state.steer = -u;   // core: +1 = left
       if (force || Math.abs(u - lastU) >= 0.002 || Math.abs(u) === 1 || u === 0) {
         lastU = u;
         const dx = u * halfTrackPx;
