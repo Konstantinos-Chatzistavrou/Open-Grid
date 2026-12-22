@@ -9,8 +9,8 @@ bool UOpenGridPoliceSubsystem::ConfigureRouteFromJson(const FString& RouteJson, 
     try
     {
         const std::string Raw(TCHAR_TO_UTF8(*RouteJson));
-        Route_ = rs::parse_route(Raw);
-        bHasRoute_ = !Route_.samples.empty();
+        Route_ = rs::Route::parse(Raw);
+        bHasRoute_ = !Route_.samples().empty();
         if (bHasRoute_)
         {
             Cops_.place_rare_speed_cameras(Route_, static_cast<double>(SpeedLimitKmh) / 3.6, FMath::Max(1, MaxCameras));
@@ -33,7 +33,7 @@ void UOpenGridPoliceSubsystem::SpawnPursuit(const FVector& PlayerPosCm, const FV
     Tgt.velocity = rs::ue5::vel_from_ue({PlayerVelCms.X, PlayerVelCms.Y, PlayerVelCms.Z});
     Tgt.speed_ms = rs::length(Tgt.velocity);
     Tgt.heading_rad = -static_cast<double>(PlayerHeadingDeg) * (rs::kPi / 180.0);
-    const rs::RouteProjection Proj = Route_.project(Tgt.position);
+    const rs::Route::Projection Proj = Route_.project(Tgt.position);
     Tgt.route_s = Proj.s;
     Tgt.lateral_m = Proj.lateral;
     Cops_.spawn_pursuit_behind(Route_, Tgt, FMath::Clamp(Heat, 1, 5));
@@ -49,7 +49,7 @@ void UOpenGridPoliceSubsystem::StepPursuit(float DeltaSeconds, const FVector& Pl
     Tgt.velocity = rs::ue5::vel_from_ue({PlayerVelCms.X, PlayerVelCms.Y, PlayerVelCms.Z});
     Tgt.speed_ms = rs::length(Tgt.velocity);
     Tgt.heading_rad = -static_cast<double>(PlayerHeadingDeg) * (rs::kPi / 180.0);
-    const rs::RouteProjection Proj = Route_.project(Tgt.position);
+    const rs::Route::Projection Proj = Route_.project(Tgt.position);
     Tgt.route_s = Proj.s;
     Tgt.lateral_m = Proj.lateral;
 
@@ -58,7 +58,7 @@ void UOpenGridPoliceSubsystem::StepPursuit(float DeltaSeconds, const FVector& Pl
     {
         Cops_.check_speed_cameras(Route_, Tgt, 5.0, Dt);
     }
-    Cops_.step(Route_, Tgt, Dt);
+    Cops_.update(Route_, Tgt, FMath::Max(1, Cops_.heat_level()), true, true, false, Dt);
     SyncSnapshot();
 }
 
@@ -70,7 +70,7 @@ void UOpenGridPoliceSubsystem::BreakOffPursuit()
 
 void UOpenGridPoliceSubsystem::SyncSnapshot()
 {
-    Phase = static_cast<EOpenGridPursuitPhase>(static_cast<uint8>(Cops_.phase()));
+    Phase = static_cast<EOpenGridPursuitPhase>(static_cast<uint8>(Cops_.pursuit_phase()));
     HeatLevel = Cops_.heat_level();
 
     const auto& Units = Cops_.units();

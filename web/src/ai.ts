@@ -1012,8 +1012,9 @@ export class AiTraffic {
         const projF = dx * fx + dz * fz;
         const dist = Math.sqrt(dist2);
         const ds = Math.abs(projF) < 22 ? projF : (projF >= 0 ? dist : -dist);
+        const obsLat = Number.isFinite(eo.lat) ? eo.lat : c.lat + (dx * rVec.x + dz * rVec.z);
         const clearLat = (eo.radius ?? 2.1) + (eo.isBlock ? 0.95 : eo.isCop ? 0.65 : 0.45);
-        pushObs(ds, eo.lat, eo.v, clearLat, !!eo.isBlock, false);
+        pushObs(ds, obsLat, eo.v, clearLat, !!eo.isBlock, false);
       }
     }
 

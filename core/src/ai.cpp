@@ -223,16 +223,37 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             braking_for_traffic = true;
             target = 0;
         }
-        // Swerve if there is road to the side and braking alone won't do.
-        if (a_req > 6.0) {
+        // Swerve if there is road to the side and braking alone won't do, OR proactively bypass a stopped/crawling wreck!
+        const bool stopped_wreck_ahead = (p.v_other < 4.0 && p.gap < 45.0);
+        if (a_req > 6.0 || stopped_wreck_ahead) {
             RouteSample rs = route_.at(pr.s);
             double room_l = rs.width_left - (pr.lateral) - 1.3;
             double room_r = rs.width_right + (pr.lateral) - 1.3;
-            double dir = room_l > room_r ? 1.0 : -1.0;
-            if (std::max(room_l, room_r) > 1.0) avoid_ += dir * 3.0 * dt;
+            // Respect cars already alongside before picking a bypass direction
+            for (const OtherCar& o : others) {
+                if (length(o.position - s.position) > 12.0) continue;
+                const Route::Projection op = route_.project(o.position, hint_);
+                const double ods = route_.delta(pr.s, op.s);
+                if (ods < -5.5 || ods > 6.5) continue;
+                const double dlat = op.lateral - pr.lateral;
+                if (dlat > 0.3 && dlat < 3.6) room_l = 0.0;
+                if (dlat < -0.3 && dlat > -3.6) room_r = 0.0;
+            }
+            double dir = room_l >= room_r ? 1.0 : -1.0;
+            if (std::max(room_l, room_r) > 1.2) {
+                const double swerve_rate = stopped_wreck_ahead ? 4.8 : 3.2;
+                avoid_ = clamp(avoid_ + dir * swerve_rate * dt, -4.5, 4.5);
+                // If we have clear lateral room to pass a stopped wreck from far enough back, keep rolling smoothly around it!
+                if (stopped_wreck_ahead && p.gap > 8.0 && std::abs(avoid_) > 1.6) {
+                    target = std::max(target, std::min(16.0, speed_profile(pr.s) * 0.55));
+                    braking_for_traffic = false;
+                }
+            }
         }
     }
-    if (!braking_for_traffic) avoid_ -= sign(avoid_) * std::min(std::abs(avoid_), 0.6 * dt);
+    if (!braking_for_traffic && !(p.gap < 28.0 && p.v_other < 4.0)) {
+        avoid_ -= sign(avoid_) * std::min(std::abs(avoid_), 0.6 * dt);
+    }
 
     // ---- 360-degree multi-car pack spatial awareness (left & right door-to-door corridor bounds)
     car_left = false;
@@ -314,8 +335,9 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
 
         // a committed pass ends once the car is behind us or has pulled 30 m away
         if (committed_pass_ && (lead_gap > 30.0 || lead_gap >= 1e8)) committed_pass_ = false;
-        // 1. Slipstream Tuck: straight ahead and 16 < lead_gap <= 38 m
-        if (!committed_pass_ && std::abs(corner_sample.curvature) < 0.004 && lead_gap > 16.0 && lead_gap <= 38.0) {
+        // 1. Slipstream Tuck: straight ahead and 16 < lead_gap <= 38 m behind a moving rival (never draft a stopped wreck!)
+        if (!committed_pass_ && lead_speed >= 8.0 && std::abs(corner_sample.curvature) < 0.004 &&
+            lead_gap > 16.0 && lead_gap <= 38.0) {
             tucking_slipstream = true;
             base_lat = lead_lat;
             racecraft_lat = true;
@@ -323,12 +345,13 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             target = std::max(target, std::min(route_v, lead_speed + 4.0));
         }
 
-        // 2. Slingshot Pass: lead_gap <= 16 m and a side with room for a whole car (2.2 m beside the lead car's
-        //    centre plus 1.2 m to the road edge); otherwise stay behind and follow.
+        // 2. Slingshot Pass (or proactive stationary-wreck bypass up to 45 m ahead):
+        //    requires a side with room for a whole car (2.6 m beside the lead car's centre + 1.2 m to the road edge).
         const double room_l = car_left ? 0.0 : (here_sample.width_left - lead_lat);
         const double room_r = car_right ? 0.0 : (here_sample.width_right + lead_lat);
         const double need = 2.6 + 1.2;
-        if ((lead_gap <= 16.0 || committed_pass_) && std::max(room_l, room_r) >= need) {
+        const bool wreck_bypass = (lead_speed < 4.5 && lead_gap <= 45.0);
+        if ((lead_gap <= 16.0 || wreck_bypass || committed_pass_) && std::max(room_l, room_r) >= need) {
             slingshot_passing = true;
             tucking_slipstream = false;
             double pass_dir = room_l >= room_r ? 1.0 : -1.0;
@@ -341,14 +364,17 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             }
             committed_pass_ = true;
             pass_dir_ = pass_dir;
-            base_lat = lead_lat + pass_dir * 2.6;           // a car width (1.9 m) plus 0.7 m between the cars
+            const double pass_offset = wreck_bypass ? std::min(3.1, std::max(room_l, room_r) - 1.2) : 2.6;
+            base_lat = lead_lat + pass_dir * pass_offset;   // clear lateral corridor beside rival or dead wreck
             racecraft_lat = true;
             avoid_ = 0.0;
-            // Only outrun the car-following limit once a full car width beside it (cars 1.9 m wide): until then the
-            // following logic (gap, closing speed) keeps us off its bumper while we pull out.
-            const bool clear_beside = std::abs(pr.lateral - lead_lat) > 2.1;
+            // Only outrun the car-following limit once clear laterally, or keep rolling while steering out early for a wreck.
+            const bool clear_beside = std::abs(pr.lateral - lead_lat) > 2.05;
             if (clear_beside) {
-                target = std::max(target, std::min(route_v, std::max(lead_speed, v) + 4.5));
+                target = std::max(target, std::min(route_v, std::max(lead_speed, v) + 5.0));
+                braking_for_traffic = false;
+            } else if (wreck_bypass && lead_gap > 8.0) {
+                target = std::max(target, std::min(route_v, std::max(14.0, v * 0.80)));
                 braking_for_traffic = false;
             } else if (lead_gap > 9.0 && !braking_for_traffic) {
                 target = std::max(target, std::min(route_v, v));   // pulling out from well back: hold speed
@@ -456,23 +482,29 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         else if (!trouble) grip_scale = std::min(1.0, grip_scale + 0.004 * dt);
     }
 
-    // ---- recovery: stuck against a wall / wreck -> reverse for a moment
+    // ---- recovery: stuck against a wall / wreck / traffic pileup -> reverse cleanly toward road center
     if (recovering) {
         reverse_t_ -= dt;
-        out.raw.throttle = 0.6;
+        out.raw.throttle = 0.58;
         out.raw.brake = 0;
-        out.raw.steer = -out.raw.steer;          // back out the other way
+        // Turn tail toward the edge so nose swings back toward open road center (avoids wall pinballing)
+        out.raw.steer = std::abs(pr.lateral) > 0.6 ? clamp(sign(pr.lateral) * 0.78, -1.0, 1.0) : -out.raw.steer;
         if (reverse_t_ <= 0) {
             recovering = false;
+            // Bias bypass lane toward the open side of the track on resume
+            avoid_ = clamp((pr.lateral >= 0.0 ? -2.4 : 2.4), -3.5, 3.5);
             out.gear_request = 2;
         }
         return out;
     }
-    if (std::abs(v) < 0.7 && out.raw.throttle > 0.3 && !braking_for_traffic) stuck_t_ += dt;
+    // Count stalled time BOTH when pinned against walls AND when deadlocked nose-to-tail behind a wreck
+    const bool pinned_wall = (std::abs(v) < 0.7 && out.raw.throttle > 0.3 && !braking_for_traffic);
+    const bool deadlocked_behind_wreck = (std::abs(v) < 0.6 && braking_for_traffic && p.gap < 10.0 && p.v_other < 1.0);
+    if (pinned_wall || deadlocked_behind_wreck) stuck_t_ += dt;
     else stuck_t_ = 0;
-    if (stuck_t_ > 2.0) {
+    if (stuck_t_ > (deadlocked_behind_wreck ? 2.2 : 1.8)) {
         recovering = true;
-        reverse_t_ = 1.6;
+        reverse_t_ = deadlocked_behind_wreck ? 1.15 : 1.5;
         stuck_t_ = 0;
         out.gear_request = 0;
     }

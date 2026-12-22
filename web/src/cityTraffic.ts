@@ -10,7 +10,7 @@ import { TrafficSim } from './trafficSim';
 import type { RoadGraph } from './roadGraph';
 import type { PhysicsWorld } from './physics/world';
 import { TrafficCollision, type TrafficVfxHooks } from './trafficCollision';
-import { SharedDamageVfx } from './vehicleDamage';
+import { SharedDamageVfx, type RoadObstacle } from './vehicleDamage';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
 /** 4 verified CC-BY 4.0 sports traffic archetypes + Comrade1280 CC-BY 4.0 everyday passenger & civic vehicle packs. */
@@ -367,7 +367,7 @@ export class CityTraffic {
    * Advance the cars by dt seconds and write them into the instances. `playerX`, `playerZ` are three.js world coordinates; the street graph's frame is the core frame
    * (x east, y north), which is (x, -z) here.
    */
-  update(dt: number, playerX: number, playerZ: number) {
+  update(dt: number, playerX: number, playerZ: number, dynamicObstacles?: readonly { x: number; y: number; vx: number; vy: number }[]) {
     const t0 = performance.now();
     let vx = 0, vy = 0;
     if (dt > 0 && this.prev.set) {
@@ -378,7 +378,7 @@ export class CityTraffic {
     this.prev.x = playerX; this.prev.z = playerZ; this.prev.set = true;
     const player = { x: playerX, y: -playerZ, vx, vy };
     if (!this.started && this.sim.count > 0) { this.started = true; this.sim.reset(player); }   // the first frame with traffic fills the street at once
-    this.sim.update(dt, player);
+    this.sim.update(dt, player, dynamicObstacles);
     this.collision?.sync(playerX, playerZ, dt);
     this.write(playerX, playerZ);
     this.lastUpdateMs = performance.now() - t0 || 1e-3;
@@ -486,6 +486,43 @@ export class CityTraffic {
   /** every physics step, after it: the player's collisions with the cars */
   afterStep(playerCollider: RAPIER.Collider, playerBody: RAPIER.RigidBody, preV: { x: number; y: number; z: number }, preW: { x: number; y: number; z: number }): boolean {
     return this.collision?.afterStep(playerCollider, playerBody, preV, preW) ?? false;
+  }
+
+  private readonly obsBuf: RoadObstacle[] = [];
+
+  /** Zero-allocation list of active civilian traffic cars near (nearX, nearZ) so AI racers & police avoid them cleanly. */
+  obstacleList(nearX: number, nearZ: number, maxDistM = 185): readonly RoadObstacle[] {
+    const out = this.obsBuf;
+    let count = 0;
+    if (!this.group.visible) {
+      out.length = 0;
+      return out;
+    }
+    const maxD2 = maxDistM * maxDistM;
+    const A = this.sim.agents;
+    for (let i = 0; i < A.length; i++) {
+      const a = A[i];
+      const dyn = this.collision?.poseOf(a) ?? null;
+      const x = dyn ? dyn.x : a.x;
+      const z = dyn ? dyn.z : -a.y;
+      const dx = x - nearX, dz = z - nearZ;
+      if (dx * dx + dz * dz > maxD2) continue;
+      let slot = out[count];
+      if (!slot) {
+        slot = { x: 0, z: 0, v: 0, lat: Number.NaN, radius: 1.25, isCop: false, isBlock: false };
+        out[count] = slot;
+      }
+      slot.x = x;
+      slot.z = z;
+      slot.v = dyn ? 0 : a.v;
+      slot.lat = Number.NaN;
+      slot.radius = Math.max(1.1, a.width * 0.62);
+      slot.isCop = false;
+      slot.isBlock = !!dyn || a.v < 1.2;
+      count++;
+    }
+    out.length = count;
+    return out;
   }
 
   /** cars drawn right now */
