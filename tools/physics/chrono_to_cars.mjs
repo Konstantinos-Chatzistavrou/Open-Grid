@@ -57,7 +57,8 @@ for (const v of VEHICLES) {
   const tireJson = load(v.tire);
   const R = tir.UNLOADED_RADIUS;
   const front = axles[0], rear = axles[1];
-  const xf = front.a['Suspension Location'][0], xr = rear.a['Suspension Location'][0];
+  // the wheel centre is the spindle, which sits at its own x offset inside the suspension file (HMMWV and Patrol: about 4 cm either side)
+  const xf = front.a['Suspension Location'][0] + front.susp.Spindle.COM[0], xr = rear.a['Suspension Location'][0] + rear.susp.Spindle.COM[0];
   // height of the wheel centre above the chassis frame per axle; the chassis frame must sit at one height over both
   const zw = axles.map((x) => x.a['Suspension Location'][2] + x.susp.Spindle.COM[2]);
   const hRef = axles.map((_, i) => R - zw[i]);
@@ -70,7 +71,7 @@ for (const v of VEHICLES) {
     const sx = ax.a['Suspension Location'][0], sz = ax.a['Suspension Location'][2];
     for (const side of [1, -1]) {
       const mw = ax.wheel.Mass + tireJson.Mass;
-      parts.push({ m: mw, x: sx, y: side * ax.susp.Spindle.COM[1], z: R, I: [ax.wheel.Inertia[0] + tireJson.Inertia[0], ax.wheel.Inertia[1] + tireJson.Inertia[1], ax.wheel.Inertia[2] + tireJson.Inertia[2]] });
+      parts.push({ m: mw, x: sx + ax.susp.Spindle.COM[0], y: side * ax.susp.Spindle.COM[1], z: R, I: [ax.wheel.Inertia[0] + tireJson.Inertia[0], ax.wheel.Inertia[1] + tireJson.Inertia[1], ax.wheel.Inertia[2] + tireJson.Inertia[2]] });
       for (const k of ['Spindle', 'Upright', 'Upper Control Arm', 'Lower Control Arm']) {
         const p = ax.susp[k]; if (!p?.Mass) continue;
         parts.push({ m: p.Mass, x: sx + p.COM[0], y: side * p.COM[1], z: href + sz + p.COM[2], I: [0, 0, 0] });
