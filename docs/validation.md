@@ -49,6 +49,23 @@ Sources for the real car: [VW US Press Release](https://media.vw.com/releases/34
 [UltimateSpecs 230 PS PP](https://www.ultimatespecs.com/car-specs/Volkswagen/65179/Volkswagen-Golf-7-GTI-Performance-20-TSI-230HP-.html),
 [ZePerfs](https://zeperfs.com/en/fiche4572-vw-golf-vii-gti-performance.htm).
 
+### Third reference benchmark: 2019–2024 Mazda MX-5 ND2 (2.0L 181 hp 6MT, full player physics ON)
+
+To prepare a direct head-to-head 3-way benchmark against **Gran Turismo 7**, **Assetto Corsa**, and a real
+instrumented track log on a car shared by all three sims, `data/reference/mx5_nd_benchmark.json`
+(`validation_p18_mx5_nd_benchmark`) models the 2019–2024 **Mazda MX-5 Miata ND2 Club 6MT** strictly from published
+Mazda OEM specs + US EPA MY 2019–2024 Test Car List road-load/gearing (`1,062 kg`, `135 kW / 205 Nm`, exact 6MT
+ratios `5.087..1.000`, `2.866` final drive, `CdA = 0.638 m²`), tested with the **full player physics stack ON**:
+
+| test | Mazda MX-5 ND2 (published) | Open Grid (player physics ON) | result |
+|---|---|---|---|
+| 0–60 mph, 1 ft rollout | 5.7–6.0 s (C&D / MT / Edmunds) | **5.89 s** | pass |
+| 60–0 mph, full brake, ABS | 32.3 m (MT), 33.5 m (Edmunds) | **33.11 m** | pass |
+| skidpad, 300 ft circle | 0.93 g (MT), 0.94 g (C&D) | **0.935 g** | pass |
+| body roll gradient @ 0.5 g | playful soft street roadster | **2.76 deg/g** | pass |
+| ISO 7401 step-steer (80 km/h) | quick roadster turn-in | **t90 = 0.185 s** (1.15× overshoot) | pass |
+| 65 mph highway cruise | EPA 48.6 MPG unadj / 34 label | **5.55 L/100 km (42.4 MPG)** | pass |
+
 **Method** (`core/tests/test_reference.cpp`): flat dry asphalt, 15 °C, sea level, a scripted driver. 0-60 mph is
 timed the US-magazine way, from 1 ft of rollout, with a manual gearbox and a human-speed shift (0.35 s) and a launch
 that feeds the clutch against tyre slip. 60-0 mph is a full brake pedal with ABS from a settled car. The skidpad is
@@ -98,18 +115,19 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   incline**: **0.00005 m** creep over 3 s and **0.00059 m/s** peak jitter.
 
 ### Layer 2 — Whole-Vehicle Side-by-Side vs Project Chrono 10 (BSD-3)
-- **ISO 4138 Constant-Radius Circle (`layer2_chrono_iso4138`, R = 100 m, shared `.tir` & chassis files)**:
+- **ISO 4138 Constant-Radius Circle (`layer2_chrono_iso4138` rigid default + `layer2_chrono_iso4138_player_physics` full player stack ON, R = 100 m, shared `.tir` & chassis files)**:
 
-  | car | K_us core / Chrono | roll gradient rigid / series-tyre / Chrono | β at 0.5 g core / Chrono | limit a_y core / Chrono |
+  | car | K_us rigid / **player ON** / Chrono | roll gradient rigid / **player ON** / Chrono | β at 0.5 g rigid / **player ON** / Chrono | limit a_y rigid / **player ON** / Chrono |
   |---|---|---|---|---|
-  | Audi | 0.64 / 0.57 deg/g | 1.57 / **2.42** / 2.63 deg/g (**0.92×** series) | -1.37 / -1.93° | 0.767 / 0.831 g (0.92×) |
-  | HMMWV | 4.36 / 5.53 deg/g | 1.15 / — / 2.79 deg/g | -3.63 / -4.20° | 0.544 / 0.692 g (0.79×) |
-  | Nissan Patrol | 0.62 / 0.18 deg/g | 0.49 / — / 1.01 deg/g | -0.60 / -0.67° | 0.854 / 0.922 g (0.93×) |
+  | Audi | 0.64 / **0.91** / 0.57 deg/g | 1.57 (60%) / **2.41 (92%)** / 2.63 deg/g | -1.37 / **-1.67** / -1.93° | 0.767 / **0.754 (91%)** / 0.831 g |
+  | HMMWV | 4.36 / **4.27** / 5.53 deg/g | 1.15 (41%) / **1.27 (46%)** / 2.79 deg/g | -3.63 / **-3.62** / -4.20° | 0.544 / **0.544 (79%)** / 0.692 g |
+  | Nissan Patrol | 0.62 / **0.80** / 0.18 deg/g | 0.49 (49%) / **0.74 (73%)** / 1.01 deg/g | -0.60 / **-0.63** / -0.67° | 0.854 / **0.844 (92%)** / 0.922 g |
 
-  Enabling `chassis_dynamics().series_tire_compliance_enabled = true` puts the tyre's vertical spring in series with
-  the suspension wheel rate and closes the Audi roll-gradient gap from `1.57 deg/g` (`0.60×`) to **`2.42 deg/g`
-  (`0.919×` of Project Chrono 10's `2.63 deg/g`)**, asserted in `validation_p16_layer2_chrono_transients_and_r2`.
-  FED-Alpha is additionally verified in `validation_oracle_chrono`.
+  `layer2_chrono_iso4138_player_physics` runs in CI with the exact player feature stack (`enable_game_models()`,
+  matching `web/wasm/bridge.cpp` and `UOpenGridVehicleComponent::ApplyFeatureFlags()`): `series_tire_compliance_enabled`
+  closes body roll from **60% → 92%** (Audi), **49% → 73%** (Patrol), and **41% → 46%** (HMMWV), and moves sideslip
+  `β@0.5g` closer to Chrono on both Audi and Patrol. The `+0.18–0.27 deg/g` rise in `K_us` is physical roll-camber
+  understeer from the larger body roll angle. FED-Alpha is additionally verified in `validation_oracle_chrono`.
 - **Multi-Manoeuvre Project Chrono 10 Waveform-for-Waveform Transients (`validation_layer2_chrono_transients_waveform`, `data/reference/chrono-layer2/transients.json`)**:
   Replays the **exact 25 Hz open-loop steering waveforms captured offline in PyChrono 10.0.0** (`tools/physics/chrono_layer2/transients.py`, BSD-3) on the exact same Chrono chassis & Pac02 `.tir` files (`series_tire_compliance_enabled = true`, passive/ESC-OFF):
 
