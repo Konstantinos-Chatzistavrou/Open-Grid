@@ -320,9 +320,9 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         if (length(o.position - s.position) > 14.0) continue;
         const Route::Projection op = route_.project(o.position, hint_);
         const double ds = route_.delta(pr.s, op.s);
-        if (ds < -6.2 || ds > 6.5) continue;
+        if (ds < -6.5 || ds > 7.5) continue;
         const double dlat = op.lateral - pr.lateral;
-        const double sep = 0.5 * (1.9 + o.width) + 0.30;
+        const double sep = 0.5 * (1.9 + o.width) + 0.45;
         if (dlat >= 0.0 && dlat < sep + 2.6) {
             car_left = true;
             safe_left_bound = std::min(safe_left_bound, op.lateral - sep);
@@ -425,9 +425,9 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             racecraft_lat = true;
             avoid_ = 0.0;
             // Only outrun the car-following limit once clear laterally, or keep rolling while steering out early for a wreck.
-            const bool clear_beside = std::abs(pr.lateral - lead_lat) > 2.05;
+            const bool clear_beside = std::abs(pr.lateral - lead_lat) > 2.1;
             if (clear_beside) {
-                target = std::max(target, std::min(route_v, std::max(lead_speed, v) + 5.0));
+                target = std::max(target, std::min(route_v, std::max(lead_speed, v) + 4.5));
                 braking_for_traffic = false;
             } else if (wreck_bypass && lead_gap > 8.0) {
                 target = std::max(target, std::min(route_v, std::max(14.0, v * 0.80)));
@@ -472,7 +472,7 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
 
         // Hold passing lane while clearing a car alongside
         if (!tucking_slipstream && !slingshot_passing && !defending_inside && has_alongside) {
-            base_lat = alongside_lat + (pr.lateral >= alongside_lat ? 1.0 : -1.0) * 2.2;
+            base_lat = alongside_lat + (pr.lateral >= alongside_lat ? 1.0 : -1.0) * 2.35;
             racecraft_lat = true;
         }
 
@@ -606,9 +606,12 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         delta = std::atan(cfg_.wheelbase * line_.curvature(pr.s + 0.15 * vf)) - (1.0 - slide) * psi_e
               - std::atan(1.5 * e_line / (vf + 5.0)) + 1.2 * beta * slide;
     } else {
-        // Track curvature feed-forward + active countersteer during overtakes, Frenet evasions & wet-line shifts
-        const double ff_curv = std::atan(cfg_.wheelbase * route_.at(pr.s + 0.12 * std::max(v, 0.0)).curvature);
-        delta = 0.65 * delta + 0.35 * ff_curv;
+        // Keep full pure-pursuit lateral authority during overtakes/evasions; only blend curvature feed-forward
+        // during wet Frenet evasions in corners, and always apply active countersteer in a slide.
+        if (frenet_evasion_active && weather_speed_scale < 0.92 && std::abs(here_bounds.curvature) > 0.005) {
+            const double ff_curv = std::atan(cfg_.wheelbase * route_.at(pr.s + 0.12 * std::max(v, 0.0)).curvature);
+            delta = 0.72 * delta + 0.28 * ff_curv;
+        }
         if (slide > 0.0) {
             delta = delta * (1.0 - 0.65 * slide) + 1.2 * beta * slide;
         }
