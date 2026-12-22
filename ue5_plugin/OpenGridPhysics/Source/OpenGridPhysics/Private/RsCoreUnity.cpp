@@ -29,6 +29,7 @@ THIRD_PARTY_INCLUDES_START
 #include "src/cluster.cpp"
 #include "src/race.cpp"
 #include "src/setup.cpp"
+#include "src/mmm.cpp"
 #include "src/cops.cpp"
 #include "src/authority.cpp"
 #include "src/gameplay.cpp"
