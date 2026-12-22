@@ -46,9 +46,28 @@
 
 ### 🎮 [PLAY OPEN GRID IN YOUR BROWSER ON ITCH.IO](https://konstantinos-ch.itch.io/open-grid)
 
+> **Open-Grid is an open-source (`Apache-2.0`) 400 Hz C++20 vehicle physics core — unified modal tyre belt, 4×4 brush contact patch, 5-node WLF thermals, 3D hardpoint kinematics, and 112-channel MoTeC `.ld` telemetry — zero heap allocations, `0.16 ms` for 8 cars, verified on every push by 213 automated tests against Project Chrono 10, MFeval 4.3.1, real telemetry, and 27,077 US EPA vehicles.**
+
 <p align="center">
-  <em>Open-source, non-profit street &amp; circuit racing simulator built around an engine-independent <strong>C++20 vehicle physics core (<code>core/</code>)</strong> targeting <strong>Unreal Engine 5.8</strong> natively, with a playable <strong>WebGPU + WebAssembly</strong> browser build (<code>web/</code>) and a <strong>100% free Cloudflare Workers + D1</strong> competitive online network (<code>cloud/</code>).</em>
+  <em>Engine-independent <strong>C++20 physics core (<code>core/</code>)</strong> targeting <strong>Unreal Engine 5.8</strong> natively, with a playable <strong>WebGPU + WebAssembly</strong> browser client (<code>web/</code>) and a <strong>free Cloudflare Workers + D1</strong> competitive online network (<code>cloud/</code>).</em>
 </p>
+
+## Why Engineers & Sim Racers Look Twice (Reproducible Evidence)
+
+Every claim below is enforced automatically in [CI](.github/workflows/ci.yml) on Linux (GCC Release + ASan/UBSan) and Windows (MSVC) — reproduce all 213 tests locally with `cmake -S core -B core/build -DCMAKE_BUILD_TYPE=Release && cmake --build core/build -j && ctest --test-dir core/build`.
+
+| Verification Pillar | Measured Result (Live on `main`) | Reference & Reproducible Test |
+|---|---|---|
+| **Tyre Solver Math** | **`0.00e+00`** rel error vs BSD-3 **MFeval 4.3.1** (393 MF52/61/62 cases); **`0.000%` RMSE** vs **VDSim**; `0.0000 N/Nm` L/R symmetry across 25 cars | `validation_oracle_opentire`, `tire_symmetry` · [validation.md](docs/validation.md) |
+| **Sim-to-Sim vs Project Chrono 10** | **`r = 0.847–0.997`** 25 Hz waveform parity across ISO 7401 step-steer, FMVSS 126 sine-with-dwell & ISO 3888-2 lane change (Audi, Patrol, HMMWV); Audi body roll **92%** of Chrono with player physics ON | `validation_layer2_chrono_transients_waveform`, `layer2_chrono_iso4138_player_physics` |
+| **3 Real Production Cars (RWD / FWD / Roadster)** | **Corvette C7 Z51 class**: `3.90 s` 0–60, `31.2 m` 60–0, `1.032 g` skidpad · **VW Golf GTI Mk7**: `5.75 s`, `33.2 m`, `0.962 g` · **Mazda MX-5 ND2** (player stack ON): `5.89 s`, `33.1 m`, `0.935 g` | `reference`, `reference_fwd`, `validation_p18_mx5_nd_benchmark` |
+| **Real Telemetry & Regulatory Tests** | MIT **`comma2k19`** 3-ch highway replay (`yaw 0.0033 rad/s`, `ay 0.39 m/s²`, `speed 0.51 m/s`), Apache-2.0 **Traqmate** Portland G-G, US Gov **NHTSA NCAP Fishhook** (`0.000 s` lift), **ISO 3888-2** (`72 & 77 km/h`), **ADAC / UNECE R117** wet braking & aquaplaning (`79.7 km/h` 7 mm float) | `validation_p9_*`, `validation_iso3888_and_fmvss`, `adac_braking` |
+| **US EPA Fuel & Road-Load Catalog** | **27,077** SHA-256-verified production cars (MY 2000–2027, 105 makes, US Gov Public Domain); **25/25** shipped cars pass 65 mph cruise inside EPA class bands | `validation_p17_all_cars_epa_fuel_and_sources` · [reference_sources_audit.md](docs/reference_sources_audit.md) |
+| **400 Hz Speed & Determinism** | **`0.16 ms`/tick** (8 cars) / **`0.49 ms`/tick** (24 cars), **0** hot-loop heap allocations, bit-exact 1T vs 4T & Native ↔ WASM parity, `0.00005 m` creep on 10° hill-hold | `validation_p7_islands_and_scaling`, `validation_p7_wasm_parity_and_perf`, `validation_zero_alloc` |
+| **Published Plots & Provenance** | **22/22** automated source & licence audits (`verify_all_sources.py`); LGPL validation tracks strictly isolated from UE 5.8 staging | [Milliken Diagrams](docs/validation/mmm/) · [MoTeC 200 Hz Audit](docs/validation/motec_audit/motec_audit_report.md) · [Sources Audit](docs/reference_sources_audit.md) |
+| **Honest Remaining Gaps** | Subjective direct-drive wheel FFB feel sign-off (**[Issue #4](https://github.com/Konstantinos-Chatzistavrou/Open-Grid/issues/4)**) and a real-car track-log 3-way run vs GT7 & Assetto Corsa (MX-5 ND2 config ready) | [docs/testing_program.md](docs/testing_program.md) · [docs/physics-data-gaps.md](docs/physics-data-gaps.md) |
+
+---
 
 <p align="center">
   <a href="https://open-grid.racing/">
@@ -88,8 +107,8 @@ Desktop Chrome or Edge recommended (keyboard, controller, or force-feedback whee
 
 | Pillar | What Is Shipped Today |
 |---|---|
-| **C++20 Physics Core (`core/`)** | Engine-independent `rs_core` (131 CTests, GCC + MSVC + WASM): Pacejka Magic Formula tyres (MF 5.2 base + MF 6.1/6.2 extensions, fitted PAC2002 data; fixed 400 Hz step by default, 1000 / 360 / 240 Hz supported) with 24-node deformable carcass ring, 3-zone tyre thermals & pressure, 16-point contact patch, explicit 3D double-wishbone/MacPherson suspension kinematics, per-car transmissions (`manual`, `dct`, `auto_tc`, `sequential`), physics-up Controller Steering Filter (`Off/Sim/Assisted`, wheels always 1:1) & Corner Braking Assist (`Off/Low/High`), driveline torsional compliance, aero/active aero (DRS & airbrake on declared cars), brake thermals/boil, fuel load, dynamic weather, per-panel crash damage, FIA Race Control (`race_control.cpp`), server-authoritative anti-cheat (`authority.cpp`), and Neural Driver + Frenet quintic race AI (`125/125` laps on track across all 25 cars × 5 circuits). See **[docs/physics.md](docs/physics.md)** and **[docs/validation.md](docs/validation.md)**. |
-| **Unreal Engine 5.8 Target (`ue5/`, `ue5_plugin/`)** | Native `OpenGridPhysics` plugin (`UOpenGridVehicleComponent`, `AsyncVehicleBridge` @ 400–1000 Hz, single-unit `RsCoreUnity.cpp` verified on Windows MSVC every push), `AOpenGridCarPawn`, customization/damage/MetaSound/race/online C++ components, 1-click Editor importer (`tools/ue5/ue5_import_all.py`), 3D Tokyo Night LUTs, and Nanite high-poly car & 14-part modular GLB exporters. See **[docs/ue5_roadmap.md](docs/ue5_roadmap.md)** and **[docs/ue5_first_session.md](docs/ue5_first_session.md)**. |
+| **C++20 Physics Core (`core/`)** | Engine-independent `rs_core` (**213 CTests**, GCC Release + ASan/UBSan + Windows MSVC + WASM): Pacejka Magic Formula tyres (MF 5.2 / 6.1 / 6.2, fitted PAC2002 data; fixed 400 Hz default, 1000 / 360 / 240 Hz supported) with **unified modal flexible belt + 64-bin circumferential tread buffer** (flat spots, cold graining, thermal blistering, marble pickup), **4×4 brush contact patch**, **5-node WLF/Stribeck thermals** (flash skin, I/M/O surface, carcass, brake-heated rim, ideal-gas cavity pressure), series tyre compliance, explicit 3D double-wishbone/MacPherson kinematics + elastokinematics + heave springs, 4D ride-height aero + multi-car dirty-air wake, 4-node thermal brake skin/fade/boil, 2D dynamic wet-line inversion & drainage, per-car transmissions (`manual`, `dct`, `auto_tc`, `sequential`), driveline torsional compliance, deterministic multi-car Replay/Ghost (`.ogreplay`), 112-channel **MoTeC i2 Pro (`.ld`)** export, FIA Race Control (`race_control.cpp`), reactive IDM/MOBIL traffic AI, 360° pack racecraft AI (`125/125` laps on track across 25 cars × 5 circuits), and C-API + Python Gymnasium RL wrapper. See **[docs/physics.md](docs/physics.md)**, **[docs/validation.md](docs/validation.md)**, and **[docs/reference_sources_audit.md](docs/reference_sources_audit.md)**. |
+| **Unreal Engine 5.8 Target (`ue5/`, `ue5_plugin/`)** | Native `OpenGridPhysics` plugin (`UOpenGridVehicleComponent`, `AsyncVehicleBridge` @ 400–1000 Hz, Win64 400 Hz DirectInput FFB driver `OpenGridFfbDevice`, single-unit `RsCoreUnity.cpp` verified on Windows MSVC every push), `UOpenGridWorldSubsystem`, `UOpenGridReplaySubsystem`, `UOpenGridTrafficSubsystem`, `UOpenGridWeatherSubsystem`, `OnlineSubsystemSteam` + 50-car `OpenGridServer.Target.cs`, 1-click Editor importer (`tools/ue5/ue5_import_all.py`), SFX & VHF pit-radio voice pack pipeline, and Nanite modular GLB exporters. See **[docs/ue5_roadmap.md](docs/ue5_roadmap.md)**, **[docs/ue5_first_session.md](docs/ue5_first_session.md)**, and **[docs/ue5_cloud_weekend_runbook.md](docs/ue5_cloud_weekend_runbook.md)**. |
 | **WebGPU Browser Build (`web/`)** | Three.js r187 (WebGPU with automatic WebGL 2 fallback), MRT GTAO + TRAA, localized wet-asphalt reflections & scalable GPU rain, Rapier 3D rigid bodies, WebAssembly `rs_core.wasm`, 24 modular de-branded cars (real hinged doors/hoods/trunks + contoured liners & engine bays), 1:1 real-scale cities & mountain passes (NYC Midtown, Tokyo, London, Paris, LA, Crete Imbros Pass) with CC-BY 4.0 iconic landmarks & Poly Haven 3D photogrammetry, realistic illegal street-racing police AI, copyright-free in-car radio, 2-player local Split-Screen, Walkable Garage with skeletal human avatar, CS2-style live Auction House, minimal zero-overlap desktop & mobile HUD, 4K Photo Mode (`[P]`), 5-minute Cinematic Replay (`[T]`), and client-side Race Spotter. |
 | **Live A/B Audio Engine** | Switch live in **Settings** or **Garage** between **43 ear-verified real recorded CC BY 3.0 supercar stems** (Corvette Z06, Mustang, Ferrari 458/F12/812, GT3, Huracán, GT-R, Supra, RX-7, etc.) and our **Thermodynamic Engine-Sim + 192-Tap Exhaust Muffler IR** WebAssembly synth (`engine_audio.cpp`), plus UE 5.8 MetaSound stems (`docs/ue5_audio_metasounds.md`). |
 | **Community Online Network (`cloud/`)** | Live at `https://opengrid.opengrid-racing.workers.dev` (custom domain ready: `api.open-grid.racing`) on Cloudflare Workers + D1 + Durable Objects (**100% free & ad-free, best-effort** on the Cloudflare free plan — zero paywalls, zero trials; optional support on **[Patreon](https://www.patreon.com/Open_Grid)**). Features real Email+Password PBKDF2-SHA256 & Google/GitHub/Discord OAuth2 login, automated Glicko-2 Driver Rating (DR), Fault-Aware Safety Rating (SR `0.00–4.99` with `0x Victim Shield`), License Ladder (`R → PRO`), Scheduled Community SOF Splits, Seasonal Championships (best 8 of 12 rounds), Season Disconnect Jokers, Global Hotlap Leaderboards, Endurance Teams, Hosted Private Leagues, PeerJS WebRTC P2P voice chat, and a free automated GitHub Actions C++20 deterministic replay verifier (`opengrid_replay_verifier`). See **[cloud/README.md](cloud/README.md)**. |
@@ -219,17 +238,21 @@ Every push and scheduled run validates the codebase automatically:
 
 | Workflow | Schedule | What It Verifies |
 |---|---|---|
-| **[ci.yml](.github/workflows/ci.yml)** | Every push & PR | GCC C++20 Release (128 CTests) · GCC `-O1` ASan+UBSan · Windows MSVC Release + UE 5.8 single-unit `RsCoreUnity.cpp` compile · Car physics/anti-cheat validator · Licence ledgers · Powertrain/aero/inertia/torque/Chrono/brake/track physics references · `open-grid-physics` package tests · WebGPU `tsc && vite build` · Cloudflare Worker `tsc`, `test:pace` (17 checks), `test:competitive` (11 checks). |
-| **[nightly_asan_o0.yml](.github/workflows/nightly_asan_o0.yml)** | Nightly `03:00 UTC` | Unoptimized **`-O0 -g` ASan + UBSan** build across all 128 CTests to catch edge cases that `-O1` can mask or report differently. |
-| **[weekly_full_fleet.yml](.github/workflows/weekly_full_fleet.yml)** | Weekly Sun `04:00 UTC` | Full 25-car fleet across all 5 real circuits (`125 laps`) under **`RS_ALL_CARS=1`** and **`RS_ALL_CARS=1 RS_GAME_MODELS=1`** (plus diagnostic tracking of the known Kestrel dog-box shift-cut check). |
+| **[ci.yml](.github/workflows/ci.yml)** | Every push & PR | GCC C++20 Release (**213 CTests**) · GCC `-O1` ASan+UBSan (**213 CTests**) · Windows MSVC Release (**213 CTests**) + UE 5.8 single-unit `RsCoreUnity.cpp` compile · Master 22-source provenance & licence verifier (`verify_all_sources.py`) · PyChrono 10 Layer 2 steady & transient waveform parity · Car physics/anti-cheat validator · `open-grid-physics` package tests · WebGPU `tsc && vite build` · Cloudflare Worker `tsc`, `test:pace` (17 checks), `test:competitive` (11 checks). |
+| **[nightly_asan_o0.yml](.github/workflows/nightly_asan_o0.yml)** | Nightly `03:00 UTC` | Unoptimized **`-O0 -g` ASan + UBSan** build across all 213 CTests to catch edge cases that `-O1` can mask or report differently. |
+| **[weekly_full_fleet.yml](.github/workflows/weekly_full_fleet.yml)** | Weekly Sun `04:00 UTC` | Full 25-car fleet across all 5 real circuits (`125 laps`) under **`RS_ALL_CARS=1`** and **`RS_ALL_CARS=1 RS_GAME_MODELS=1`**. |
 | **[replay_verifier.yml](.github/workflows/replay_verifier.yml)** | Every 30 min (when configured) | Builds headless C++20 `opengrid_replay_verifier` and audits pending ranked race replays from Cloudflare D1 (`AuthorityServerSim` + `AntiBotAnalyzer`). |
 
 ### Validation Snapshot
 
-- **Corvette C7 Z51 baseline** (checked every push): 0–60 mph `3.95 s` (real `3.8–3.9 s`), 60–0 mph `32.5 m` (real `31.7–32.6 m`), skidpad `1.00 g` (real `1.03–1.11 g`), top speed `291 km/h` (real `~290`). WASM reproduces native results.
-- **Tornado GT3 calibration**: quasi-steady lap within `+4.3%` (Spa) and `+1.1%` (Brands Hatch GP) of real GT3 qualifying references (`data/physics/gt3-lap-references.json`).
-- **Full fleet AI**: `125/125` laps complete on-track (`RS_ALL_CARS=1`, 25 cars × 5 circuits).
-- Full methodology, citations, and explicit uncalibrated areas (tyre stint wear/blistering, physical FFB hardware): **[docs/physics.md](docs/physics.md)** & **[docs/validation.md](docs/validation.md)**.
+- **Three published production-car benchmarks** (tightened bands, checked every push):
+  - **Vela GT vs Corvette C7 Z51**: `0–60` **3.90 s** (`3.8–3.9`), `60–0` **31.2 m** (`31.1–32.6`), skidpad **1.032 g** (`1.03–1.11`), top speed **291 km/h** (`~290`).
+  - **Mistra 200T vs VW Golf GTI Mk7 PP (FWD)**: `0–60` **5.75 s** (`5.6–6.1`), `60–0` **33.2 m** (`32.9–34.1`), skidpad **0.962 g** (`0.92–0.96`).
+  - **Mazda MX-5 ND2 (player physics ON)**: `0–60` **5.89 s** (`5.7–6.0`), `60–0` **33.1 m** (`32.3–33.5`), skidpad **0.935 g** (`0.93–0.94`), 65 mph cruise **42.4 MPG**.
+- **Project Chrono 10 Layer 2 parity**: **9/9** transient 25 Hz waveforms (`ISO 7401`, `FMVSS 126`, `ISO 3888-2`) correlate at **`r = 0.847–0.997`** across Audi, HMMWV, and Patrol; Audi body roll closes to **92%** of Chrono with player physics ON.
+- **27,077-car US EPA catalog (MY 2000–2027)** + **22/22** source/licence checks (`validation_p17_verify_all_sources`).
+- **Tornado GT3 calibration**: quasi-steady lap within `+4.3%` (Spa) and `+1.1%` (Brands Hatch GP) of real GT3 qualifying references; **125/125** full-fleet AI laps stay on track (`RS_ALL_CARS=1`).
+- Full tables, plots, citations, and explicit unvalidated gaps: **[docs/validation.md](docs/validation.md)**, **[docs/reference_sources_audit.md](docs/reference_sources_audit.md)**, **[docs/validation/mmm/](docs/validation/mmm/)**, and **[docs/validation/motec_audit/](docs/validation/motec_audit/motec_audit_report.md)**.
 
 ---
 
@@ -237,7 +260,7 @@ Every push and scheduled run validates the codebase automatically:
 
 | Path | Description |
 |---|---|
-| `core/` | Engine-independent C++20 physics, race control, audio DSP, Neural Driver AI, anti-cheat verifier (`opengrid_replay_verifier`), and 131 CTests |
+| `core/` | Engine-independent C++20 physics, race control, audio DSP, Neural Driver AI, anti-cheat verifier (`opengrid_replay_verifier`), and 213 CTests |
 | `ue5/` & `ue5_plugin/` | Unreal Engine 5.8 project shell, `OpenGridPhysics` C++ plugin (`RsCoreUnity.cpp`), pawn/audio/damage/online components |
 | `web/` | Playable browser client: Three.js r187 WebGPU/WebGL 2, Rapier 3D, WASM bridge (`web/wasm/`), PeerJS P2P voice & poses, Race Spotter |
 | `cloud/` | Live Cloudflare Workers + D1 + Durable Objects backend (auth + 2FA TOTP, Google/GitHub/Discord OAuth2, DR/SR, SOF splits, championships, hotlaps, teams, leagues) |
@@ -252,8 +275,8 @@ Every push and scheduled run validates the codebase automatically:
 
 - **[docs/BRAND_IDENTITY.md](docs/BRAND_IDENTITY.md)** — Official brand palette (`#0A0A0A` Carbon Black, `#FF1111` Racing Red, Crisp White, Cool Titanium Gray) & Pit-Wall Motorsport typography (`Barlow Condensed` + `Barlow` + `JetBrains Mono`)
 - **[docs/DESIGN.md](docs/DESIGN.md)** — Master game design & architecture blueprint
-- **[docs/physics.md](docs/physics.md)** & **[docs/validation.md](docs/validation.md)** — Physics equations, game-model flags, validated vs. uncalibrated items
-- **[docs/ue5_roadmap.md](docs/ue5_roadmap.md)** & **[docs/ue5_first_session.md](docs/ue5_first_session.md)** — UE 5.8 migration boundary & 1-click Editor import guide
+- **[docs/physics.md](docs/physics.md)**, **[docs/validation.md](docs/validation.md)** & **[docs/reference_sources_audit.md](docs/reference_sources_audit.md)** — Physics equations, 4-layer validation numbers, PyChrono 10 waveform tables & 22-source licence ledger
+- **[docs/ue5_roadmap.md](docs/ue5_roadmap.md)**, **[docs/ue5_first_session.md](docs/ue5_first_session.md)** & **[docs/ue5_cloud_weekend_runbook.md](docs/ue5_cloud_weekend_runbook.md)** — UE 5.8 migration boundary, 1-click Editor import & Cloud RTX dry-run guide
 - **[docs/ue5_audio_metasounds.md](docs/ue5_audio_metasounds.md)** — MetaSounds patch wiring & 48 kHz/24-bit audio stems
 - **[docs/MODDING.md](docs/MODDING.md)** & **[docs/adding_a_car.md](docs/adding_a_car.md)** — Open car modding pipeline & validator
 - **[cloud/README.md](cloud/README.md)** & **[docs/design/multiplayer-anti-cheat.md](docs/design/multiplayer-anti-cheat.md)** — Online backend API, OAuth2/2FA security, capacity math & anti-cheat
