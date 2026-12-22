@@ -4,7 +4,7 @@ Every external dataset, government benchmark, tyre oracle, real telemetry trace,
 programmatically verified in CI by `validation_p17_verify_all_sources` (`tools/validation/verify_all_sources.py`) and
 `validation_p17_all_cars_epa_fuel_and_sources` (`core/tests/validation/val_p16_validation_closure.cpp`).
 
-Last verified: 2026-12-22 (**22/22** source & license audits PASS, **0** failures).
+Last verified: 2026-12-22 (**26/26** source & license audits PASS, **0** failures).
 
 ## 1. Master Source Verification Ledger
 
@@ -28,6 +28,10 @@ Last verified: 2026-12-22 (**22/22** source & license audits PASS, **0** failure
 | 16 | **TUMFTM Racetrack Database (5 Real Circuits)** | `data/validation/racetrack-database/`, `tracks-extra/` | **5** real circuit centrelines | **LGPL-3.0** | **Validation-only — strictly excluded from UE 5.8 staging** | Verified excluded from `RUNTIME_PATHS` in `tools/ue5/stage_ue5_data.mjs` |
 | 17 | **GT3 Real Qualifying Lap References** | `data/physics/gt3-lap-references.json` | Spa & Brands Hatch GP GT3 refs | Public reference | Validation / calibration | `reference_data_real_tracks` |
 | 18 | **Open-Grid 25 Shipped Cars & Asset Ledgers** | `data/cars/*.json`, `assets_source/masters/` | **25** shipped cars + kit/car ledgers | CC BY-NC 4.0 / CC0 / CC BY | Shipping runtime | `validate_mod.mjs` + `check_licences.mjs` |
+| 19 | **DrivAerML Hybrid RANS-LES CFD Aero Table** | `data/validation/external_benchmarks/drivaerml_500_aero.json` | **484** RANS-LES CFD runs | **CC BY-SA 4.0** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p20_drivaerml_loughborough_aero` + `verify_all_sources.py` |
+| 20 | **Loughborough 25%-Scale DrivAer Wind Tunnel** | `data/validation/external_benchmarks/loughborough_drivaer_wind_tunnel.json` | **24** wind-tunnel balance runs (Estate/Fastback/Notchback) | **CC BY-NC 4.0** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p20_drivaerml_loughborough_aero` + `verify_all_sources.py` |
+| 21 | **US DOE NREL FASTSim / Argonne D3 Powertrains** | `data/validation/external_benchmarks/nrel_fastsim_dyno_powertrains.json` | **10** ICE & EV chassis-dyno efficiency curves | **Apache-2.0** | Validation / reference (safe) | `validation_p20_nrel_argonne_dyno_powertrains` + `verify_all_sources.py` |
+| 22 | **Stanford Corvette Grand Sport PBIR + VeMo 250 km/h Extract** | `data/validation/external_benchmarks/{stanford_corvette_grandsport_20hz,vemo_highspeed_20hz_segment}.csv` | **1,182 + 800** 20 Hz track telemetry rows (data only, zero AGPL code) | **Validation-only** | **Validation-only — strictly excluded from UE 5.8 staging** | `validation_p20_stanford_vemo_highspeed_delta` + `verify_all_sources.py` |
 
 ## 2. How to Use the 27,077-Car EPA Fuel & Road-Load Catalog for Future Cars
 
@@ -45,3 +49,16 @@ When adding any new real-world class car to Open-Grid, query `data/validation/ep
 Every car in `data/cars/` is driven at steady 65 mph (`29.06 m/s`) in top gear by `validation_p17_all_cars_epa_fuel_and_sources` and checked against the real US EPA power-class highway MPG envelope (`<220 kW` p5–p95 `25.1–56.9 MPG`, `220–418 kW` `22.7–43.0 MPG`, `>418 kW` `19.3–32.5 MPG`):
 
 - **25 / 25 cars PASS** (`<350 kW` fleet average **35.7 MPG** vs `>460 kW` supercars average **33.0 MPG**; high-downforce `Tornado GT3` wing drag drops highway cruise to **25.5 MPG / 9.23 L/100 km**).
+
+## 4. Isolation & Non-Ingested External Datasets Policy
+
+Open-Grid's engine code (`core/`) is **Apache-2.0** with **zero GPL/AGPL source code** anywhere in the repository. Validation-only third-party benchmarks (`data/validation/`, including LGPL-3.0 TUMFTM tracks, CC BY-SA DrivAerML, CC BY-NC Loughborough wind-tunnel CSVs, and VeMo telemetry extracts) are **strictly excluded from `tools/ue5/stage_ue5_data.mjs` (`ALLOWLIST`)** so they never enter Unreal Engine 5.8 or shipping runtime builds — enforced automatically on every push by `verify_all_sources.py`.
+
+| Dataset | Source | Status | Policy Note |
+|---|---|---|---|
+| **DrivAerML (`neashton/drivaerml`)** | HuggingFace (`CC BY-SA 4.0`) | **Ingested (validation-only)** | 484 RANS-LES CFD force/geo rows in `data/validation/external_benchmarks/`; excluded from UE 5.8 staging |
+| **Loughborough DrivAer Wind Tunnel (`12881213`)** | Figshare (`CC BY-NC 4.0`) | **Ingested (validation-only)** | 24 physical wind-tunnel balance runs in `data/validation/external_benchmarks/`; excluded from UE 5.8 staging |
+| **US DOE NREL FASTSim / Argonne D3** | `github.com/NREL/fastsim` (`Apache-2.0`) | **Ingested** | 10 DOE/Argonne-calibrated ICE & EV dyno efficiency models |
+| **Stanford Corvette GS + VeMo Telemetry** | `purl.stanford.edu/yf219gg2055` & `VeMo/dataset/` | **Ingested (validation-only, data only)** | Raw telemetry CSV extracts only — **zero AGPL source code**; strictly excluded from UE 5.8 staging |
+| **RACECAR (Indy Autonomous Challenge)** | IAC / ROS2 (NC) | **Not ingested** | Oval Indy open-wheel dataset — outside Open-Grid street/GT3 vehicle scope |
+| **DrivAerNet++ HF raw 3D meshes** | `MoElrefaie/DrivAerNet` (`CC BY-NC 4.0`) | **Not ingested** | Multi-TB 3D meshes unnecessary; `aero_reference.json` already cites CC BY 4.0 paper summary bands |
