@@ -1270,6 +1270,25 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
     FOpenGridCockpitVisualState CockpitVisuals;
 
+    // PR-P23: Modular Garage / Walkable Showroom articulated panels (parity with web/src/garage.ts)
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") bool bDoorFLOpen = false;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") bool bDoorFROpen = false;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") bool bHoodOpen = false;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") bool bTrunkOpen = false;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") float DoorFLOpenAlpha = 0.0f;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") float DoorFROpenAlpha = 0.0f;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") float HoodOpenAlpha = 0.0f;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ShowroomPanels") float TrunkOpenAlpha = 0.0f;
+
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ShowroomPanels") void ToggleDoorFL() { bDoorFLOpen = !bDoorFLOpen; }
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ShowroomPanels") void ToggleDoorFR() { bDoorFROpen = !bDoorFROpen; }
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ShowroomPanels") void ToggleHood() { bHoodOpen = !bHoodOpen; }
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ShowroomPanels") void ToggleTrunk() { bTrunkOpen = !bTrunkOpen; }
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ShowroomPanels") void CloseAllShowroomPanels()
+    {
+        bDoorFLOpen = bDoorFROpen = bHoodOpen = bTrunkOpen = false;
+    }
+
     UPROPERTY(BlueprintAssignable, Category="OpenGrid|Audio")
     FOnBlowOffValveVent OnBlowOffValveVent;
 

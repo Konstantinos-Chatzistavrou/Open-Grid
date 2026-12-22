@@ -45,6 +45,7 @@ import { drawEarly, type BreachSpec, type WallHit } from './scene/nyc/breach';
 import { CarVisual, type CarVisualConfig } from './scene/car';
 import { initLoaders } from './scene/loaders';
 import { CameraRig } from './camera';
+import { WindshieldRainOverlay } from './fx/windshieldRain';
 import { Input } from './input';
 import { Hud } from './hud';
 import { DamageVisuals, DEBRIS_LAYER } from './scene/damage';
@@ -710,6 +711,7 @@ async function main() {
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion();
   const input = new Input();
   const rig = new CameraRig(camera, pw, car.body, core.info.redline);
+  const windshieldRain = new WindshieldRainOverlay();
   try { const cam = localStorage.getItem('nr.cam'); if (cam) rig.setMode(cam as never); } catch { /* blocked */ }
   const hud = new Hud();
   hud.cap = capFps > 0 ? Math.round(capFps) : 0;
@@ -4868,6 +4870,11 @@ async function main() {
         }
       }
     }
+    const cockpitRain01 = Math.max(
+      Math.min(1, (car.out[OUT.weatherRainMmHr] || 0) / 10),
+      worldClock.weather === 'rain' ? 0.72 : 0,
+    );
+    windshieldRain.update(frame, live && !inGarage && !photoMode.active && !replay.active && state !== 'spectate' && rig.mode === 'cockpit', cockpitRain01, Math.abs(car.out[OUT.speed]) * 3.6);
     const tCity = performance.now();
     const activeCarPos = replay.active ? rpPos : state === 'spectate' ? specPos : pos;
     const streamTarget = photoMode.active ? photoMode.focus : activeCarPos;

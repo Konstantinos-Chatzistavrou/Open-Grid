@@ -1050,6 +1050,14 @@ void UOpenGridVehicleComponent::PublishOutputs(const rs::VehicleOutput& Out, con
         CockpitVisuals.DashSpeedKph = CI.dash_speed_kph;
         CockpitVisuals.DashWaterTempC = CI.dash_water_temp_c;
         CockpitVisuals.DashShiftLight = CI.dash_shift_light;
+
+        // PR-P23: Smoothly articulate modular showroom doors/hood/trunk (auto-close above 5 km/h safety interlock)
+        if (SpeedKmh > 5.0f) CloseAllShowroomPanels();
+        const float PanelBlend = 1.0f - FMath::Exp(-static_cast<float>(DtVis) * 6.5f);
+        DoorFLOpenAlpha = FMath::Lerp(DoorFLOpenAlpha, bDoorFLOpen ? 1.0f : 0.0f, PanelBlend);
+        DoorFROpenAlpha = FMath::Lerp(DoorFROpenAlpha, bDoorFROpen ? 1.0f : 0.0f, PanelBlend);
+        HoodOpenAlpha   = FMath::Lerp(HoodOpenAlpha,   bHoodOpen   ? 1.0f : 0.0f, PanelBlend);
+        TrunkOpenAlpha  = FMath::Lerp(TrunkOpenAlpha,  bTrunkOpen  ? 1.0f : 0.0f, PanelBlend);
     }
 
     // Interpolate wheel poses in body-local space between PrevRecord_ and LastRecord_ and transform by the live
