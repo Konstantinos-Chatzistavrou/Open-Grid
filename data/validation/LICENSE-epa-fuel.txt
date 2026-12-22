@@ -1,0 +1,6 @@
+US EPA Test Car List Fuel Economy & Road-Load Catalog (MY 2000-2027)
+
+Source: https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy
+License: US Government work — Public Domain (17 U.S.C. §105).
+Retrieved & SHA-256 verified: 2026-12-22.
+Covers 27077 verified unique production vehicle configurations across 105 makes.

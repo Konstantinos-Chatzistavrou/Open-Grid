@@ -1,0 +1,245 @@
+{
+  "schema": "open-grid-epa-fuel-manifest/1",
+  "generated": "2026-12-22",
+  "license": "Public Domain (US Government work, 17 U.S.C. \u00a7105)",
+  "catalog_file": "data/validation/epa_fuel_catalog.json",
+  "catalog_sha256": "f0161a78bc0743fc95fae905919dc2c2a74a1598225d2f462df681ed53d82bea",
+  "catalog_bytes": 3219674,
+  "summary": {
+    "model_years": [
+      2000,
+      2027
+    ],
+    "source_files": 28,
+    "raw_rows_parsed": 103957,
+    "rejected_stoichiometry": 6,
+    "unique_vehicles": 27077,
+    "unique_makes": 105
+  },
+  "sources": [
+    {
+      "year": 2000,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/00tstcar.csv",
+      "filename": "epa-2000.csv",
+      "sha256": "4b078ef8ef05668d8d3281f8351d371d5029345d847abb9462b9da47985324aa",
+      "raw_rows": 2660,
+      "unique_vehicles": 767
+    },
+    {
+      "year": 2001,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/01tstcar.csv",
+      "filename": "epa-2001.csv",
+      "sha256": "bddfd15036d00c11776981e06bd72b0b8ce1f00bf385631c41d47ac0ac676275",
+      "raw_rows": 2433,
+      "unique_vehicles": 764
+    },
+    {
+      "year": 2002,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/02tstcar.csv",
+      "filename": "epa-2002.csv",
+      "sha256": "2ff2d0e671083e3dbd1962dd4fda8ffc0762bea426ead107087ffa29d799be9b",
+      "raw_rows": 2363,
+      "unique_vehicles": 755
+    },
+    {
+      "year": 2003,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/03tstcar.csv",
+      "filename": "epa-2003.csv",
+      "sha256": "7c7c846b8e064b1200d2f6c21aeac6d0f0629b2fe2c78a5c1f8ba1eca2f74b67",
+      "raw_rows": 2497,
+      "unique_vehicles": 784
+    },
+    {
+      "year": 2004,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/04tstcar.csv",
+      "filename": "epa-2004.csv",
+      "sha256": "0e83e0bd3d7de1c9e92f4527411194b81217a9169da624dec88032f5bfb4a273",
+      "raw_rows": 2489,
+      "unique_vehicles": 843
+    },
+    {
+      "year": 2005,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/05tstcar.csv",
+      "filename": "epa-2005.csv",
+      "sha256": "283cfd442580653bb2bbc16879a7923e1fe6ddbc63dcfea34dd3d7f4e55d1157",
+      "raw_rows": 2666,
+      "unique_vehicles": 889
+    },
+    {
+      "year": 2006,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/06tstcar.csv",
+      "filename": "epa-2006.csv",
+      "sha256": "17fec99cdb025787168f633bd24cce51e6edfe77523eee24a7ff5d56a8286f0e",
+      "raw_rows": 2693,
+      "unique_vehicles": 907
+    },
+    {
+      "year": 2007,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/07tstcar.csv",
+      "filename": "epa-2007.csv",
+      "sha256": "3a633a357954555028e6338f19a7d7e062a06ed6f539342aafd730a5682aaaed",
+      "raw_rows": 2845,
+      "unique_vehicles": 934
+    },
+    {
+      "year": 2008,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/08tstcar.csv",
+      "filename": "epa-2008.csv",
+      "sha256": "889056b6edaadc06b08f7a1adbb38e7a3d64ccce11e7adc00b80844f0b8983c3",
+      "raw_rows": 3015,
+      "unique_vehicles": 1001
+    },
+    {
+      "year": 2009,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/09tstcar.csv",
+      "filename": "epa-2009.csv",
+      "sha256": "30ab52500264b2907d47cf19b72fe89697d2db2d9173d29d864ea78e61b43a69",
+      "raw_rows": 2950,
+      "unique_vehicles": 926
+    },
+    {
+      "year": 2010,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/10tstcar.csv",
+      "filename": "epa-2010.csv",
+      "sha256": "22eacb84af320f7e75a0356b176d6fb35b50789d6483b4e71e679236cda6ba2c",
+      "raw_rows": 3277,
+      "unique_vehicles": 1008
+    },
+    {
+      "year": 2011,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/11tstcar.csv",
+      "filename": "epa-2011.csv",
+      "sha256": "5c2a28190d894678f180c6d17cfdf1a0c748e92ecbfcb4f8afd6f3bfe81faa25",
+      "raw_rows": 3762,
+      "unique_vehicles": 1129
+    },
+    {
+      "year": 2012,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/12tstcar.csv",
+      "filename": "epa-2012.csv",
+      "sha256": "b4167656b3b1cac2d2ef9bbe8ef852eb8dcb762d40688c5a9c9ec22701bcf697",
+      "raw_rows": 4144,
+      "unique_vehicles": 1149
+    },
+    {
+      "year": 2013,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/13tstcar.csv",
+      "filename": "epa-2013.csv",
+      "sha256": "a9b480fc1c1d48b530dc49ee184e5e5155e0f34c0a7658e01f64f6294066be03",
+      "raw_rows": 4261,
+      "unique_vehicles": 1114
+    },
+    {
+      "year": 2014,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/14tstcar.csv",
+      "filename": "epa-2014.csv",
+      "sha256": "653b16b52e9eef95d2124593074e1f3f06608ac8b88515f8707879da71644ca6",
+      "raw_rows": 4764,
+      "unique_vehicles": 1102
+    },
+    {
+      "year": 2015,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/15tstcar.csv",
+      "filename": "epa-2015.csv",
+      "sha256": "4c574e42dead48c03688454228ded4418f321402e606b54aada5f8180086f8b3",
+      "raw_rows": 4832,
+      "unique_vehicles": 1121
+    },
+    {
+      "year": 2016,
+      "url": "https://www.epa.gov/sites/default/files/2016-07/16tstcar.csv",
+      "filename": "epa-2016.csv",
+      "sha256": "fcce2c57fb4a520c152b12e4627c86a3cf99bda8edb7bc1f68cb36ee053abce1",
+      "raw_rows": 4650,
+      "unique_vehicles": 1094
+    },
+    {
+      "year": 2017,
+      "url": "https://www.epa.gov/sites/default/files/2018-06/17tstcar-2018-05-30.xlsx",
+      "filename": "epa-2017.xlsx",
+      "sha256": "2ce0f03f09ef7a35be34e599b80d83e9ce1ce6b3b5a52bee0bbaaa8cf3759a64",
+      "raw_rows": 4685,
+      "unique_vehicles": 1155
+    },
+    {
+      "year": 2018,
+      "url": "https://www.epa.gov/sites/default/files/2018-10/18tstcar-2018-10-24.xlsx",
+      "filename": "epa-2018.xlsx",
+      "sha256": "2345c2b4f54404b375091f14f2e1c953447f1d8c96afd9d01cba871f40d3b61a",
+      "raw_rows": 4727,
+      "unique_vehicles": 1168
+    },
+    {
+      "year": 2019,
+      "url": "https://www.epa.gov/sites/default/files/2020-10/19tstcar-2020-10-02.xlsx",
+      "filename": "epa-2019.xlsx",
+      "sha256": "cf3971e450af9f42d765b2df9713f588b44d8579bba68f8a71b7ce82f2d3df56",
+      "raw_rows": 4719,
+      "unique_vehicles": 1189
+    },
+    {
+      "year": 2020,
+      "url": "https://www.epa.gov/sites/default/files/2021-03/20tstcar-2021-03-02.xlsx",
+      "filename": "epa-2020.xlsx",
+      "sha256": "58b0e9beae3d949c57089dba6be15de03153459e4e61839c61dc730eeb63c632",
+      "raw_rows": 4450,
+      "unique_vehicles": 1082
+    },
+    {
+      "year": 2021,
+      "url": "https://www.epa.gov/system/files/documents/2022-04/21-tstcar-2022-04-15.xlsx",
+      "filename": "epa-2021.xlsx",
+      "sha256": "f7441de1be356d946fdb8578cb7641f9c899c35940bd6a8b767d97e7b06664a5",
+      "raw_rows": 4265,
+      "unique_vehicles": 1034
+    },
+    {
+      "year": 2022,
+      "url": "https://www.epa.gov/system/files/documents/2023-06/22-testcar-2023-06-13.xlsx",
+      "filename": "epa-2022.xlsx",
+      "sha256": "857edfa5d344660f9f401afbe68d9007f0102bd3292a735d2ba3b0750ad62111",
+      "raw_rows": 4493,
+      "unique_vehicles": 1034
+    },
+    {
+      "year": 2023,
+      "url": "https://www.epa.gov/system/files/documents/2024-05/23-testcar-2024-05-17_0.xlsx",
+      "filename": "epa-2023.xlsx",
+      "sha256": "985fc3090c1e913168ab8147b9173735e25b7bc5b086ea4df60dd659de9c030e",
+      "raw_rows": 4521,
+      "unique_vehicles": 1011
+    },
+    {
+      "year": 2024,
+      "url": "https://www.epa.gov/system/files/documents/2025-05/24-testcar-2025-05.xlsx",
+      "filename": "epa-2024.xlsx",
+      "sha256": "e3a5378fa5e6820861d705e36fd2f2046234be8d050026bcfde29f0b8e63a6f9",
+      "raw_rows": 4277,
+      "unique_vehicles": 909
+    },
+    {
+      "year": 2025,
+      "url": "https://www.epa.gov/system/files/documents/2026-01/25-testcar-2026-01-21.xlsx",
+      "filename": "epa-2025.xlsx",
+      "sha256": "f131cbb353d0737874e9d61215ba8055b47e4df845f34072bf77faaf780e9dbc",
+      "raw_rows": 4287,
+      "unique_vehicles": 837
+    },
+    {
+      "year": 2026,
+      "url": "https://www.epa.gov/system/files/documents/2026-11/26-testcar-2026-11-24.xlsx",
+      "filename": "epa-2026.xlsx",
+      "sha256": "0e2777c9aa98131076d46c6ea2943a0315c904f1b2f28dce2c88765a4baa5d89",
+      "raw_rows": 4183,
+      "unique_vehicles": 816
+    },
+    {
+      "year": 2027,
+      "url": "https://www.epa.gov/system/files/documents/2026-11/27-testcar-2026-11-24.xlsx",
+      "filename": "epa-2027.xlsx",
+      "sha256": "7269b6bae4ca58bddd2d805a46408d034e70523ca81257d5daa065bbdc69e454",
+      "raw_rows": 3049,
+      "unique_vehicles": 555
+    }
+  ]
+}
