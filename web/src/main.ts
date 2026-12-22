@@ -1183,8 +1183,11 @@ async function main() {
       const m = await fetch(cityInfo.base + 'map.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (!m || cityInfo.id !== id) return;
       const graph = new RoadGraph(m);
-      cityPeople = new CityPeople(scene, { graph, maxPeople: Math.max(TIERS.max.pedestrians, num('people', 0)), heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0) });
-      cityPeople.setActive(trafficOn);
+      const maxPeds = Math.max(TIERS.max.pedestrians, num('people', 0));
+      if (maxPeds > 0) {
+        cityPeople = new CityPeople(scene, { graph, maxPeople: maxPeds, heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0) });
+        cityPeople.setActive(trafficOn);
+      }
       cityTraffic = new CityTraffic(scene, { graph, maxCars: Math.max(TIERS.max.backgroundTraffic, num('traffic', 0)), leftHand: drivesOnLeft(id), cityId: id, heightAt: (x, z) => (nyc ? nyc.heightAt(x, z) : 0), physics: pw });
       cityTraffic.setActive(trafficOn);
       (globalThis as { __game?: { cityTraffic?: CityTraffic | null; cityPeople?: CityPeople | null } }).__game!.cityTraffic = cityTraffic;

@@ -18,12 +18,14 @@ export interface FeatureTier {
 }
 
 export const TIERS: Record<PresetName, FeatureTier> = {
-  potato: { rivalCars: 5, backgroundTraffic: 8, pedestrians: 0, measured: false },    // phones: a few cars so the street is not empty; not measured on a phone
-  low: { rivalCars: 5, backgroundTraffic: 32, pedestrians: 0, measured: true },       // the minimum, measured on it with up to 256 cars; pedestrians do not exist yet
-  medium: { rivalCars: 5, backgroundTraffic: 48, pedestrians: 16, measured: false },
-  high: { rivalCars: 5, backgroundTraffic: 64, pedestrians: 32, measured: false },
-  ultra: { rivalCars: 5, backgroundTraffic: 96, pedestrians: 64, measured: false },
-  max: { rivalCars: 5, backgroundTraffic: 128, pedestrians: 96, measured: false },
+  // Loose sidewalk pedestrians disabled across all tiers (zero uncanny valley, cleaner Steam rating,
+  // zero wasted draw calls — spectator/car-meet crowds live strictly behind guardrails in UE 5.8).
+  potato: { rivalCars: 5, backgroundTraffic: 8, pedestrians: 0, measured: false },
+  low: { rivalCars: 5, backgroundTraffic: 32, pedestrians: 0, measured: true },
+  medium: { rivalCars: 5, backgroundTraffic: 48, pedestrians: 0, measured: false },
+  high: { rivalCars: 5, backgroundTraffic: 64, pedestrians: 0, measured: false },
+  ultra: { rivalCars: 5, backgroundTraffic: 96, pedestrians: 0, measured: false },
+  max: { rivalCars: 5, backgroundTraffic: 128, pedestrians: 0, measured: false },
 };
 
 /** The most background cars run on the minimum configuration (web/tools/probes/traffic_cost.js): their frame-time cost was below the noise. 'low' must not be set above it. */
