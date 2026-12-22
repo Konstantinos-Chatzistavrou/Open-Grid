@@ -140,6 +140,21 @@ void AIDriver::set_strategy_directives(double pace_multiplier,
     }
 }
 
+void AIDriver::set_flag_and_team_directives(const FlagAndDamageDirective& flag_dir,
+                                            const TeamOrderDirective* team_dir) noexcept {
+    flag_dir_ = flag_dir;
+    if (team_dir != nullptr) {
+        team_dir_ = *team_dir;
+    } else {
+        team_dir_ = TeamOrderDirective{};
+    }
+}
+
+void AIDriver::enable_corner_learning(bool enable, double initial_mult) noexcept {
+    corner_learning_enabled_ = enable;
+    if (enable) corner_memory_.reset(initial_mult);
+}
+
 AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, const std::vector<OtherCar>& others, double dt,
                           const WeatherSystem* weather) {
     AIOutput out;
@@ -249,9 +264,21 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         wet_line_offset_m = 0.0;
     }
 
-    // ---- target speed: route profile (looking further ahead in wet weather for longer braking distances)
+    // ---- target speed: route profile (with optional online corner-by-corner brake-marker & apex learner!)
     const double brake_look_s = (weather_speed_scale < 0.95) ? (0.5 + 0.9 * (1.0 - weather_speed_scale)) : 0.5;
-    double target = std::min(speed_profile(pr.s), speed_profile(pr.s + std::max(v, 0.0) * brake_look_s));
+    double learned_mult = 1.0;
+    double learned_brake_shift = 0.0;
+    if (corner_learning_enabled_) {
+        const RouteSample hs = route_.at(pr.s);
+        const bool wheel_lockup = (last.wheels[0].slip_ratio < -0.15 || last.wheels[1].slip_ratio < -0.15 ||
+                                   last.wheels[2].slip_ratio < -0.15 || last.wheels[3].slip_ratio < -0.15);
+        corner_memory_.observe(pr.s, route_.length(), pr.lateral, 0.5 * (hs.width_left + hs.width_right),
+                               last.sideslip, wheel_lockup, dt);
+        learned_mult = corner_memory_.speed_multiplier_at(pr.s, route_.length());
+        learned_brake_shift = corner_memory_.brake_shift_m_at(pr.s + 18.0, route_.length());
+    }
+    const double look_dist = std::max(2.0, std::max(v, 0.0) * brake_look_s - learned_brake_shift);
+    double target = std::min(speed_profile(pr.s), speed_profile(pr.s + look_dist)) * learned_mult;
     if (p_.racing_line) {
         // Real drivers feel worn, cold, or overheated tyres and modulate cornering pace accordingly
         // (equals 1.00 when tyres are fresh and inside their compound thermal window).
@@ -419,7 +446,7 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         const double room_r = car_right ? 0.0 : (here_sample.width_right + lead_lat);
         const double need = 2.6 + 1.2;
         const bool wreck_bypass = (lead_speed < 4.5 && lead_gap <= 45.0);
-        if ((lead_gap <= 16.0 || wreck_bypass || committed_pass_) && std::max(room_l, room_r) >= need) {
+        if (!flag_dir_.no_overtake && (lead_gap <= 16.0 || wreck_bypass || committed_pass_) && std::max(room_l, room_r) >= need) {
             slingshot_passing = true;
             tucking_slipstream = false;
             double pass_dir = room_l >= room_r ? 1.0 : -1.0;
@@ -511,7 +538,20 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         }
     }
     const double nemesis_wet = (nemesis_.active && weather_speed_scale < 0.92) ? (1.0 + nemesis_.wet_push_bonus) : 1.0;
-    target *= pack_speed_scale * off_line_grip_scale * strategy_pace_mult_ * nemesis_wet;
+    const double team_pace = (team_dir_.order != TeamOrder::None) ? team_dir_.pace_scale : 1.0;
+    target *= pack_speed_scale * off_line_grip_scale * strategy_pace_mult_ * nemesis_wet * flag_dir_.corner_grip_scale * team_pace;
+    if (flag_dir_.speed_cap_mps < target) target = flag_dir_.speed_cap_mps;
+
+    // Blue Flag or LetTeammatePass clean off-line yield
+    if (flag_dir_.blue_flag_yielding) {
+        base_lat = flag_dir_.yield_lat_target_m;
+        racecraft_lat = true;
+        avoid_ = 0.0;
+    } else if (team_dir_.order == TeamOrder::LetTeammatePass) {
+        base_lat = clamp(team_dir_.yield_lat_offset_m, -(here_bounds.width_right - 1.4), here_bounds.width_left - 1.4);
+        racecraft_lat = true;
+        avoid_ = 0.0;
+    }
 
     // ---- Predictive C2 Frenet-Quintic Trajectory Lattice Planner (shared with UE 5.8 & WASM)
     double ld = clamp(3.5 + 0.4 * std::max(v, 0.0), 5.0, 30.0);   // short at low speed: less corner cutting
@@ -644,7 +684,7 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
     } else {
         out.raw.brake = clamp(-a_des / 9.0, 0.0, 1.0);
     }
-    out.raw.throttle *= (1.0 - slide);
+    out.raw.throttle *= (1.0 - slide) * flag_dir_.throttle_scale;
     // Fuel-saving lift-and-coast before upcoming braking zones when strategy calls for FuelSaveLiftAndCoast
     if (lift_and_coast_01_ > 0.01 && out.raw.throttle > 0.25 && v > 20.0) {
         const double v_far = speed_profile(pr.s + v * (1.2 + 2.5 * lift_and_coast_01_));

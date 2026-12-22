@@ -782,6 +782,55 @@ int TacticalCopSystem::active_unit_count() const {
     return n;
 }
 
+PoliceInterceptPlan TacticalCopSystem::compute_grid_intercept(const Route& route,
+                                                              const CopTargetState& target,
+                                                              const Vec3& scout_pos_world,
+                                                              double horizon_s) {
+    PoliceInterceptPlan plan{};
+    if (route.samples().empty()) return plan;
+    const double h_s = clamp(horizon_s, 2.0, 25.0);
+    const CopTargetState eff = resolve_target_on_route(route, target);
+
+    // March suspect forward along route accounting for cornering speed limits
+    double s = eff.route_s;
+    double v = std::max(12.0, eff.speed_ms);
+    double route_dist = 0.0;
+    constexpr int kSteps = 12;
+    const double dt = h_s / static_cast<double>(kSteps);
+    for (int i = 0; i < kSteps; ++i) {
+        const RouteSample smp = route.at(s);
+        const double curv = std::fabs(smp.curvature);
+        const double v_corner = (curv > 0.004) ? std::sqrt(1.15 * kGravity / curv) : 65.0;
+        const double v_step = std::min(v, v_corner);
+        route_dist += v_step * dt;
+        s = route.wrap(s + v_step * dt);
+    }
+
+    const RouteSample end_smp = route.at(s);
+    const Vec3 tan_end = route.tangent(s);
+    const Vec3 lft_end = route.left(s);
+
+    plan.valid = true;
+    plan.intercept_route_s = s;
+    plan.intercept_pos_world = end_smp.p;
+    plan.intercept_pos_ue5 = rs::ue5::pos_to_ue(end_smp.p);
+    plan.route_distance_m = route_dist;
+    plan.chord_shortcut_m = length(end_smp.p - scout_pos_world);
+    plan.shortcut_savings_m = std::max(0.0, plan.route_distance_m - plan.chord_shortcut_m);
+    plan.estimated_eta_s = plan.chord_shortcut_m / std::max(15.0, std::min(56.0, v * 1.10));
+
+    // 4-Unit Coordinated Rolling Box-In Slots around the predicted intercept point (strictly >= 2.6 m lateral sep)
+    const double lat_lim_l = std::max(1.5, end_smp.width_left - 1.2);
+    const double lat_lim_r = std::max(1.5, end_smp.width_right - 1.2);
+    const double left_slot = std::min(2.65, lat_lim_l);
+    const double right_slot = std::min(2.65, lat_lim_r);
+    plan.box_in_slots_world[0] = end_smp.p - tan_end * 5.6;                         // Unit 0: Rear-PIT anchor
+    plan.box_in_slots_world[1] = end_smp.p + lft_end * left_slot + tan_end * 0.6;   // Unit 1: Left Flank
+    plan.box_in_slots_world[2] = end_smp.p - lft_end * right_slot + tan_end * 0.6;  // Unit 2: Right Box-In
+    plan.box_in_slots_world[3] = end_smp.p + tan_end * 6.4;                         // Unit 3: Front Rolling Roadblock
+    return plan;
+}
+
 rs::ue5::UeVec3 TacticalCopSystem::unit_pos_ue5(int idx) const {
     const std::size_t i = static_cast<std::size_t>(clamp(static_cast<double>(idx), 0.0, static_cast<double>(kMaxUnits - 1)));
     return rs::ue5::pos_to_ue(units_[i].position);

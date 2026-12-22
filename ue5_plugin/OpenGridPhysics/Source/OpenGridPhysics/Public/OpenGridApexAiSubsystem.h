@@ -1,4 +1,4 @@
-// Apache-2.0 — OpenGrid UE 5.8 Neural Sophy v2, Race Strategy, Nemesis Profiler & Fault-Attribution Steward Subsystem.
+// Apache-2.0 — OpenGrid UE 5.8 Apex Neural Driver v2, Race Strategy, Nemesis Profiler & Fault-Attribution Steward Subsystem.
 // Wraps core/include/rs/{neural_driver.hpp, ai_strategy.hpp, race_control.hpp} directly for Unreal Engine 5.8
 // with zero Python/PyTorch runtime dependencies and 100% parity with WebGPU WASM.
 #pragma once
@@ -7,21 +7,23 @@
 #include "Subsystems/WorldSubsystem.h"
 
 THIRD_PARTY_INCLUDES_START
+#include "rs/ai_pack_intelligence.hpp"
 #include "rs/ai_strategy.hpp"
+#include "rs/cops.hpp"
 #include "rs/neural_driver.hpp"
 #include "rs/race_control.hpp"
 THIRD_PARTY_INCLUDES_END
 
-#include "OpenGridSophySubsystem.generated.h"
+#include "OpenGridApexAiSubsystem.generated.h"
 
 USTRUCT(BlueprintType)
-struct OPENGRIDPHYSICS_API FOpenGridSophyAction
+struct OPENGRIDPHYSICS_API FOpenGridApexAiAction
 {
     GENERATED_BODY()
 
-    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Sophy") float Steer = 0.0f;
-    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Sophy") float Throttle = 0.0f;
-    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Sophy") float Brake = 0.0f;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ApexAI") float Steer = 0.0f;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ApexAI") float Throttle = 0.0f;
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|ApexAI") float Brake = 0.0f;
 };
 
 USTRUCT(BlueprintType)
@@ -65,21 +67,21 @@ struct OPENGRIDPHYSICS_API FOpenGridStewardVerdict
 };
 
 UCLASS()
-class OPENGRIDPHYSICS_API UOpenGridSophySubsystem : public UWorldSubsystem
+class OPENGRIDPHYSICS_API UOpenGridApexAiSubsystem : public UWorldSubsystem
 {
     GENERATED_BODY()
 
 public:
-    /** Load a trained 26-dim Sophy JSON brain (data/ai/sophy_street.json or sophy_gt3.json). */
-    UFUNCTION(BlueprintCallable, Category="OpenGrid|Sophy")
-    bool LoadSophyPolicyJson(const FString& PolicyJson);
+    /** Load a trained 26-dim ApexAi JSON brain (data/ai/apex_street.json or apex_gt3.json). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ApexAI")
+    bool LoadApexAiPolicyJson(const FString& PolicyJson);
 
-    UFUNCTION(BlueprintPure, Category="OpenGrid|Sophy")
-    bool IsSophyLoaded() const { return SophyPolicy_.is_loaded(); }
+    UFUNCTION(BlueprintPure, Category="OpenGrid|ApexAI")
+    bool IsApexAiLoaded() const { return ApexPolicy_.is_loaded(); }
 
     /** Deterministic zero-allocation 26-dim radar + tyre + wet inference (< 5 us). */
-    UFUNCTION(BlueprintCallable, Category="OpenGrid|Sophy")
-    FOpenGridSophyAction InferSophy26(const TArray<float>& Obs26) const;
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|ApexAI")
+    FOpenGridApexAiAction InferApexAi26(const TArray<float>& Obs26) const;
 
     /** Evaluate live multi-lap strategy (Undercut / Overcut / Rain Crossover / Lift-and-Coast). */
     UFUNCTION(BlueprintCallable, Category="OpenGrid|Strategy")
@@ -106,9 +108,26 @@ public:
         bool bRejoiningA, bool bRejoiningB, bool bOverlapAtTurnInA, bool bOverlapAtTurnInB,
         bool bHasCarAheadA, bool bHasCarAheadB, float ImpactEnergyKj) const;
 
+    /** Zero-shot online corner-by-corner brake/apex learner observation & lookup (works on any unseen mod track). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|CornerLearner")
+    void ObserveCornerTelemetry(float RouteSM, float RouteLengthM, float LateralM, float HalfWidthM,
+                                float SideslipRad, bool bAbsOrLockup, float DeltaSeconds);
+
+    UFUNCTION(BlueprintPure, Category="OpenGrid|CornerLearner")
+    float GetLearnedCornerSpeedMultiplier(float RouteSM, float RouteLengthM) const;
+
+    /** Evaluate FIA Flag (Blue / LocalYellow / FCY / Meatball) & physical damage cornering adaptation. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Racecraft")
+    void EvaluateFlagAndDamage(int32 ActiveFlag, float FcyLimitMps, float LeaderLatM,
+                               float SuspDmg01, float AeroDmg01, float Puncture01, float EngineDmg01,
+                               float WidthLeftM, float WidthRightM,
+                               bool& bOutNoOvertake, bool& bOutBlueYield, bool& bOutBoxRepair,
+                               float& OutSpeedCapMps, float& OutCornerGripScale) const;
+
 private:
-    rs::NeuralSophyPolicy SophyPolicy_{};
+    rs::NeuralApexPolicy ApexPolicy_{};
     rs::AIRaceStrategyController Strategy_{};
     rs::PitStrategyEngine PitEngine_{};
     rs::PlayerHabitProfiler Profiler_{};
+    rs::CornerLearningMemory CornerMemory_{};
 };

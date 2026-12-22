@@ -1,8 +1,8 @@
-// Apache-2.0 — Open-Grid Neural Sophy v2 (26 -> 48 -> 32 -> 3) Multi-Car & Wet-Weather Self-Play Trainer.
+// Apache-2.0 — Open-Grid Apex Neural Driver v2 (26 -> 48 -> 32 -> 3) Multi-Car & Wet-Weather Self-Play Trainer.
 // Pure C++20, zero Python/PyTorch dependencies. Runs directly inside 400 Hz rs::Simulation:
 //   Phase 1: Curriculum Behavior Cloning (dry solo + wet rain + 3-car overtaking pack) with exact L/R mirror symmetry
 //   Phase 2: Multi-threaded Antithetic Evolution Strategies (OpenAI ES) optimizing speed, track discipline & clean overtaking
-// Exports trained class brains to data/ai/sophy_<class>.json and web/public/assets/ai/sophy_<class>.json.
+// Exports trained class brains to data/ai/apex_ai_<class>.json and web/public/assets/ai/apex_ai_<class>.json.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -94,7 +94,7 @@ std::vector<OtherCar> build_moving_pack(const Route& route, double t_s, bool act
     return out;
 }
 
-EvalResult evaluate_policy(const CarConfig& cfg, const Route& route, const NeuralSophyPolicy& pol,
+EvalResult evaluate_policy(const CarConfig& cfg, const Route& route, const NeuralApexPolicy& pol,
                            const std::vector<Scenario>& scenarios) {
     EvalResult total{};
     total.fitness = 0.0;
@@ -107,7 +107,7 @@ EvalResult evaluate_policy(const CarConfig& cfg, const Route& route, const Neura
         sim.vehicle.road_water_mm = sc.water_mm;
         const RouteSample ss = route.at(sc.start_s);
         sim.reset(ss.p + Vec3{0, 0, 0.55}, ss.heading, 20.0, 3);
-        NeuralSophyDriver drv(run_cfg, route, pol, 0.96);
+        NeuralApexDriver drv(run_cfg, route, pol, 0.96);
         Controls ctrl(run_cfg);
         ctrl.settings.auto_gearbox = true;
 
@@ -171,17 +171,17 @@ void train_class_brain(const std::string& label,
 
     // Start from lifted 14-dim expert if present, else fresh Xavier init
     NeuralPolicy base14;
-    NeuralSophyPolicy pol;
+    NeuralApexPolicy pol;
     EvalResult lifted_eval{};
     bool has_lifted = false;
     if (base14.load_file(base_14_json)) {
-        pol = NeuralSophyPolicy::from_base_policy(base14);
+        pol = NeuralApexPolicy::from_base_policy(base14);
         lifted_eval = evaluate_policy(cfg, route, pol, scenarios);
         has_lifted = true;
     }
 
     // Phase 1: Curriculum Behavior Cloning from Frenet + Switchback AIDriver across all 3 scenarios
-    std::vector<SophyBCSample> samples;
+    std::vector<ApexBCSample> samples;
     samples.reserve(900);
     WeatherSystem wet_wx;
     WeatherConfig wcfg{};
@@ -208,8 +208,8 @@ void train_class_brain(const std::string& label,
             const auto pack = build_moving_pack(route, k * kDt, sc.has_pack);
             const AIOutput tao = teacher.update(sim.body.state, sim.last, pack, kDt, sc.water_mm > 0.5 ? &wet_wx : nullptr);
             if (k % 8 == 0) {
-                SophyBCSample sp{};
-                sp.obs = NeuralSophyDriver::extract_observation(run_cfg, route, rline, run_vprof,
+                ApexBCSample sp{};
+                sp.obs = NeuralApexDriver::extract_observation(run_cfg, route, rline, run_vprof,
                                                                 sim.body.state, sim.last, pack, sc.water_mm, hint);
                 sp.target = {tao.raw.steer, tao.raw.throttle, tao.raw.brake};
                 samples.push_back(sp);
@@ -223,8 +223,8 @@ void train_class_brain(const std::string& label,
     std::mt19937 shuf_rng(1337u);
     std::shuffle(samples.begin(), samples.end(), shuf_rng);
 
-    NeuralSophyPolicy bc_pol = pol;
-    const double bc_mse = NeuralSophyDriver::train_behavior_cloning(bc_pol, samples, 12, 0.0025);
+    NeuralApexPolicy bc_pol = pol;
+    const double bc_mse = NeuralApexDriver::train_behavior_cloning(bc_pol, samples, 12, 0.0025);
     const EvalResult bc_eval = evaluate_policy(cfg, route, bc_pol, scenarios);
     // Start RL self-play from whichever anchor (lifted 14->26 expert or shuffled BC) scores higher in real physics
     if (!has_lifted || bc_eval.fitness >= lifted_eval.fitness) {
@@ -246,9 +246,9 @@ void train_class_brain(const std::string& label,
     std::normal_distribution<double> norm01(0.0, 1.0);
 
     for (int gen = 0; gen < rl_gens; ++gen) {
-        std::vector<std::array<double, kSophyParamCount>> noises(static_cast<std::size_t>(half_pop));
+        std::vector<std::array<double, kApexParamCount>> noises(static_cast<std::size_t>(half_pop));
         for (int p = 0; p < half_pop; ++p) {
-            for (std::size_t k = 0; k < kSophyParamCount; ++k) noises[static_cast<std::size_t>(p)][k] = norm01(rng);
+            for (std::size_t k = 0; k < kApexParamCount; ++k) noises[static_cast<std::size_t>(p)][k] = norm01(rng);
         }
         std::vector<EvalResult> res(static_cast<std::size_t>(actual_pop));
 
@@ -258,13 +258,13 @@ void train_class_brain(const std::string& label,
                 for (int idx = static_cast<int>(tid); idx < actual_pop; idx += static_cast<int>(n_threads)) {
                     const int pair = idx / 2;
                     const double sgn = (idx % 2 == 0) ? 1.0 : -1.0;
-                    std::array<double, kSophyParamCount> cand{};
-                    for (std::size_t k = 0; k < kSophyParamCount; ++k) {
+                    std::array<double, kApexParamCount> cand{};
+                    for (std::size_t k = 0; k < kApexParamCount; ++k) {
                         cand[k] = theta[k] + sgn * sigma * noises[static_cast<std::size_t>(pair)][k];
                     }
-                    SophyWeights cw{};
+                    ApexWeights cw{};
                     cw.from_flat(cand);
-                    NeuralSophyPolicy cp(cw);
+                    NeuralApexPolicy cp(cw);
                     res[static_cast<std::size_t>(idx)] = evaluate_policy(cfg, route, cp, scenarios);
                 }
             });
@@ -276,7 +276,7 @@ void train_class_brain(const std::string& label,
                 best_eval = res[static_cast<std::size_t>(idx)];
                 const int pair = idx / 2;
                 const double sgn = (idx % 2 == 0) ? 1.0 : -1.0;
-                for (std::size_t k = 0; k < kSophyParamCount; ++k) {
+                for (std::size_t k = 0; k < kApexParamCount; ++k) {
                     best_theta[k] = theta[k] + sgn * sigma * noises[static_cast<std::size_t>(pair)][k];
                 }
             }
@@ -296,13 +296,13 @@ void train_class_brain(const std::string& label,
         const double inv_s = lr_es / (static_cast<double>(actual_pop) * sigma);
         for (int pair = 0; pair < half_pop; ++pair) {
             const double diff = shaped[static_cast<std::size_t>(2 * pair)] - shaped[static_cast<std::size_t>(2 * pair + 1)];
-            for (std::size_t k = 0; k < kSophyParamCount; ++k) {
+            for (std::size_t k = 0; k < kApexParamCount; ++k) {
                 theta[k] += inv_s * diff * noises[static_cast<std::size_t>(pair)][k];
             }
         }
     }
 
-    SophyWeights fw{};
+    ApexWeights fw{};
     fw.from_flat(best_theta);
     fw.meta.bc_epochs = 28;
     fw.meta.bc_samples = static_cast<int>(samples.size() * 2);
@@ -311,7 +311,7 @@ void train_class_brain(const std::string& label,
     fw.meta.rl_pop_size = actual_pop;
     fw.meta.bc_fitness = bc_eval.fitness;
     fw.meta.rl_fitness = best_eval.fitness;
-    NeuralSophyPolicy final_pol(fw);
+    NeuralApexPolicy final_pol(fw);
 
     std::filesystem::create_directories(std::filesystem::path(out_data_json).parent_path());
     std::filesystem::create_directories(std::filesystem::path(out_web_json).parent_path());
@@ -319,7 +319,7 @@ void train_class_brain(const std::string& label,
     final_pol.save_file(out_web_json);
 
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    std::printf("[sophy26:%s] BC MSE=%.5f (fit=%.1f, avg=%.1f km/h, off=%.2fs) -> RL ES(%d gens) fit=%.1f (avg=%.1f km/h, off=%.2fs, imp=%d) in %.1fs -> %s\n",
+    std::printf("[apex26:%s] BC MSE=%.5f (fit=%.1f, avg=%.1f km/h, off=%.2fs) -> RL ES(%d gens) fit=%.1f (avg=%.1f km/h, off=%.2fs, imp=%d) in %.1fs -> %s\n",
                 label.c_str(), bc_mse, bc_eval.fitness, bc_eval.avg_speed_ms * 3.6, bc_eval.offtrack_s,
                 rl_gens, best_eval.fitness, best_eval.avg_speed_ms * 3.6, best_eval.offtrack_s, best_eval.impacts,
                 secs, out_data_json.c_str());
@@ -336,12 +336,15 @@ int main(int argc, char** argv) {
     try {
         const std::string base14 = data_dir + "/ai/neural_driver.json";
         train_class_brain("street", data_dir + "/cars/vela_gt.json", base14,
-                          data_dir + "/ai/sophy_street.json", web_dir + "/sophy_street.json", gens, pop);
+                          data_dir + "/ai/apex_street.json", web_dir + "/apex_street.json", gens, pop);
         train_class_brain("gt3", data_dir + "/cars/tornado_gt3.json", base14,
-                          data_dir + "/ai/sophy_gt3.json", web_dir + "/sophy_gt3.json", gens, pop);
+                          data_dir + "/ai/apex_gt3.json", web_dir + "/apex_gt3.json", gens, pop);
+        // 3rd specialized rain/wet-weather brain trained on intermediate/wet tyres (Vela GT wet pack)
+        train_class_brain("wet", data_dir + "/cars/vela_gt.json", data_dir + "/ai/apex_street.json",
+                          data_dir + "/ai/apex_wet.json", web_dir + "/apex_wet.json", std::max(4, gens / 2), pop);
         return 0;
     } catch (const std::exception& ex) {
-        std::fprintf(stderr, "opengrid_train_sophy failed: %s\n", ex.what());
+        std::fprintf(stderr, "opengrid_train_apex_ai failed: %s\n", ex.what());
         return 1;
     }
 }

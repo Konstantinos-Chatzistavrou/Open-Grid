@@ -1102,24 +1102,24 @@ EMSCRIPTEN_KEEPALIVE double* rs_cockpit_immersion(int id, double dt, double rain
     return c.cockpit_buf.data();
 }
 
-// PR-P26: Neural Sophy v2 (26-dim), Race-Strategy AI & Fault-Attribution Steward WASM exports (parity with UE 5.8).
-static rs::NeuralSophyPolicy g_sophy_policy{};
-static std::array<double, 3> g_sophy_act_buf{};
+// PR-P26: Apex Neural Driver v2 (26-dim), Race-Strategy AI & Fault-Attribution Steward WASM exports (parity with UE 5.8).
+static rs::NeuralApexPolicy g_apex_ai_policy{};
+static std::array<double, 3> g_apex_ai_act_buf{};
 static rs::AIRaceStrategyController g_ai_strategy{};
 static rs::PitStrategyEngine g_ai_pit{};
 
-EMSCRIPTEN_KEEPALIVE int rs_sophy_load_json(const char* json_text) {
+EMSCRIPTEN_KEEPALIVE int rs_apex_ai_load_json(const char* json_text) {
     if (!json_text) return 0;
-    return g_sophy_policy.parse_json(json_text) ? 1 : 0;
+    return g_apex_ai_policy.parse_json(json_text) ? 1 : 0;
 }
 
-EMSCRIPTEN_KEEPALIVE double* rs_sophy_infer(const double* obs26) {
-    if (!obs26 || !g_sophy_policy.is_loaded()) return nullptr;
-    rs::SophyObs obs{};
-    for (int i = 0; i < rs::kSophyObsDim; ++i) obs[static_cast<std::size_t>(i)] = obs26[i];
-    const rs::NeuralAction act = g_sophy_policy.infer(obs);
-    g_sophy_act_buf = {act.steer, act.throttle, act.brake};
-    return g_sophy_act_buf.data();
+EMSCRIPTEN_KEEPALIVE double* rs_apex_ai_infer(const double* obs26) {
+    if (!obs26 || !g_apex_ai_policy.is_loaded()) return nullptr;
+    rs::ApexObs obs{};
+    for (int i = 0; i < rs::kApexObsDim; ++i) obs[static_cast<std::size_t>(i)] = obs26[i];
+    const rs::NeuralAction act = g_apex_ai_policy.infer(obs);
+    g_apex_ai_act_buf = {act.steer, act.throttle, act.brake};
+    return g_apex_ai_act_buf.data();
 }
 
 EMSCRIPTEN_KEEPALIVE const char* rs_steward_eval_contact(

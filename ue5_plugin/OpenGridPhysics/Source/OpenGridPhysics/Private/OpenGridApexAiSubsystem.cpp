@@ -1,32 +1,32 @@
-// Apache-2.0 — OpenGrid UE 5.8 Neural Sophy v2, Race Strategy, Nemesis Profiler & Steward Subsystem implementation.
-#include "OpenGridSophySubsystem.h"
+// Apache-2.0 — OpenGrid UE 5.8 Apex Neural Driver v2, Race Strategy, Nemesis Profiler & Steward Subsystem implementation.
+#include "OpenGridApexAiSubsystem.h"
 
 #include <string>
 
-bool UOpenGridSophySubsystem::LoadSophyPolicyJson(const FString& PolicyJson)
+bool UOpenGridApexAiSubsystem::LoadApexAiPolicyJson(const FString& PolicyJson)
 {
     const std::string Raw(TCHAR_TO_UTF8(*PolicyJson));
-    return SophyPolicy_.parse_json(Raw);
+    return ApexPolicy_.parse_json(Raw);
 }
 
-FOpenGridSophyAction UOpenGridSophySubsystem::InferSophy26(const TArray<float>& Obs26) const
+FOpenGridApexAiAction UOpenGridApexAiSubsystem::InferApexAi26(const TArray<float>& Obs26) const
 {
-    FOpenGridSophyAction Out{};
-    if (!SophyPolicy_.is_loaded() || Obs26.Num() < rs::kSophyObsDim) return Out;
+    FOpenGridApexAiAction Out{};
+    if (!ApexPolicy_.is_loaded() || Obs26.Num() < rs::kApexObsDim) return Out;
 
-    rs::SophyObs Obs{};
-    for (int i = 0; i < rs::kSophyObsDim; ++i)
+    rs::ApexObs Obs{};
+    for (int i = 0; i < rs::kApexObsDim; ++i)
     {
         Obs[static_cast<std::size_t>(i)] = static_cast<double>(Obs26[i]);
     }
-    const rs::NeuralAction Act = SophyPolicy_.infer(Obs);
+    const rs::NeuralAction Act = ApexPolicy_.infer(Obs);
     Out.Steer = static_cast<float>(Act.steer);
     Out.Throttle = static_cast<float>(Act.throttle);
     Out.Brake = static_cast<float>(Act.brake);
     return Out;
 }
 
-FOpenGridStrategyResult UOpenGridSophySubsystem::EvaluateRaceStrategy(
+FOpenGridStrategyResult UOpenGridApexAiSubsystem::EvaluateRaceStrategy(
     int32 CurrentLap, int32 TotalLaps, float CurrentFuelL, float AvgFuelPerLapL,
     float MaxTyreWear01, float WearPerLap01, int32 CurrentCompound, float RoadWaterMm,
     float GapAheadS, bool bRivalBehindJustPitted, bool bWeatherBoxNow, int32 WeatherBestCompound) const
@@ -56,7 +56,7 @@ FOpenGridStrategyResult UOpenGridSophySubsystem::EvaluateRaceStrategy(
     return Out;
 }
 
-void UOpenGridSophySubsystem::ObservePlayerBattle(
+void UOpenGridApexAiSubsystem::ObservePlayerBattle(
     bool bDivebombedInside, bool bBrakedDeepWide, float SideContactKj,
     bool bWetTrack, float PlayerWetPaceRatio)
 {
@@ -65,7 +65,7 @@ void UOpenGridSophySubsystem::ObservePlayerBattle(
         bWetTrack, static_cast<double>(PlayerWetPaceRatio));
 }
 
-FOpenGridNemesisPlan UOpenGridSophySubsystem::GetNemesisCounterPlan() const
+FOpenGridNemesisPlan UOpenGridApexAiSubsystem::GetNemesisCounterPlan() const
 {
     const rs::NemesisCounterPlan Plan = Profiler_.build_counter_plan();
     FOpenGridNemesisPlan Out{};
@@ -77,7 +77,7 @@ FOpenGridNemesisPlan UOpenGridSophySubsystem::GetNemesisCounterPlan() const
     return Out;
 }
 
-FOpenGridStewardVerdict UOpenGridSophySubsystem::EvaluateContactFault(
+FOpenGridStewardVerdict UOpenGridApexAiSubsystem::EvaluateContactFault(
     float TrackSA, float TrackSB, float SpeedMsA, float SpeedMsB,
     float BrakeA, float BrakeB, float ThrottleA, float ThrottleB,
     float SteerRadA, float SteerRadB, float TrackCurvature,
@@ -127,4 +127,40 @@ FOpenGridStewardVerdict UOpenGridSophySubsystem::EvaluateContactFault(
     Out.bAutoProtestB = V.auto_flag_protest_b;
     Out.Reason = UTF8_TO_TCHAR(V.reason.c_str());
     return Out;
+}
+
+void UOpenGridApexAiSubsystem::ObserveCornerTelemetry(float RouteSM, float RouteLengthM, float LateralM, float HalfWidthM,
+                                                     float SideslipRad, bool bAbsOrLockup, float DeltaSeconds)
+{
+    CornerMemory_.observe(static_cast<double>(RouteSM), static_cast<double>(RouteLengthM),
+                          static_cast<double>(LateralM), static_cast<double>(HalfWidthM),
+                          static_cast<double>(SideslipRad), bAbsOrLockup, static_cast<double>(DeltaSeconds));
+}
+
+float UOpenGridApexAiSubsystem::GetLearnedCornerSpeedMultiplier(float RouteSM, float RouteLengthM) const
+{
+    return static_cast<float>(CornerMemory_.speed_multiplier_at(static_cast<double>(RouteSM), static_cast<double>(RouteLengthM)));
+}
+
+void UOpenGridApexAiSubsystem::EvaluateFlagAndDamage(int32 ActiveFlag, float FcyLimitMps, float LeaderLatM,
+                                                    float SuspDmg01, float AeroDmg01, float Puncture01, float EngineDmg01,
+                                                    float WidthLeftM, float WidthRightM,
+                                                    bool& bOutNoOvertake, bool& bOutBlueYield, bool& bOutBoxRepair,
+                                                    float& OutSpeedCapMps, float& OutCornerGripScale) const
+{
+    rs::FlagAndDamageInput In{};
+    In.active_flag = static_cast<rs::RaceFlag>(FMath::Clamp(ActiveFlag, 0, 8));
+    In.fcy_speed_limit_mps = static_cast<double>(FcyLimitMps);
+    In.leader_lateral_m = static_cast<double>(LeaderLatM);
+    In.suspension_damage_01 = static_cast<double>(SuspDmg01);
+    In.aero_damage_01 = static_cast<double>(AeroDmg01);
+    In.tyre_puncture_severity = static_cast<double>(Puncture01);
+    In.engine_damage_01 = static_cast<double>(EngineDmg01);
+    const rs::FlagAndDamageDirective Dir =
+        rs::RaceFlagAndDamageAdapter::evaluate(In, static_cast<double>(WidthLeftM), static_cast<double>(WidthRightM));
+    bOutNoOvertake = Dir.no_overtake;
+    bOutBlueYield = Dir.blue_flag_yielding;
+    bOutBoxRepair = Dir.box_for_repairs;
+    OutSpeedCapMps = static_cast<float>(Dir.speed_cap_mps);
+    OutCornerGripScale = static_cast<float>(Dir.corner_grip_scale);
 }

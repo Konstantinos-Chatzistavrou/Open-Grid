@@ -25,9 +25,9 @@ import type { AvatarGear } from './carMeet';
 import { INSURANCE_PREMIUM_CR, INSURANCE_PREMIUM_XP, conditionOf, recordRaceDamage, repairCarCondition, repairCostOf, saveMaintenance, type MaintenanceStore, type ReportCategory } from './maintenance';
 import {
   ENGINE_SWAPS, MAJOR_SERVICE_KM, MANIFOLDS, MINOR_SERVICE_KM, NOS_MAX_LITERS, NOS_PRICE_PER_LITER_XP, OIL_INTERVAL_KM,
-  TURBOS, engineOf, performEngineSwap, performMajorService, performMinorService, performOilChange, saveNightRunners,
-  serviceScheduleOf, stanceOf, type ManifoldId, type NightRunnersStore, type SwapId, type TurboId,
-} from './nightRunners';
+  TURBOS, engineOf, performEngineSwap, performMajorService, performMinorService, performOilChange, saveStreetTuning,
+  serviceScheduleOf, stanceOf, type ManifoldId, type StreetTuningStore, type SwapId, type TurboId,
+} from './streetTuning';
 import { AUCTION_MARKET_FEE, DEALER_SPREAD, MOD_OVERPAY_RATE, appraiseCarForSale, generateLiveAuctionLots, gradeFromFloat, loadAuctionMarket, marketEntryOf, recordMarketTrade, renderPriceSparklineSvg, saveAuctionMarket, trendPctOf, type AuctionMarketStore, type LiveAuctionLot } from './auctionMarket';
 import { brandBadgeSvg, brandOfCar, stockEngineOfCar } from './brands';
 import { PARTY_BONUS_MUL, type RetentionStore } from './retention';
@@ -332,7 +332,7 @@ export class Menu {
   /** console-cert accessibility (colorblind mode + HUD UI scale), telemetry & cloud save status */
   a11y: AccessibilitySettings = { colorblind: 'off', uiScale: 1 };
   maint: MaintenanceStore = { cars: {}, insured: false, reports: [] };
-  nr: NightRunnersStore = { engines: {}, stance: {}, walkableGarage: true, boughtLots: [] };
+  nr: StreetTuningStore = { engines: {}, stance: {}, walkableGarage: true, boughtLots: [] };
   ret: RetentionStore = { dayKey: '', challenges: [], reputation: 0, prestige: 0, seasonYear: new Date().getUTCFullYear(), badges: [] };
   voiceStatus = 'Voice Off';
   voiceOn = false;
@@ -1743,7 +1743,7 @@ export class Menu {
       </div>
       <div class="career-strips">
         <div class="cstrip">
-          <div class="kicker">📈 GT7-STYLE WEEKLY CALENDAR · TODAY: ${esc(todayCalendarEvent().day)}</div>
+          <div class="kicker">📈 benchmark sim-STYLE WEEKLY CALENDAR · TODAY: ${esc(todayCalendarEvent().day)}</div>
           <div class="chips">${WEEKLY_CALENDAR.map((ev) => `<button class="chip ${ev.dayIdx === todayCalendarEvent().dayIdx ? 'on' : ''}" data-act="cal-go" data-v="${ev.dayIdx}" title="${esc(ev.kind)} (+${ev.bonusXp} XP)"><b>${ev.day}</b> ${esc(ev.title)}</button>`).join('')}</div>
         </div>
         <div class="cstrip">
@@ -2095,7 +2095,7 @@ export class Menu {
             if (lot.swap) eng.swap = lot.swap;
             if (lot.turbo) eng.turbo = lot.turbo;
             if (lot.manifold) eng.manifold = lot.manifold;
-            saveNightRunners(this.nr);
+            saveStreetTuning(this.nr);
             if (lot.startDamage > 0.02) recordRaceDamage(this.maint, lot.carId, lot.startDamage, false);
             else repairCarCondition(this.maint, lot.carId);
             saveMaintenance(this.maint);
@@ -2119,7 +2119,7 @@ export class Menu {
             const eng = engineOf(this.nr, v);
             eng.health = 100; eng.oilLife = 100; eng.mileageKm = 420; eng.engineKm = 420;
             eng.lastOilChangeKm = 0; eng.lastServiceKm = 0; eng.lastMajorServiceKm = 0; eng.tags = [];
-            saveNightRunners(this.nr);
+            saveStreetTuning(this.nr);
             repairCarCondition(this.maint, v);
             saveMaintenance(this.maint);
             sel.car = v;
@@ -2146,7 +2146,7 @@ export class Menu {
             eng.swap = 'stock'; eng.turbo = 'stock'; eng.manifold = 'stock';
             eng.health = 100; eng.oilLife = 100; eng.mileageKm = 1_200; eng.engineKm = 1_200;
             eng.lastOilChangeKm = 0; eng.lastServiceKm = 0; eng.lastMajorServiceKm = 0; eng.tags = [];
-            saveNightRunners(this.nr);
+            saveStreetTuning(this.nr);
             repairCarCondition(this.maint, v);
             saveMaintenance(this.maint);
             this.career.fit(sel);

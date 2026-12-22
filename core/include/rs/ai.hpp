@@ -19,6 +19,7 @@
 #include <deque>
 #include <vector>
 #include "rs/config.hpp"
+#include "rs/ai_pack_intelligence.hpp"
 #include "rs/controls.hpp"
 #include "rs/frenet_planner.hpp"
 #include "rs/route.hpp"
@@ -90,6 +91,14 @@ public:
                                  double lift_and_coast_01,
                                  const NemesisCounterPlan* nemesis = nullptr) noexcept;
 
+    /// Apply FIA flags (Blue / LocalYellow / FCY / Meatball), Team Orders, and physical damage adaptation.
+    void set_flag_and_team_directives(const FlagAndDamageDirective& flag_dir,
+                                      const TeamOrderDirective* team_dir = nullptr) noexcept;
+
+    /// Enable zero-shot online corner-by-corner brake-marker & apex-speed learning across laps.
+    void enable_corner_learning(bool enable, double initial_mult = 0.94) noexcept;
+    const CornerLearningMemory& corner_memory() const noexcept { return corner_memory_; }
+
     // telemetry
     double route_s = 0, target_speed = 0, gap_ahead = 1e9;
     bool braking_for_traffic = false, recovering = false;
@@ -133,6 +142,10 @@ private:
     double strategy_pace_mult_ = 1.0;
     double lift_and_coast_01_ = 0.0;
     NemesisCounterPlan nemesis_{};
+    FlagAndDamageDirective flag_dir_{};
+    TeamOrderDirective team_dir_{};
+    bool corner_learning_enabled_ = false;
+    CornerLearningMemory corner_memory_{};
     std::deque<Seen> seen_;
 };
 

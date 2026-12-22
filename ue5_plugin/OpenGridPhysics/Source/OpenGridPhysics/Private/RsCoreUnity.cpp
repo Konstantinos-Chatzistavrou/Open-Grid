@@ -23,6 +23,7 @@ THIRD_PARTY_INCLUDES_START
 #include "src/route.cpp"
 #include "src/frenet_planner.cpp"
 #include "src/ai_strategy.cpp"
+#include "src/ai_pack_intelligence.cpp"
 #include "src/ai.cpp"
 #include "src/neural_driver.cpp"
 #include "src/racing_line.cpp"

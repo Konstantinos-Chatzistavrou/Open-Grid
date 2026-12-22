@@ -95,7 +95,7 @@ export interface AuctionLot {
   startDamage: number;
 }
 
-export interface NightRunnersStore {
+export interface StreetTuningStore {
   engines: Record<string, EngineState>;
   stance: Record<string, StanceSetup>;
   walkableGarage: boolean;
@@ -209,7 +209,7 @@ export const AUCTION_LOTS: AuctionLot[] = [
     tags: ['Oil Leak', 'Unknown Tune', 'No Service History'], startHealth: 54, startDamage: 0.18,
   },
   {
-    id: 'lot_strix_blown', carId: 'strix_gt7', title: '2016 Aether Strix GT7 · Blown Motor',
+    id: 'lot_strix_blown', carId: 'strix_gt7', title: '2016 Aether Strix benchmark sim · Blown Motor',
     mileageKm: 189_500, priceXp: 2400, priceCr: 48_000, discountPct: 50,
     tags: ['Knocking Rod', 'Ready for Engine Swap!', 'Stripped Interior'], startHealth: 14, startDamage: 0.35,
   },
@@ -219,10 +219,10 @@ export const NOS_PRICE_PER_LITER_XP = 35;
 export const NOS_MAX_LITERS = 15;
 export const ENGINE_SWAP_THRESHOLD = 20; // Cannot swap engine until worn <= 20% health (or Testing Mode ON)
 
-const NR_KEY = 'nr.nightrunners.v1';
+const NR_KEY = 'og.street_tuning.v1';
 
-export function loadNightRunners(): NightRunnersStore {
-  const def: NightRunnersStore = { engines: {}, stance: {}, walkableGarage: true, boughtLots: [] };
+export function loadStreetTuning(): StreetTuningStore {
+  const def: StreetTuningStore = { engines: {}, stance: {}, walkableGarage: true, boughtLots: [] };
   try {
     const raw = JSON.parse(localStorage.getItem(NR_KEY) ?? 'null');
     if (raw && typeof raw === 'object') {
@@ -235,11 +235,11 @@ export function loadNightRunners(): NightRunnersStore {
   return def;
 }
 
-export function saveNightRunners(s: NightRunnersStore) {
+export function saveStreetTuning(s: StreetTuningStore) {
   try { localStorage.setItem(NR_KEY, JSON.stringify(s)); } catch { /* blocked */ }
 }
 
-export function engineOf(s: NightRunnersStore, carId: string): EngineState {
+export function engineOf(s: StreetTuningStore, carId: string): EngineState {
   const eng = (s.engines[carId] ??= {
     health: 100, tempC: 88, oilLife: 100, mileageKm: 12_400, engineKm: 12_400,
     lastOilChangeKm: 10_000, lastServiceKm: 10_000, lastMajorServiceKm: 0,
@@ -343,12 +343,12 @@ export function performEngineSwap(eng: EngineState, swap: SwapId) {
   eng.tags = eng.tags.filter((tg) => !['Oil Leak', 'Knocking Rod', 'No Service History', 'Ready for Engine Swap!'].includes(tg));
 }
 
-export function stanceOf(s: NightRunnersStore, carId: string): StanceSetup {
+export function stanceOf(s: StreetTuningStore, carId: string): StanceSetup {
   return (s.stance[carId] ??= { camberFront: -1.8, camberRear: -1.5, rideHeightMm: 0, springMul: 1.0 });
 }
 
 /** Patch a cloned physics JSON with Stance/Suspension + Engine Swap torque/redline/mass + Under-the-Hood upgrades. */
-export function applyNightRunnersToPhysics(phys: any, eng: EngineState, st: StanceSetup): any {
+export function applyStreetTuningToPhysics(phys: any, eng: EngineState, st: StanceSetup): any {
   const d = JSON.parse(JSON.stringify(phys));
   const turbo = TURBOS[eng.turbo] ?? TURBOS.stock;
   const man = MANIFOLDS[eng.manifold] ?? MANIFOLDS.stock;
