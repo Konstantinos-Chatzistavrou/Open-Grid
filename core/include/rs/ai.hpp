@@ -71,11 +71,24 @@ struct AIOutput {
     int gear_request = -1;         // >= 0: put the gearbox in this gear (reverse recovery)
 };
 
+struct NemesisCounterPlan {
+    double early_defend_bonus_m = 0.0;    // 0..14 m: cover inside line earlier against serial divebombers
+    double switchback_preference = 0.0;   // 0..1: favour over-under cutback vs late-braking overshooters
+    double side_clearance_bonus_m = 0.0;  // 0..0.45 m: extra lateral buffer against door-bangers
+    double wet_push_bonus = 0.0;          // 0..0.05: exploit wet pace edge if player struggles in rain
+    bool active = false;
+};
+
 class AIDriver {
 public:
     AIDriver(const CarConfig& cfg, const Route& route, AIParams p);
     AIOutput update(const ChassisState& s, const VehicleOutput& last, const std::vector<OtherCar>& others, double dt,
                     const WeatherSystem* weather = nullptr);
+
+    /// Apply live race-strategy pace/fuel-saving directives and optional adaptive Rival Nemesis counter-plan.
+    void set_strategy_directives(double pace_multiplier,
+                                 double lift_and_coast_01,
+                                 const NemesisCounterPlan* nemesis = nullptr) noexcept;
 
     // telemetry
     double route_s = 0, target_speed = 0, gap_ahead = 1e9;
@@ -117,6 +130,9 @@ private:
     double frenet_d_dot_ = 0.0;
     double frenet_d_ddot_ = 0.0;
     double frenet_side_ = 0.0;
+    double strategy_pace_mult_ = 1.0;
+    double lift_and_coast_01_ = 0.0;
+    NemesisCounterPlan nemesis_{};
     std::deque<Seen> seen_;
 };
 

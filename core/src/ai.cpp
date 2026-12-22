@@ -128,6 +128,18 @@ double AIDriver::speed_profile(double s) const {
     return vprof_[lo];
 }
 
+void AIDriver::set_strategy_directives(double pace_multiplier,
+                                       double lift_and_coast_01,
+                                       const NemesisCounterPlan* nemesis) noexcept {
+    strategy_pace_mult_ = clamp(pace_multiplier, 0.85, 1.06);
+    lift_and_coast_01_ = clamp(lift_and_coast_01, 0.0, 0.25);
+    if (nemesis != nullptr) {
+        nemesis_ = *nemesis;
+    } else {
+        nemesis_ = NemesisCounterPlan{};
+    }
+}
+
 AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, const std::vector<OtherCar>& others, double dt,
                           const WeatherSystem* weather) {
     AIOutput out;
@@ -459,10 +471,12 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             }
         }
 
-        // 3. Defensive Inside-Line Blocking: clear ahead, attacker < 18 m behind, corner approaching, and inside clear
+        // 3. Defensive Inside-Line Blocking: clear ahead, attacker behind, corner approaching, and inside clear
+        //    (Nemesis profiler expands defensive window earlier against serial inside divebombers!)
         const double defend_side = sign(corner_k);
         const bool inside_clear = (defend_side > 0.0 ? !car_left : !car_right);
-        if (lead_gap > 20.0 && chase_gap < 18.0 && std::abs(corner_k) > 0.008 && inside_clear) {
+        const double defend_chase_m = 18.0 + (nemesis_.active ? nemesis_.early_defend_bonus_m : 0.0);
+        if (lead_gap > 20.0 && chase_gap < defend_chase_m && std::abs(corner_k) > 0.008 && inside_clear) {
             defending_inside = true;
             tucking_slipstream = false;
             base_lat = sign(corner_k) * 1.65;
@@ -470,9 +484,10 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             avoid_ = 0.0;
         }
 
-        // Hold passing lane while clearing a car alongside
+        // Hold passing lane while clearing a car alongside (widened if Nemesis profiled aggressive door-banging)
         if (!tucking_slipstream && !slingshot_passing && !defending_inside && has_alongside) {
-            base_lat = alongside_lat + (pr.lateral >= alongside_lat ? 1.0 : -1.0) * 2.35;
+            const double side_buf = 2.35 + (nemesis_.active ? nemesis_.side_clearance_bonus_m : 0.0);
+            base_lat = alongside_lat + (pr.lateral >= alongside_lat ? 1.0 : -1.0) * side_buf;
             racecraft_lat = true;
         }
 
@@ -495,7 +510,8 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             off_line_grip_scale = clamp(1.0 - 0.04 * (off_line_m - 1.5), 0.86, 1.0);
         }
     }
-    target *= pack_speed_scale * off_line_grip_scale;
+    const double nemesis_wet = (nemesis_.active && weather_speed_scale < 0.92) ? (1.0 + nemesis_.wet_push_bonus) : 1.0;
+    target *= pack_speed_scale * off_line_grip_scale * strategy_pace_mult_ * nemesis_wet;
 
     // ---- Predictive C2 Frenet-Quintic Trajectory Lattice Planner (shared with UE 5.8 & WASM)
     double ld = clamp(3.5 + 0.4 * std::max(v, 0.0), 5.0, 30.0);   // short at low speed: less corner cutting
@@ -628,7 +644,14 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
     } else {
         out.raw.brake = clamp(-a_des / 9.0, 0.0, 1.0);
     }
-    out.raw.throttle *= 1.0 - slide;
+    out.raw.throttle *= (1.0 - slide);
+    // Fuel-saving lift-and-coast before upcoming braking zones when strategy calls for FuelSaveLiftAndCoast
+    if (lift_and_coast_01_ > 0.01 && out.raw.throttle > 0.25 && v > 20.0) {
+        const double v_far = speed_profile(pr.s + v * (1.2 + 2.5 * lift_and_coast_01_));
+        if (v_far < v - 3.5) {
+            out.raw.throttle *= clamp(1.0 - 2.2 * lift_and_coast_01_, 0.35, 1.0);
+        }
+    }
     if (p_.racing_line) {
         // grip estimate: a slide or a car 2.5 m off its line costs 5 % of the corner speeds (at most once a second, floor 70 %);
         // it comes back at 0.4 % per second while the car behaves. Only judged while nobody moved the line on purpose.
