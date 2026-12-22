@@ -329,6 +329,23 @@ def verify_external_zenodo_and_lgpl_isolation() -> None:
             ok("US DOE NREL FASTSim / Argonne D3", f"{nf_n} ICE & EV dyno efficiency models", "Apache-2.0", nf_n)
             ok("Stanford Corvette GS + VeMo Telemetry", "PBIR 1.14g track trace + 250 km/h VeMo data-only extract; excluded from UE5", "Validation-only (data only)", 2)
 
+        # PR-P21 benchmarks: Zenodo 17232645, TUM CommonRoad 3.0.2, TUMFTM TAM, ETH AMZ Correvit optical sideslip
+        z8608_p = ext_dir / "zenodo_17232645_iso8608_suspension.json"
+        cr_p = ext_dir / "commonroad_tum_vehicles.json"
+        tam_p = ext_dir / "tumftm_tam_racecar.json"
+        amz_p = ext_dir / "amz_correvit_optical_sideslip.json"
+        if not all(p.exists() for p in (z8608_p, cr_p, tam_p, amz_p)):
+            fail("PR-P21 Experimental Suspension/K&C/Correvit Benchmarks", "missing one or more PR-P21 JSONs in data/validation/external_benchmarks/")
+        else:
+            z_cls = len(json.loads(z8608_p.read_text(encoding="utf-8")).get("classes", {}))
+            cr_n = json.loads(cr_p.read_text(encoding="utf-8")).get("count", 0)
+            tam_n = json.loads(tam_p.read_text(encoding="utf-8")).get("count", 0)
+            amz_rows = json.loads(amz_p.read_text(encoding="utf-8")).get("exported_20hz_rows", 0)
+            ok("Zenodo 17232645 ISO 8608 Suspension", f"{z_cls} ISO classes (A-E) + 200 m profiles; excluded from UE5", "CC BY 4.0", z_cls)
+            ok("TUM CommonRoad Vehicle Models 3.0.2", f"{cr_n} multi-body road cars (Escort, BMW 320i, Vanagon)", "BSD-3-Clause", cr_n)
+            ok("TUMFTM TAM__long_acc_control", f"{tam_n} Indy Autonomous / A2RL racecar configs", "Apache-2.0", tam_n)
+            ok("ETH AMZ Kistler Correvit Optical Beta", f"{amz_rows} 20 Hz optical sideslip + IMU rows (data only); excluded from UE5", "Validation-only (data only)", amz_rows)
+
     # GT3 lap references + NACA airfoils
     gt3_p = ROOT / "data/physics/gt3-lap-references.json"
     air_p = ROOT / "data/physics/airfoils.json"

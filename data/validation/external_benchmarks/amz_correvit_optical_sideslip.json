@@ -1,0 +1,13 @@
+{
+  "source": "ETH Zurich AMZ Driverless 2017 Track Dataset (Kistler Correvit SFII optical sideslip + SBG Ellipse-N IMU)",
+  "url": "https://github.com/AMZ-Racing/fsd-resources",
+  "license_note": "Validation-only telemetry extract (data values only, zero GPL code); strictly excluded from UE 5.8 staging",
+  "upstream_archive_sha256": "b1c44224efe3d6ffa20b77cf367cc6142c7900847895c68a70b8a3f5b4162319",
+  "correvit_messages": 38885,
+  "imu_messages": 31110,
+  "exported_20hz_rows": 1457,
+  "peak_vx_mps": 14.5,
+  "peak_optical_beta_deg": 19.417,
+  "peak_ay_mps2": 18.76,
+  "csv": "amz_correvit_optical_sideslip_20hz.csv"
+}
