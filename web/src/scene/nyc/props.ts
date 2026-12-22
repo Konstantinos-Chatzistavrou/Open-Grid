@@ -418,6 +418,22 @@ function litMaterial(glowGain: number, rough = 0.75, metal = 0.05, tint?: any) {
 }
 
 /**
+ * Streetlamp material: clamps distant sub-pixel diffuser HDR emissive right below the bloom threshold so
+ * far cobra-head lamps (0.5-1 px tall) never strobe/flash when moving at high speed, while close lamps
+ * stay vivid and warm.
+ */
+function lampFixtureMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const col = attribute('color', 'vec3'), glow = attribute('glow', 'float');
+  const dist = positionView.z.negate();
+  const distantGain = mix(float(2.4), float(1.18), smoothstep(28.0, 115.0, dist));
+  m.colorNode = col;
+  m.emissiveNode = col.mul(glow).mul(distantGain);
+  m.roughness = 0.45; m.metalness = 0.35;
+  return m;
+}
+
+/**
  * Photorealistic NYC street tree material:
  * - Per-instance species/seasonal tint variation (London Plane emerald, Honey Locust olive, Pin Oak warm green)
  * - Distance-faded procedural 3D leaf-cluster & bark furrow bump normal relief (`bumpMap`)
@@ -462,34 +478,40 @@ function lampPoolMaterial() {
   const r = length(uv().sub(0.5)).mul(2);
   const fall = float(1).sub(smoothstep(0.0, 1.0, r)).pow(2.4);
   const dist = positionView.z.negate();
-  const far = float(1).sub(smoothstep(110, 240, dist));
-  m.colorNode = vec3(1.0, 0.64, 0.32).mul(fall).mul(far).mul(0.46);
+  const far = float(1).sub(smoothstep(120, 260, dist));
+  m.colorNode = vec3(1.0, 0.66, 0.34).mul(fall).mul(far).mul(0.48);
   m.opacityNode = float(1);
   m.transparent = true; m.blending = THREE.AdditiveBlending; m.depthWrite = false; m.fog = false;
-  m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
+  m.polygonOffset = true; m.polygonOffsetFactor = -4; m.polygonOffsetUnits = -4;
   return m;
 }
 
-/** Soft volumetric atmospheric light cone descending from each cobra-head streetlight. */
+/**
+ * Clean, zero-flicker volumetric streetlight cone + soft luminaire head glow descending from each cobra-head.
+ * Uses FrontSide-only additive rendering (no DoubleSide grazing-edge overlap flicker) and wide multi-pixel
+ * head radiance so distant lamps read smoothly at 300+ km/h with zero sub-pixel bloom strobing.
+ */
 function lampBeamMaterial() {
   const m = new THREE.MeshBasicNodeMaterial();
   const v = uv().y; // 0 = ground, 1 = luminaire lens
-  // Smooth vertical cone attenuation: bright core right beneath the lamp, fading cleanly to 0 at ground & top lip
-  const vert = smoothstep(0.0, 0.28, v).mul(v.pow(1.55)).mul(float(1).sub(smoothstep(0.96, 1.0, v)));
-  // Fresnel edge softness so cylinder silhouette edges dissolve cleanly from any camera angle
+  // Smooth volumetric cone body + concentrated soft halo right under the luminaire lens
+  const coneBody = smoothstep(0.0, 0.32, v).mul(v.pow(1.65)).mul(float(1).sub(smoothstep(0.95, 1.0, v)));
+  const headHalo = smoothstep(0.76, 0.96, v).mul(float(1).sub(smoothstep(0.97, 1.0, v))).mul(0.55);
+  // Smooth Fresnel edge roll-off so cylinder sides dissolve seamlessly from any angle
   const viewDir = normalize(positionView.negate());
-  const edge = abs(dot(normalize(normalView), viewDir)).pow(1.65);
+  const ndv = abs(dot(normalize(normalView), viewDir));
+  const edge = smoothstep(0.05, 0.85, ndv).pow(1.55);
   const dist = positionView.z.negate();
-  const nearFade = smoothstep(3.5, 11.0, dist);
-  const farFade = float(1).sub(smoothstep(95, 220, dist));
-  const beam = vert.mul(edge).mul(nearFade).mul(farFade).mul(0.16);
-  m.colorNode = vec3(1.0, 0.72, 0.42).mul(beam);
+  const nearFade = smoothstep(2.5, 9.5, dist);
+  const farFade = float(1).sub(smoothstep(130, 270, dist));
+  const beam = coneBody.add(headHalo).mul(edge).mul(nearFade).mul(farFade).mul(0.19);
+  m.colorNode = vec3(1.0, 0.74, 0.44).mul(beam);
   m.opacityNode = float(1);
   m.transparent = true;
   m.blending = THREE.AdditiveBlending;
   m.depthWrite = false;
   m.fog = false;
-  m.side = THREE.DoubleSide;
+  m.side = THREE.FrontSide;
   return m;
 }
 
@@ -671,7 +693,7 @@ export class NycProps {
       this.sets[name] = s; this.root.add(s.mesh); this.meshes.push(s.mesh);
       return s;
     };
-    mk('lamp', lampGeo(), litMaterial(2.8, 0.45, 0.35), 6000);
+    mk('lamp', lampGeo(), lampFixtureMaterial(), 6000);
     // one instanced mesh per species (capacity ~ census share; 19,000 in all)
     const treeMat = treeMaterial();
     for (const sp of TREE_SPECIES) if (treeW[sp.id] > 0) mk(`tree_${sp.id}`, treeGeo(sp.id), treeMat, Math.round(19000 * treeW[sp.id]));
@@ -711,12 +733,12 @@ export class NycProps {
     mk('waste', wasteGeo(), litMaterial(0, 0.55, 0.35), 1500);
 
     // Lamp light pools & soft volumetric light beams: mirror lamp matrix slots so broken poles extinguish cleanly
-    const disc = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(2.2, 0.06, 0);
+    const disc = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(2.2, 0.09, 0);
     this.pools = new THREE.InstancedMesh(disc, lampPoolMaterial(), 6000);
     this.pools.frustumCulled = false; this.pools.renderOrder = 5; this.pools.name = 'nyc_lamp_pools'; this.pools.matrixAutoUpdate = false;
     this.root.add(this.pools); this.meshes.push(this.pools);
 
-    const beamGeo = new THREE.CylinderGeometry(0.32, 3.8, 8.7, 12, 1, true).translate(2.25, 4.82, 0);
+    const beamGeo = new THREE.CylinderGeometry(0.42, 4.1, 8.85, 16, 1, true).translate(2.25, 4.78, 0);
     this.beams = new THREE.InstancedMesh(beamGeo, lampBeamMaterial(), 6000);
     this.beams.frustumCulled = false; this.beams.renderOrder = 6; this.beams.name = 'nyc_lamp_beams'; this.beams.matrixAutoUpdate = false;
     this.root.add(this.beams); this.meshes.push(this.beams);
@@ -820,7 +842,7 @@ export class NycProps {
     for (const s of this.lights) {
       if (s.pend >= 0) {
         s.id = s.pend; s.pend = -1; s.base = s.pbase; s.curRange = s.prange;
-        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.color.copy(s.pc); s.light.distance = s.curRange;
+        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.updateMatrixWorld(true); s.light.color.copy(s.pc); s.light.distance = s.curRange;
         s.target = 1; s.cur = 1; s.light.intensity = s.base;
       }
     }
@@ -1613,13 +1635,16 @@ export class NycProps {
       this.stepPhysics(Math.min(0.05, dt));
     }
     this.flush();   // after everything that moves or hides a slot this frame (uploads only the written slot ranges)
-    if ((this.lightTimer -= dt) <= 0) { this.lightTimer = 0.25; this.assignLights(); }
-    const k = Math.min(1, dt * 3.8);
+    if ((this.lightTimer -= dt) <= 0) { this.lightTimer = 0.10; this.assignLights(); }
+    const kIn = Math.min(1, dt * 5.5);
+    const kOut = Math.min(1, dt * 12.0);
     for (const s of this.lights) {
-      if (s.pend >= 0 && s.cur < 0.02 && (s.target === 0 || s.id < 0)) {
+      if (s.pend >= 0 && s.cur < 0.025 && (s.target === 0 || s.id < 0)) {
         s.id = s.pend; s.pend = -1; s.base = s.pbase; s.curRange = s.prange;
-        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.color.copy(s.pc); s.light.distance = s.curRange * this.rangeScale; s.target = 1;
-      } else if (s.id >= 0 && s.target === 0 && s.cur < 0.02) s.id = -1;
+        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.updateMatrixWorld(true);
+        s.light.color.copy(s.pc); s.light.distance = s.curRange * this.rangeScale; s.target = 1;
+      } else if (s.id >= 0 && s.target === 0 && s.cur < 0.025) s.id = -1;
+      const k = s.target > s.cur ? kIn : kOut;
       s.cur += (s.target - s.cur) * k;
       s.light.intensity = s.cur < 0.01 ? 0 : s.base * s.cur;
       s.light.distance = s.cur < 0.01 ? 0.01 : s.curRange * this.rangeScale;   // uses curRange so pending swap never snaps active light radius!
@@ -1631,22 +1656,26 @@ export class NycProps {
     const cx = c.x, cy = -c.z;
     this.camera.getWorldDirection(this.fwd);
     const fx = this.fwd.x, fy = -this.fwd.z;
+    // Forward look-ahead focal point keeps upcoming lamps lit well before high-speed arrival
+    const lx = cx + fx * 36, ly = cy + fy * 36;
     // Collect currently active light IDs for hysteresis (prevents lights near pool cutoff from flashing on/off)
     const activeIds = this.taken; activeIds.clear();
     for (const s of this.lights) { if (s.id >= 0 && s.target > 0) activeIds.add(s.id); }
     const cand = this.cand; cand.length = 0;
-    const R = 240;
+    const R = 250;
     for (const tl of this.tileLights.values()) {
       if (cx < tl.x0 - R || cx > tl.x0 + 256 + R || cy < tl.y0 - R || cy > tl.y0 + 256 + R) continue;
       const push = (kind: number, i: number, x: number, y: number, bias: number, range: number) => {
         const dx = x - cx, dy = y - cy, dist = Math.hypot(dx, dy);
         if (dist > range) return;
-        const behind = (dx * fx + dy * fy) < -18 ? 1.85 : 1;
+        const aheadDot = dx * fx + dy * fy;
+        const behind = aheadDot < -12 ? 2.4 : 1.0;
+        const focusDist = Math.hypot(x - lx, y - ly);
         const id = tl.serial * 1048576 + kind * 262144 + i;
-        const hyst = activeIds.has(id) ? 0.72 : 1.0;
+        const hyst = activeIds.has(id) ? 0.68 : 1.0;
         const k = cand.length;
         const c = this.candPool[k] ?? (this.candPool[k] = { id: 0, score: 0, kind: 0, tl, i: 0 });
-        c.id = id; c.score = dist * bias * behind * hyst; c.kind = kind; c.tl = tl; c.i = i;
+        c.id = id; c.score = (dist * 0.55 + focusDist * 0.45) * bias * behind * hyst; c.kind = kind; c.tl = tl; c.i = i;
         cand.push(c);
       };
       const L = tl.lamps, S = tl.signals, G = tl.signs;

@@ -298,14 +298,14 @@ static FLinearColor HexToLinear(uint32 Hex)
     return FLinearColor::FromSRGBColor(SRGB);
 }
 
-// Mirrors data/environment_presets.json verbatim so UE 5.8 and Web share identical Golden Line curves.
+// Mirrors data/environment_presets.json verbatim (zero-fog crisp photorealism across Web & UE 5.8).
 static const FGoldenLineKeyData kGoldenLineKeys[6] = {
-    { 0.00f,  32.0f, 3.10f, 0.00020f, 0.0008f, 0.42f, 0.00f, 0xffe8c4, 0x3564a2, 0xf4dec2, 0xdfd0be, 0xb6c5d4, 0xfff4e2 },
-    { 0.24f,  11.0f, 3.40f, 0.00024f, 0.0016f, 0.46f, 0.00f, 0xffc683, 0x537aa9, 0xf6cd98, 0xe9bd8c, 0xc3b1a6, 0xffe0b6 },
-    { 0.46f,   2.2f, 2.30f, 0.00030f, 0.0020f, 0.50f, 0.00f, 0xff7a34, 0x3d5880, 0xff8c44, 0xd57a52, 0x7a7494, 0xff8d58 },
-    { 0.66f,  -1.5f, 0.58f, 0.00048f, 0.0017f, 0.48f, 0.12f, 0xff6a46, 0x20325c, 0xd46a46, 0x865458, 0x43496b, 0xd46f60 },
-    { 0.84f,  -5.5f, 0.18f, 0.00110f, 0.0011f, 0.44f, 0.65f, 0x7c8cc8, 0x0b1634, 0x543c4e, 0x342838, 0x1a223c, 0x46364e },
-    { 1.00f, -10.0f, 0.06f, 0.00175f, 0.0005f, 0.38f, 0.85f, 0x7088c0, 0x050814, 0x4a2a24, 0x22181c, 0x14131c, 0x2c2128 },
+    { 0.00f,  32.0f, 3.10f, 0.0f, 0.0f, 0.42f, 0.00f, 0xffe8c4, 0x3564a2, 0xf4dec2, 0xdfd0be, 0xb6c5d4, 0xfff4e2 },
+    { 0.24f,  11.0f, 3.40f, 0.0f, 0.0f, 0.46f, 0.00f, 0xffc683, 0x537aa9, 0xf6cd98, 0xe9bd8c, 0xc3b1a6, 0xffe0b6 },
+    { 0.46f,   2.2f, 2.30f, 0.0f, 0.0f, 0.50f, 0.00f, 0xff7a34, 0x3d5880, 0xff8c44, 0xd57a52, 0x7a7494, 0xff8d58 },
+    { 0.66f,  -1.5f, 0.58f, 0.0f, 0.0f, 0.48f, 0.12f, 0xff6a46, 0x20325c, 0xd46a46, 0x865458, 0x43496b, 0xd46f60 },
+    { 0.84f,  -5.5f, 0.18f, 0.0f, 0.0f, 0.44f, 0.65f, 0x7c8cc8, 0x0b1634, 0x543c4e, 0x342838, 0x1a223c, 0x46364e },
+    { 1.00f, -10.0f, 0.06f, 0.0f, 0.0f, 0.38f, 0.85f, 0x7088c0, 0x050814, 0x4a2a24, 0x22181c, 0x14131c, 0x2c2128 },
 };
 }  // namespace
 

@@ -110,7 +110,9 @@ export class ClusteredLightPacker {
     r: 1, g: 1, b: 1,
     intensity: 0, range: 0, decay: 2,
   };
-  private readonly byViewZ = (a: number, b: number) => this.sViewZ[a] - this.sViewZ[b];
+  // Sort NEAREST-FIRST in right-handed view space (viewZ is negative: -5 m > -200 m) so if a dense
+  // avenue cluster ever reaches maxLightsPerCluster, the closest streetlights ALWAYS win over distant ones.
+  private readonly byViewZ = (a: number, b: number) => this.sViewZ[b] - this.sViewZ[a];
 
   readonly stats: ClusteredForwardStats;
 

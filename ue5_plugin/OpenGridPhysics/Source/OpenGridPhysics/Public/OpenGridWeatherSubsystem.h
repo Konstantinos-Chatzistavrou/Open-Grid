@@ -164,10 +164,10 @@ struct OPENGRIDPHYSICS_API FOpenGridGoldenLineMood
     float SunIntensity = 3.4f;
 
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
-    float FogDensity = 0.00024f;
+    float FogDensity = 0.0f;
 
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
-    float ValleyFogDensity = 0.0016f;
+    float ValleyFogDensity = 0.0f;
 
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Environment")
     float CloudCoverage01 = 0.46f;

@@ -831,32 +831,109 @@ def _import_csv_datatable(
 
 
 def step_import_datatables(repo_root: str, force_reimport: bool) -> Dict[str, bool]:
-    _log(f"Step 4/7: Importing DataTables into {DATA_CONTENT_ROOT}...")
+    _log(f"Step 4/7: Importing 9 UE 5.8 DataTables into {DATA_CONTENT_ROOT}...")
     data_dir = os.path.join(repo_root, "data", "ue5")
-    results = {
-        "car_catalog": _import_csv_datatable(
-            csv_path=os.path.join(data_dir, "car_catalog_dt.csv"),
-            dest_path=DATA_CONTENT_ROOT,
-            asset_name="DT_CarCatalog",
-            row_struct_candidates=(
+    table_specs = [
+        (
+            "car_catalog",
+            "car_catalog_dt.csv",
+            "DT_CarCatalog",
+            (
                 "/Script/OpenGrid.OpenGridCarCatalogRow",
                 "/Script/OpenGridPhysics.OpenGridCarCatalogRow",
                 f"{DATA_CONTENT_ROOT}/ST_CarCatalogRow.ST_CarCatalogRow",
             ),
-            force_reimport=force_reimport,
         ),
-        "parts_catalog": _import_csv_datatable(
-            csv_path=os.path.join(data_dir, "parts_catalog_dt.csv"),
-            dest_path=DATA_CONTENT_ROOT,
-            asset_name="DT_PartsCatalog",
-            row_struct_candidates=(
+        (
+            "parts_catalog",
+            "parts_catalog_dt.csv",
+            "DT_PartsCatalog",
+            (
                 "/Script/OpenGrid.OpenGridPartCatalogRow",
                 "/Script/OpenGridPhysics.OpenGridPartCatalogRow",
                 f"{DATA_CONTENT_ROOT}/ST_PartCatalogRow.ST_PartCatalogRow",
             ),
-            force_reimport=force_reimport,
         ),
-    }
+        (
+            "tracks_catalog",
+            "tracks_catalog_dt.csv",
+            "DT_TracksCatalog",
+            (
+                "/Script/OpenGridPhysics.OpenGridTrackCatalogRow",
+                "/Script/OpenGrid.OpenGridTrackCatalogRow",
+                f"{DATA_CONTENT_ROOT}/ST_TrackCatalogRow.ST_TrackCatalogRow",
+            ),
+        ),
+        (
+            "campaign_chapters",
+            "campaign_chapters_dt.csv",
+            "DT_CampaignChapters",
+            (
+                "/Script/OpenGridPhysics.OpenGridCampaignChapterRow",
+                "/Script/OpenGrid.OpenGridCampaignChapterRow",
+                f"{DATA_CONTENT_ROOT}/ST_CampaignChapterRow.ST_CampaignChapterRow",
+            ),
+        ),
+        (
+            "rival_bosses",
+            "rival_bosses_dt.csv",
+            "DT_RivalBosses",
+            (
+                "/Script/OpenGridPhysics.OpenGridRivalBossRow",
+                "/Script/OpenGrid.OpenGridRivalBossRow",
+                f"{DATA_CONTENT_ROOT}/ST_RivalBossRow.ST_RivalBossRow",
+            ),
+        ),
+        (
+            "dialogue_lines",
+            "dialogue_lines_dt.csv",
+            "DT_DialogueLines",
+            (
+                "/Script/OpenGridPhysics.OpenGridDialogueLineRow",
+                "/Script/OpenGrid.OpenGridDialogueLineRow",
+                f"{DATA_CONTENT_ROOT}/ST_DialogueLineRow.ST_DialogueLineRow",
+            ),
+        ),
+        (
+            "upgrades_shop",
+            "upgrades_shop_dt.csv",
+            "DT_UpgradesShop",
+            (
+                "/Script/OpenGridPhysics.OpenGridUpgradeShopRow",
+                "/Script/OpenGrid.OpenGridUpgradeShopRow",
+                f"{DATA_CONTENT_ROOT}/ST_UpgradeShopRow.ST_UpgradeShopRow",
+            ),
+        ),
+        (
+            "livery_presets",
+            "livery_presets_dt.csv",
+            "DT_LiveryPresets",
+            (
+                "/Script/OpenGridPhysics.OpenGridLiveryPresetRow",
+                "/Script/OpenGrid.OpenGridLiveryPresetRow",
+                f"{DATA_CONTENT_ROOT}/ST_LiveryPresetRow.ST_LiveryPresetRow",
+            ),
+        ),
+        (
+            "city_districts",
+            "city_districts_dt.csv",
+            "DT_CityDistricts",
+            (
+                "/Script/OpenGridPhysics.OpenGridCityDistrictRow",
+                "/Script/OpenGrid.OpenGridCityDistrictRow",
+                f"{DATA_CONTENT_ROOT}/ST_CityDistrictRow.ST_CityDistrictRow",
+            ),
+        ),
+    ]
+    results: Dict[str, bool] = {}
+    for key, csv_name, asset_name, structs in table_specs:
+        results[key] = _import_csv_datatable(
+            csv_path=os.path.join(data_dir, csv_name),
+            dest_path=DATA_CONTENT_ROOT,
+            asset_name=asset_name,
+            row_struct_candidates=structs,
+            force_reimport=force_reimport,
+        )
     return results
 
 
@@ -1091,8 +1168,68 @@ def step_configure_postprocess(repo_root: str, lut_asset_path: Optional[str]) ->
     except Exception:
         pass
 
-    _log(f"Step 5/7 done: Configured unbound '{label}' (ACES + Tokyo Night LUT + Convolution Bloom + Lumen Reflections).")
+    # Zero out ExponentialHeightFog actors when tokyo_night_postprocess.json requests pure zero-fog crispness
+    fog_cfg = cfg.get("fog")
+    if isinstance(fog_cfg, dict) and float(fog_cfg.get("FogDensity", 1.0)) <= 0.0:
+        fog_cls = getattr(unreal, "ExponentialHeightFog", None)
+        if fog_cls is not None:
+            actors = []
+            try:
+                actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+                if actor_sub is not None:
+                    actors = list(actor_sub.get_all_level_actors())
+            except Exception:
+                pass
+            for actor in actors:
+                if isinstance(actor, fog_cls):
+                    comp = getattr(actor, "component", None)
+                    if comp is None:
+                        try:
+                            comp = actor.get_editor_property("component")
+                        except Exception:
+                            comp = None
+                    if comp is not None:
+                        _set_prop_any(comp, ("fog_density",), 0.0)
+                        _set_prop_any(comp, ("fog_max_opacity",), 0.0)
+                        _set_prop_any(comp, ("enable_volumetric_fog", "b_enable_volumetric_fog"), False)
+
+    _log(f"Step 5/7 done: Configured unbound '{label}' (ACES + Tokyo Night LUT + Convolution Bloom + Lumen Reflections + Zero Fog).")
     return True
+
+
+def build_3d_track_spline(track3d_json_path: str, actor_label: Optional[str] = None) -> Any:
+    """Spawn a UE 5.8 Actor with a closed-loop USplineComponent from any data/tracks_3d/*.track3d.json.
+
+    Converts OpenGrid core right-handed meters (X, Y, Z-up) to UE 5.8 left-handed centimeters (X, -Y, Z-up),
+    ready for Landscape Splines, PCG road ribbons, or kerb placement.
+    """
+    if not os.path.isfile(track3d_json_path):
+        _warn(f"build_3d_track_spline: missing {track3d_json_path}")
+        return None
+    with open(track3d_json_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    samples = data.get("samples", [])
+    if not samples:
+        _warn(f"build_3d_track_spline: no samples in {track3d_json_path}")
+        return None
+
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = actor_sub.spawn_actor_from_class(unreal.Actor, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
+    if actor is None:
+        return None
+    label = actor_label or f"Track3D_{_sanitize_asset_name(data.get('name', os.path.basename(track3d_json_path)))}"
+    actor.set_actor_label(label)
+
+    spline = unreal.SplineComponent(outer=actor)
+    actor.set_editor_property("root_component", spline)
+    spline.clear_spline_points(False)
+    coord_space = _enum_attr(getattr(unreal, "SplineCoordinateSpace", None), "WORLD")
+    for idx, s in enumerate(samples):
+        loc = unreal.Vector(float(s["x"]) * 100.0, -float(s["y"]) * 100.0, float(s["z"]) * 100.0)
+        spline.add_spline_point(loc, coord_space, False) if coord_space is not None else spline.add_spline_point_at_index(loc, idx, False)
+    spline.set_closed_loop(bool(data.get("closed", True)), True)
+    _log(f"Built 3D track spline '{label}' ({len(samples)} pts, closed={bool(data.get('closed', True))}).")
+    return actor
 
 
 # ---------------------------------------------------------------------------
@@ -1615,7 +1752,7 @@ def main() -> None:
         f"Cars={car_stats['cars']} (bodies={car_stats['bodies']}, parts={car_stats['parts']}) | "
         f"Kit={kit_stats['packs']} packs ({kit_stats['textures']} PBR + {kit_stats['hdris']} HDRI) | "
         f"LUT={'OK' if lut_asset_path else 'MISSING'} | "
-        f"DataTables={sum(1 for v in dt_stats.values() if v)}/2 | "
+        f"DataTables={sum(1 for v in dt_stats.values() if v)}/{len(dt_stats)} | "
         f"PPV_TokyoNight={'OK' if ppv_ok else 'DEFERRED'} | "
         f"Cities={city_stats['cities']} | "
         f"Audio={audio_stats['imported']} new ({audio_stats['skipped']} existing) | "
