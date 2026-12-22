@@ -43,6 +43,9 @@ struct AIParams {
     bool racing_line = false;      // races: follow the minimum-curvature line (rs/racing_line.hpp) and take its speeds
     bool proactive_racecraft = false;       // enables slipstream tuck, slingshot pass, defensive inside blocking, and pressure mistakes
     double mistake_susceptibility = 0.25;   // 0..1: how easily tailgating pressure causes a late-braking overshoot
+
+    /// Build calibrated zero-rubber-band AIParams for one of OpenGrid's 12 Story Campaign Rival Bosses.
+    static AIParams for_rival_boss(double boss_skill, double boss_aggression, int act);
 };
 
 struct AIOutput {
@@ -68,6 +71,11 @@ public:
     double weather_speed_scale = 1.0;      // wet-weather & tyre-compound speed / braking adaptation factor (0.35..1.0)
     double wet_line_offset_m = 0.0;        // smoothed lateral wet-line / puddle-avoidance offset (+ = left, m)
     double active_lateral_target = 0.0;
+    // 360-degree multi-car pack spatial awareness (prevents chopping across noses in 2-wide / 3-wide corners)
+    bool car_left = false;
+    bool car_right = false;
+    bool three_wide = false;
+    double pack_speed_scale = 1.0;
     double grip_scale = 1.0;       // racing_line only: 0.70..1, the share of its corner speeds the driver dares, adapted to what the car does
     double speed_profile(double s) const;
     const RacingLine& racing_line() const { return line_; }

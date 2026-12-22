@@ -5,6 +5,19 @@
 
 namespace rs {
 
+AIParams AIParams::for_rival_boss(double boss_skill, double boss_aggression, int act) {
+    AIParams p;
+    const double act_boost = clamp((static_cast<double>(act) - 1.0) * 0.015, 0.0, 0.06);
+    p.skill = clamp(boss_skill + act_boost, 0.80, 0.995);
+    p.aggression = clamp(boss_aggression, 0.25, 0.96);
+    p.reaction_time = clamp(0.30 - 0.14 * (p.skill - 0.80) / 0.20, 0.14, 0.30);
+    p.headway = clamp(0.56 - 0.22 * p.aggression, 0.32, 0.56);
+    p.racing_line = true;
+    p.proactive_racecraft = true;
+    p.mistake_susceptibility = clamp(0.30 - 0.22 * (p.skill - 0.80) / 0.20, 0.06, 0.30);
+    return p;
+}
+
 AIDriver::AIDriver(const CarConfig& cfg, const Route& route, AIParams p) : cfg_(cfg), route_(route), p_(p) {
     // Peak engine power from the torque curve: P = max(T w), w = rpm * 2 pi / 60.
     double p_max = 0;
@@ -221,6 +234,36 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
     }
     if (!braking_for_traffic) avoid_ -= sign(avoid_) * std::min(std::abs(avoid_), 0.6 * dt);
 
+    // ---- 360-degree multi-car pack spatial awareness (left & right door-to-door corridor bounds)
+    car_left = false;
+    car_right = false;
+    three_wide = false;
+    pack_speed_scale = 1.0;
+    RouteSample here_bounds = route_.at(pr.s);
+    double safe_left_bound = here_bounds.width_left - 1.2;
+    double safe_right_bound = -(here_bounds.width_right - 1.2);
+    for (const OtherCar& o : others) {
+        if (length(o.position - s.position) > 14.0) continue;
+        const Route::Projection op = route_.project(o.position, hint_);
+        const double ds = route_.delta(pr.s, op.s);
+        if (ds < -6.2 || ds > 6.5) continue;
+        const double dlat = op.lateral - pr.lateral;
+        const double sep = 0.5 * (1.9 + o.width) + 0.30;
+        if (dlat >= 0.0 && dlat < sep + 2.6) {
+            car_left = true;
+            safe_left_bound = std::min(safe_left_bound, op.lateral - sep);
+        } else if (dlat < 0.0 && -dlat < sep + 2.6) {
+            car_right = true;
+            safe_right_bound = std::max(safe_right_bound, op.lateral + sep);
+        }
+    }
+    three_wide = car_left && car_right;
+    if (three_wide && std::abs(here_bounds.curvature) > 0.005) {
+        pack_speed_scale = 0.90;
+    } else if ((car_left || car_right) && std::abs(here_bounds.curvature) > 0.006) {
+        pack_speed_scale = 0.94;
+    }
+
     // ---- AAA proactive AI racecraft: slipstream tuck, slingshot pass, defensive inside blocking, pressure lockup
     tucking_slipstream = false;
     slingshot_passing = false;
@@ -282,8 +325,8 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
 
         // 2. Slingshot Pass: lead_gap <= 16 m and a side with room for a whole car (2.2 m beside the lead car's
         //    centre plus 1.2 m to the road edge); otherwise stay behind and follow.
-        const double room_l = here_sample.width_left - lead_lat;
-        const double room_r = here_sample.width_right + lead_lat;
+        const double room_l = car_left ? 0.0 : (here_sample.width_left - lead_lat);
+        const double room_r = car_right ? 0.0 : (here_sample.width_right + lead_lat);
         const double need = 2.6 + 1.2;
         if ((lead_gap <= 16.0 || committed_pass_) && std::max(room_l, room_r) >= need) {
             slingshot_passing = true;
@@ -314,8 +357,10 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             committed_pass_ = false;                             // no room any more: fall in behind
         }
 
-        // 3. Defensive Inside-Line Blocking: clear ahead, attacker < 18 m behind, corner approaching
-        if (lead_gap > 20.0 && chase_gap < 18.0 && std::abs(corner_k) > 0.008) {
+        // 3. Defensive Inside-Line Blocking: clear ahead, attacker < 18 m behind, corner approaching, and inside clear
+        const double defend_side = sign(corner_k);
+        const bool inside_clear = (defend_side > 0.0 ? !car_left : !car_right);
+        if (lead_gap > 20.0 && chase_gap < 18.0 && std::abs(corner_k) > 0.008 && inside_clear) {
             defending_inside = true;
             tucking_slipstream = false;
             base_lat = sign(corner_k) * 1.65;
@@ -340,6 +385,7 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             under_pressure_lockup = true;
         }
     }
+    target *= pack_speed_scale;
     target_speed = target;
 
     // ---- steering: pure pursuit to a point Ld ahead on the offset centreline
@@ -348,15 +394,17 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
     if (p_.racing_line && !racecraft_lat) base_lat = line_.lateral(pr.s + ld) + wet_line_offset_m;
     else if (!racecraft_lat) base_lat += wet_line_offset_m;
     // Leave a car's width to anyone alongside (overlapping along the road): never steer into them. Applies to every
-    // AI, racing or not: the car being passed holds its side of the road.
+    // AI, racing or not: the car being passed holds its side of the road inside the open 360-degree corridor.
     const double base_lat_before_neighbours = base_lat;
-    for (const OtherCar& o : others) {
-        if (length(o.position - s.position) > 12.0) continue;
-        const Route::Projection op = route_.project(o.position, hint_);
-        if (std::abs(route_.delta(pr.s, op.s)) > 0.5 * (4.5 + o.length)) continue;
-        const double sep = 0.5 * (1.9 + o.width) + 0.25;
-        if (op.lateral >= pr.lateral) base_lat = std::min(base_lat + avoid_, op.lateral - sep) - avoid_;
-        else base_lat = std::max(base_lat + avoid_, op.lateral + sep) - avoid_;
+    if (car_left || car_right) {
+        const double lo = std::min(safe_right_bound, safe_left_bound);
+        const double hi = std::max(safe_right_bound, safe_left_bound);
+        if (safe_right_bound <= safe_left_bound) {
+            base_lat = clamp(base_lat + avoid_, lo, hi) - avoid_;
+        } else {
+            // Squeezed 3-wide: split the exact midpoint between left and right neighbours
+            base_lat = 0.5 * (safe_left_bound + safe_right_bound) - avoid_;
+        }
     }
     // the racing line itself is what is being followed (nobody moved it): the feed-forward law below may drive it
     const bool line_free = p_.racing_line && !racecraft_lat && avoid_ == 0.0 && std::abs(wet_line_offset_m) < 0.15
