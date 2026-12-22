@@ -924,6 +924,26 @@ def step_import_datatables(repo_root: str, force_reimport: bool) -> Dict[str, bo
                 f"{DATA_CONTENT_ROOT}/ST_CityDistrictRow.ST_CityDistrictRow",
             ),
         ),
+        (
+            "voice_assets",
+            "voice_assets_dt.csv",
+            "DT_VoiceAssets",
+            (
+                "/Script/OpenGridPhysics.OpenGridVoiceAssetRow",
+                "/Script/OpenGrid.OpenGridVoiceAssetRow",
+                f"{DATA_CONTENT_ROOT}/ST_VoiceAssetRow.ST_VoiceAssetRow",
+            ),
+        ),
+        (
+            "radio_catalog",
+            "radio_catalog_dt.csv",
+            "DT_RadioCatalog",
+            (
+                "/Script/OpenGrid.OpenGridRadioTrackRow",
+                "/Script/OpenGridPhysics.OpenGridRadioTrackRow",
+                f"{DATA_CONTENT_ROOT}/ST_RadioTrackRow.ST_RadioTrackRow",
+            ),
+        ),
     ]
     results: Dict[str, bool] = {}
     for key, csv_name, asset_name, structs in table_specs:
