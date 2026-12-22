@@ -6,13 +6,49 @@
 namespace rs {
 
 // -----------------------------------------------------------------------------
-// 1. Hydroplaning (Aquaplaning Water-Wedge Physics)
+// 1. Hydroplaning (Aquaplaning Water-Wedge Physics) & Persson Asphalt Void Classes
 // -----------------------------------------------------------------------------
+namespace {
+
+struct AsphaltVoidProps {
+    double film_scale = 1.0;        // effective surface water film fraction (porous OGFC drains internally)
+    double drainage_boost = 1.0;    // multiplies hydroplaning onset & drainage speed
+    double persson_drop = 0.24;     // low-speed micro-cavity sealing hysteresis drop (20-30% per Persson)
+    double micro_half_um = 45.0;    // um, film depth for 50% micro-cavity sealing
+};
+
+AsphaltVoidProps asphalt_void_props(AsphaltVoidClass cls) {
+    switch (cls) {
+        case AsphaltVoidClass::SMA13_StoneMastic:
+            return {0.82, 1.10, 0.20, 62.0};
+        case AsphaltVoidClass::OGFC13_Porous:
+            return {0.45, 1.28, 0.14, 95.0};
+        case AsphaltVoidClass::AC13_Dense:
+        default:
+            return {1.0, 1.0, 0.24, 42.0};
+    }
+}
+
+}  // namespace
+
+double persson_wet_microfilm_mu(double water_film_um, AsphaltVoidClass asphalt_class, double speed_mps) {
+    const double h_um = std::max(0.0, water_film_um);
+    if (h_um <= 0.1) return 1.0;
+    const AsphaltVoidProps ap = asphalt_void_props(asphalt_class);
+    // Persson rubber micro-hysteresis loss: water seals short-wavelength asphalt cavities across 10..200 um.
+    const double h_eff = h_um * ap.film_scale;
+    const double seal_frac = h_eff / (h_eff + ap.micro_half_um);
+    // Slight speed amplification as squeeze-film time shortens with rolling velocity.
+    const double speed_scale = 1.0 + 0.12 * clamp(std::abs(speed_mps) / 35.0, 0.0, 1.2);
+    return clamp(1.0 - ap.persson_drop * seal_frac * speed_scale, 0.62, 1.0);
+}
+
 HydroplaningState compute_hydroplaning(double speed_mps, double pressure_kpa, double tire_wear_0_to_1,
                                        double water_depth_mm, double tread_depth_new_mm,
-                                       double tread_void_ratio) {
+                                       double tread_void_ratio, AsphaltVoidClass asphalt_class) {
     HydroplaningState st{};
-    double hw = std::max(0.0, water_depth_mm);
+    const AsphaltVoidProps ap = asphalt_void_props(asphalt_class);
+    double hw = std::max(0.0, water_depth_mm) * ap.film_scale;
     double wear = clamp(tire_wear_0_to_1, 0.0, 1.0);
     double tread_new = clamp(tread_depth_new_mm, 0.2, 12.0);
     double tread_min = std::min(1.2, tread_new * 0.25);
@@ -23,15 +59,13 @@ HydroplaningState compute_hydroplaning(double speed_mps, double pressure_kpa, do
     st.water_depth_mm = hw;
     st.remaining_tread_mm = tread_mm;
 
-    // Horne's NASA hydroplaning equation adapted for tread depth, void ratio & water film thickness:
-    // v_hydro = 3.45 * sqrt(max(p_kPa, 80.0)) * (0.62 + 0.38 * tread_mm / 7.5) * void_scale
-    //         * (2.0 / max(h_w - 0.35 * tread_mm * void_scale, 0.4))^0.22
+    // Horne's NASA hydroplaning equation adapted for tread depth, void ratio, asphalt drainage & water film thickness:
     double p_eff = std::max(pressure_kpa, 80.0);
     double tread_factor = (0.62 + 0.38 * (tread_mm / 7.5)) * void_scale;
     double film_excess_mm = std::max(hw - 0.35 * tread_mm * void_scale, 0.4);
     double film_factor = std::pow(2.0 / film_excess_mm, 0.22);
 
-    st.onset_speed_mps = 3.45 * std::sqrt(p_eff) * tread_factor * film_factor;
+    st.onset_speed_mps = 3.45 * std::sqrt(p_eff) * tread_factor * film_factor * ap.drainage_boost;
 
     // Evacuation threshold: if standing water is thinner than a shallow film that sipes clear without building
     // hydrodynamic pressure, or speed is below onset_speed_mps, no water-wedge lift occurs.
@@ -44,7 +78,7 @@ HydroplaningState compute_hydroplaning(double speed_mps, double pressure_kpa, do
         double v_onset_sq = std::max(st.onset_speed_mps * st.onset_speed_mps, 1.0);
         double q_excess = (abs_speed * abs_speed - v_onset_sq) / v_onset_sq;
         double depth_boost = clamp(0.75 + 0.25 * (hw / std::max(0.35 * tread_mm * void_scale, 0.5)), 0.75, 1.65);
-        double lift = 0.90 * (1.0 - std::exp(-1.45 * q_excess * depth_boost));
+        double lift = 0.90 * (1.0 - rs::det::exp(-1.45 * q_excess * depth_boost));
         st.wedge_lift_fraction = clamp(lift, 0.0, 0.90);
     }
 
@@ -54,20 +88,23 @@ HydroplaningState compute_hydroplaning(double speed_mps, double pressure_kpa, do
 }
 
 double wet_grip_factor(double speed_mps, double pressure_kpa, double tire_wear_0_to_1, double water_depth_mm,
-                       double tread_depth_new_mm, double tread_void_ratio, double wet_chemical_grip) {
-    const double h = std::max(0.0, water_depth_mm);
+                       double tread_depth_new_mm, double tread_void_ratio, double wet_chemical_grip,
+                       AsphaltVoidClass asphalt_class) {
+    const AsphaltVoidProps ap = asphalt_void_props(asphalt_class);
+    const double h = std::max(0.0, water_depth_mm) * ap.film_scale;
     if (h <= 0.0) return 1.0;
     const double v = std::abs(speed_mps), vk = v * 3.6;
     const double void_r = clamp(tread_void_ratio, 0.0, 0.60);
     const double void_scale = clamp(0.65 + 0.35 * (void_r / 0.28), 0.55, 1.38);
     // Damp -> wet transition (inverse-S in depth), critical depth vs speed fitted to Beautru's 0.34 / 0.31 / 0.15 mm
     // at 20 / 40 / 60 km/h. A siped road/wet tyre loses ~5 % here; zero-void smooth slick rubber loses ~25 %.
-    const double h_crit = 0.10 + 0.24 / (1.0 + std::exp((vk - 50.0) / 5.0));
+    const double h_crit = 0.10 + 0.24 / (1.0 + rs::det::exp((vk - 50.0) / 5.0));
     const double damp_drop = 0.05 + 0.22 * clamp((0.28 - void_r) / 0.28, 0.0, 1.0);
-    const double film = 1.0 - damp_drop / (1.0 + std::exp(-(h - h_crit) / (0.15 * h_crit)));
+    const double film = 1.0 - damp_drop / (1.0 + rs::det::exp(-(h - h_crit) / (0.15 * h_crit)));
     // Drainage: the same tread / pressure / film terms as the Horne onset speed, plus remaining tread depth and
     // a log law in water depth (Veith: depth matters at >= 96 km/h, not below 50 km/h).
-    const HydroplaningState hp = compute_hydroplaning(v, pressure_kpa, tire_wear_0_to_1, h, tread_depth_new_mm, void_r);
+    const HydroplaningState hp = compute_hydroplaning(v, pressure_kpa, tire_wear_0_to_1, water_depth_mm,
+                                                      tread_depth_new_mm, void_r, asphalt_class);
     const double tread = std::max(hp.remaining_tread_mm, 0.15);
     const double v_d = 0.74 * hp.onset_speed_mps * std::pow(tread / 7.5, 0.2) * (0.72 + 0.28 * void_scale)
                      / (1.0 + 0.5 * std::log(std::max(h, 0.12) / 1.0));
@@ -129,7 +166,7 @@ void DynamicTrackSurface::record_car_passage(double route_s, double lateral_m, d
     if (cur_water > 0.0) {
         double floor_mm = 0.25 * ambient_water_mm_;
         double removable = std::max(0.0, cur_water - floor_mm);
-        double evacuated = removable * (1.0 - std::exp(-0.90 * eff_dt * speed_factor));
+        double evacuated = removable * (1.0 - rs::det::exp(-0.90 * eff_dt * speed_factor));
         bin.water_mm[static_cast<std::size_t>(band)] = std::max(0.0, cur_water - evacuated);
 
         if (band == IdealRacingGroove) {
@@ -153,7 +190,7 @@ void DynamicTrackSurface::update_weather(double rain_rate_mm_per_s, double evapo
     if (dt <= 0.0) return;
     double net_water_delta = (rain_rate_mm_per_s - evaporation_mm_per_s) * dt;
     ambient_water_mm_ = std::max(0.0, ambient_water_mm_ + net_water_delta);
-    double rain_wash = (rain_rate_mm_per_s > 0.0) ? std::exp(-0.025 * rain_rate_mm_per_s * dt) : 1.0;
+    double rain_wash = (rain_rate_mm_per_s > 0.0) ? rs::det::exp(-0.025 * rain_rate_mm_per_s * dt) : 1.0;
 
     for (auto& bin : bins_) {
         for (std::size_t b = 0; b < 3; ++b) {
@@ -181,8 +218,8 @@ double DynamicTrackSurface::grip_multiplier_at(double route_s, double lateral_m,
 
     // Up to +4.5% dry grip bonus (1.045) on a fully rubbered-in dry racing groove;
     // standing water attenuates the dry rubber bonus and lowers surface mu.
-    double rubber_bonus = 0.045 * rubber * std::exp(-water / 1.5);
-    double wet_loss = (water > 1e-6) ? 0.28 * (1.0 - std::exp(-water / 2.8)) : 0.0;
+    double rubber_bonus = 0.045 * rubber * rs::det::exp(-water / 1.5);
+    double wet_loss = (water > 1e-6) ? 0.28 * (1.0 - rs::det::exp(-water / 2.8)) : 0.0;
     return clamp(1.0 + rubber_bonus - wet_loss, 0.55, 1.045);
 }
 

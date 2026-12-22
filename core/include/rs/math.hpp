@@ -4,6 +4,7 @@
 #pragma once
 #include <cmath>
 #include <algorithm>
+#include "rs/det_math.hpp"
 
 namespace rs {
 
@@ -39,8 +40,8 @@ struct Quat {
     double w = 1, x = 0, y = 0, z = 0;
     static Quat from_axis_angle(const Vec3& axis, double angle) {
         Vec3 a = rs::normalized(axis);
-        double s = std::sin(angle * 0.5);
-        return {std::cos(angle * 0.5), a.x * s, a.y * s, a.z * s};
+        double s = det::sin(angle * 0.5);
+        return {det::cos(angle * 0.5), a.x * s, a.y * s, a.z * s};
     }
     // Rotation whose columns are the given orthonormal axes (body x, y, z expressed in world).
     // Standard rotation-matrix -> quaternion conversion (Shepperd's method, numerically safe).
