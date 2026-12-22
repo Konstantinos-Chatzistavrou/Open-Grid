@@ -89,6 +89,7 @@ class K:
 
     def ball(self, x, y, z, r, rgb, code=ROCK, rz=None, n=10, m=6, ry=1.0):
         rz = r if rz is None else rz
+        if self.far: n, m = min(n, 6), min(m, 4)
         self.cyl([(r * math.cos(t), z + rz * math.sin(t)) for t in np.linspace(-PI / 2, PI / 2, m + 1)], rgb, code, n, x, y, cap=False, ry=ry)
 
     def beam(self, a, b, w, rgb, code=ROCK, w1=None): beam(self.R, self.P(a), self.P(b), w, self.c(rgb), code, w1)
@@ -102,7 +103,9 @@ class K:
     # ---- parts of monuments
     def figure(self, x, y, z, h, rgb=BRONZE, code=COPPER, arm=0, wings=False):
         """standing robed figure, h tall; arm = +1 / -1 raises one arm to that side"""
-        s = h / 1.8; self.cyl([(.30 * s, z), (.24 * s, z + .5 * s), (.20 * s, z + 1.0 * s), (.25 * s, z + 1.35 * s), (.20 * s, z + 1.48 * s), (.07 * s, z + 1.53 * s)], rgb, code, 8, x, y, ry=.75)
+        s = h / 1.8
+        if self.far: return self.cyl([(.28 * s, z), (.22 * s, z + 1.4 * s), (.10 * s, z + 1.8 * s)], rgb, code, 5, x, y)
+        self.cyl([(.30 * s, z), (.24 * s, z + .5 * s), (.20 * s, z + 1.0 * s), (.25 * s, z + 1.35 * s), (.20 * s, z + 1.48 * s), (.07 * s, z + 1.53 * s)], rgb, code, 8, x, y, ry=.75)
         self.ball(x, y, z + 1.67 * s, .115 * s, rgb, code, .14 * s, 8, 4)
         for sd in (-1, 1):
             a = (x + sd * .23 * s, y, z + 1.38 * s)
@@ -119,7 +122,7 @@ class K:
         for (f0, r0), (f1, r1) in zip(pr[:-1], pr[1:]):
             q0, q1 = ring(f0, r0), ring(f1, r1); cen = self.P((X((f0 + f1) / 2), y, b + .12 * L))
             for i in range(8): L3._quads(self.R, *[np.array([self.P(v)]) for v in (q0[i], q0[(i + 1) % 8], q1[(i + 1) % 8], q1[i])], self.c(rgb), code, centre=cen)
-        hd = (X(.62), y, b + .16 * L + neck * L); self.beam((X(.3), y, b + .16 * L), hd, .19 * L, rgb, code, .12 * L); self.beam(hd, (X(.80), y, hd[2] - .07 * L), .14 * L, rgb, code, .08 * L)
+        hd = (X(.62), y, b + .16 * L + neck * L); self.beam((X(.3), y, b + .16 * L), hd, .19 * L, rgb, code, .12 * L); self.beam(hd, (X(.70 if mane else .80), y, hd[2] - (.04 if mane else .07) * L), (.19 if mane else .14) * L, rgb, code, (.15 if mane else .08) * L)
         if mane: self.ball(X(.50), y, b + .15 * L + neck * .6 * L, mane * L, rgb, code, n=8, m=5)
         for f, s in ((-.32, -1), (-.32, 1), (.28, -1), (.28, 1)):
             if lying: self.beam((X(f), y + s * .13 * L, z + .05 * L), (X(f + .28), y + s * .13 * L, z + .05 * L), .09 * L, rgb, code)
@@ -140,6 +143,7 @@ class K:
 
     def jet(self, x, y, z, h, w=.5, dx=0, dy=0):
         """water jet: rises to h and falls dx, dy away"""
+        if self.far: return
         p = [(x + dx * t, y + dy * t, z + h * 4 * t * (1 - t) if (dx or dy) else z + h * t) for t in np.linspace(0, 1, 6)]
         self.tube(p, w * .5, WATER, GLASS, w)
 
@@ -346,7 +350,7 @@ def hachiko(k):                      # Hachiko: bronze Akita sitting on a granit
     for s in (-1, 1): k.tri((.1, s * .16, 2.48), (.24, s * .1, 2.52), (.16, s * .15, 2.72), BRONZE, COPPER, True); k.beam((.26, s * .13, 2.1), (.32, s * .13, 1.6), .11, BRONZE, COPPER)
     k.tube([(-.35, 0, 1.75), (-.5, 0, 1.95), (-.38, 0, 2.1)], .12, BRONZE, COPPER); k.hit(-.8, .8, -.7, .7)
 
-def bull(k): k.stone(-2.6, 2.6, -1.3, 1.3, 0, .15, GRANITE); k.beast(0, 0, .15, 4.6, BRONZE, neck=.0, mane=.16); k.beam((2.6, -.7, 2.9), (2.6, .7, 2.9), .14, BRONZE, COPPER); k.hit(-2.3, 2.6, -.9, .9, 3.4)      # Charging Bull: 3.4 m, 4.9 m
+def bull(k): k.stone(-2.6, 2.6, -1.3, 1.3, 0, .15, GRANITE); k.beast(0, 0, .15, 4.6, BRONZE, neck=.0, mane=.16); [k.tube([(2.75, s * .2, 2.75), (2.85, s * .75, 2.85), (3.05, s * .85, 3.4)], .2, BRONZE, COPPER, .06) for s in (-1, 1)]; k.hit(-2.3, 2.6, -.9, .9, 3.4)      # Charging Bull: 3.4 m, 4.9 m
 def lions(k): k.stone(-2.2, 2.2, -1.1, 1.1, 0, 2.4, GRANITE); k.beast(0, 0, 2.4, 3.2, VERD, mane=.2, neck=.2); k.hit(-2.2, 2.2, -1.1, 1.1)                                                                # Art Institute lions
 def cat(k): k.stone(-3.6, 3.6, -1.3, 1.3, 0, .3, GRANITE); k.ball(-.3, 0, 1.45, 2.4, BRONZE, COPPER, 1.0, ry=.5); k.ball(2.5, 0, 2.0, .85, BRONZE, COPPER, .75); [k.cyl([(.42, .3), (.42, 1.2)], BRONZE, COPPER, 8, x=x, y=y) for x in (-1.6, 1.4) for y in (-.6, .6)]; [k.tri((2.3, s * .5, 2.6), (2.8, s * .5, 2.6), (2.5, s * .55, 3.1), BRONZE, COPPER, True) for s in (-1, 1)]; k.tube([(-2.6, 0, 1.7), (-3.3, 0, 2.3), (-3.2, 0, 2.9)], .4, BRONZE, COPPER); k.hit(-3.4, 3.4, -1.3, 1.3)      # Botero's cat
 def rembrandt(k): k.stone(-1.1, 1.1, -1.1, 1.1, 0, 2.4, GRANITE); k.figure(0, 0, 2.4, 3.0, (.06, .07, .06)); _hitr(k, 1.3)
@@ -408,7 +412,7 @@ def canaletes(k): k.cyl([(.9, 0), (.8, .5), (.35, .8), (.3, 1.6), (.55, 1.9), (.
 def merlion(k):                      # The Merlion: 8.6 m, white, lion's head on a fish body, jet into the bay
     w = (.72, .72, .70); k.cyl([(2.4, 0), (2.2, .9)], (.10, .22, .30), n=12); k.ball(.2, 0, 1.5, 1.7, w, ROCK, .9); k.tube([(-.6, 0, 1.4), (-.9, 0, 2.6), (-.6, 0, 4.2), (0, 0, 5.8)], 2.2, w, ROCK, 1.7); k.ball(.2, 0, 7.0, 1.35, w, ROCK, 1.5); k.beam((.8, 0, 7.0), (1.9, 0, 6.8), 1.0, w, ROCK, .8); _hitr(k, 2.4)
     for i in range(9): a = PI * .35 + i * PI * 1.3 / 8; k.beam((.2, 0, 7.0), (.2 + 1.7 * math.cos(a) * .55, 1.7 * math.cos(a) * .9, 7 + 1.75 * abs(math.sin(a))), .5, w, ROCK, .15)
-    k.tri((-.7, -1.6, 2.4), (-.7, 1.6, 2.4), (-1.9, 0, .8), w, ROCK, True); k.jet(1.9, 0, 6.7, 1.0, .5, 8.5, 0); k.tube([(1.9, 0, 6.7), (5, 0, 6.6), (8, 0, 4.6), (10, 0, .6)], .3, WATER, GLASS, .7)
+    k.tri((-.7, -1.6, 2.4), (-.7, 1.6, 2.4), (-1.9, 0, .8), w, ROCK, True); k.tube([(1.9, 0, 6.7), (5, 0, 6.6), (8, 0, 4.6), (10, 0, .6)], .3, WATER, GLASS, .7)
 
 
 # ================================================================================================ modern icons
@@ -588,7 +592,7 @@ def alex3(k):                        # Pont Alexandre III: four 17 m pylons with
     for sx in (-1, 1):
         for sy in (-1, 1):
             x, y = sx * X, sy * 21.5; k.stone(x - 2.2, x + 2.2, y - 2.2, y + 2.2, 0, 13, LIME); k.stone(x - 2.7, x + 2.7, y - 2.7, y + 2.7, 13, 14, LIME); k.beast(x, y, 14, 4.2, GOLD, LIT, d=-sx); k.figure(x + 1.6, y, 14, 3.6, GOLD, LIT, 1, True); k.hit(x - 2.3, x + 2.3, y - 2.3, y + 2.3)
-    for i in range(8):
+    for i in range(0 if k.far else 8):
         for s in (-1, 1): x = -49 + i * 14; k.cyl([(.5, 0), (.4, 1.2), (.12, 1.4), (.1, 4.0)], BRONZE, COPPER, 8, x=x, y=s * 20.4); k.ball(x, s * 20.4, 4.3, .3, (.9, .78, .5), LIT); [k.ball(x + d, s * 20.4, 3.6, .24, (.9, .78, .5), LIT) for d in (-.6, .6)]
 
 def reichstag(k):                    # Reichstag: 24 m sandstone block with four corner towers, portico, and the 40 m glass cupola with its spiral ramps
@@ -789,8 +793,8 @@ def S(fn, size=None, yaw=None, drop=False, inside=0.0, **o):
     drop = replaces the extruded building(s) of this outline; inside = replaces every building and part within this many metres of it"""
     return dict(fn=fn, size=size, yaw=yaw, drop=drop, inside=inside, **o)
 
-SITES = {
-    "nyc": {"wsq_arch": S(wsq_arch, drop=True), "guggenheim": S(guggenheim, yaw=-119, drop=True), "vessel": S(vessel, drop=True), "columbus": S(columbus, yaw=-30, drop=True), "atlas": S(atlas, (6, 6), 119), "bull": S(bull, (6, 3), 60), "bethesda": S(bethesda), "bb_tower": S(bb_towers)},
+SITES = {      # (bb_towers, the Brooklyn Bridge, waits for a NYC tile that reaches it: none is shipped east of the FDR there)
+    "nyc": {"wsq_arch": S(wsq_arch, drop=True), "guggenheim": S(guggenheim, yaw=-119, drop=True), "vessel": S(vessel, drop=True), "columbus": S(columbus, yaw=-30, drop=True), "atlas": S(atlas, (6, 6), 119), "bull": S(bull, (6, 3), 60), "bethesda": S(bethesda)},
     "london": {"wellington": S(wellington, drop=True), "victoria": S(victoria, yaw=-52, drop=True), "eros": S(eros, drop=True), "monument_7": S(monument_fire, drop=True)},
     "paris": {"obelisk": S(obelisk, drop=True, inside=1), "vendome": S(vendome, drop=True, inside=1), "st_denis": S(st_denis, drop=True, inside=1), "st_martin_3": S(st_martin, drop=True, inside=1), "louvre": S(louvre, drop=True, inside=1), "grand_palais": S(grand_palais, drop=True), "madeleine": S(madeleine, drop=True), "fleuves": S(concorde), "mers": S(concorde), "alex3": S(alex3)},
     "tokyo": {"hachiko": S(hachiko, (2, 2), 60), "torii": S(torii, drop=True), "cocoon": S(cocoon, drop=True, inside=1), "godzilla": S(godzilla, yaw=40), "love": S(love, (4, 2), 0), "gym": S(yoyogi, drop=True), "s109": S(s109), "kabuki_gate": S(kabuki_gate, (12, 1.2), -16)},
