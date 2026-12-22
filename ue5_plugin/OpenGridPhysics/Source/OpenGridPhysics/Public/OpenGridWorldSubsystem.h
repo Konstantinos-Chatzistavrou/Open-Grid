@@ -224,6 +224,27 @@ struct OPENGRIDPHYSICS_API FOpenGridLiveryPresetRow : public FTableRowBase
 };
 
 USTRUCT(BlueprintType)
+struct OPENGRIDPHYSICS_API FOpenGridVoiceAssetRow : public FTableRowBase
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Audio")
+    FString DialogueKey;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Audio")
+    FString Role;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Audio")
+    int32 Priority = 5;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Audio")
+    FString Transcript;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Audio")
+    FString SoundAssetPath;
+};
+
+USTRUCT(BlueprintType)
 struct OPENGRIDPHYSICS_API FOpenGridCityDistrictRow : public FTableRowBase
 {
     GENERATED_BODY()
