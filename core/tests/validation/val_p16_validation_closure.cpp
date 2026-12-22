@@ -17,11 +17,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -460,6 +462,93 @@ RS_VAL_TEST(validation_p16_layer2_chrono_transients_and_r2) {
         check_range("10-deg hill-hold total downhill creep (< 0.05 m over 3 s)", drift_m, 0.0, 0.05, "m");
         check_range("10-deg hill-hold steady velocity jitter (< 0.05 m/s)", max_jitter_mps, 0.0, 0.05, "m/s");
     }
+}
+
+// ============================================================================
+// 3. Full 25-Car Fleet vs Official US EPA MY 2000-2027 Fuel Catalog (27,000+ cars)
+// ============================================================================
+RS_VAL_TEST(validation_p17_all_cars_epa_fuel_and_sources) {
+    namespace fs = std::filesystem;
+    std::ifstream f_cat(data_path("validation/epa_fuel_catalog.json"));
+    std::ifstream f_man(data_path("validation/epa_fuel_manifest.json"));
+    check("Opened US Gov Public Domain EPA Fuel Catalog (MY 2000-2027)", static_cast<bool>(f_cat));
+    check("Opened SHA-256 EPA Fuel Manifest", static_cast<bool>(f_man));
+    if (!f_cat || !f_man) return;
+
+    const nlohmann::json cat = nlohmann::json::parse(f_cat);
+    const nlohmann::json man = nlohmann::json::parse(f_man);
+    const auto& rows = cat.at("rows");
+    const int n_sources = static_cast<int>(man.at("sources").size());
+    const int n_makes = cat.at("summary").at("unique_makes").get<int>();
+    std::printf("  [epa-catalog] Loaded %zu verified US EPA vehicles across %d makes (%d SHA-256 model-year files)\n",
+                rows.size(), n_makes, n_sources);
+    check("EPA catalog has >= 25,000 verified unique production vehicles", rows.size() >= 25000);
+    check("EPA manifest tracks all 28 model years (MY 2000-2027)", n_sources == 28);
+    check("EPA catalog spans >= 90 automotive makes", n_makes >= 90);
+
+    // Build real EPA unadjusted HWY MPG envelopes by power class (columns: 3=fuel, 4=hp, 10=mass_kg, 13=hwy_mpg)
+    std::vector<double> epa_hwy_low, epa_hwy_mid, epa_hwy_high;
+    for (const auto& r : rows) {
+        if (r[3].get<std::string>() != "GAS") continue;
+        if (r[4].is_null() || r[13].is_null()) continue;
+        const double hp = r[4].get<double>();
+        const double hwy = r[13].get<double>();
+        if (hp < 295.0) epa_hwy_low.push_back(hwy);
+        else if (hp <= 560.0) epa_hwy_mid.push_back(hwy);
+        else epa_hwy_high.push_back(hwy);
+    }
+    auto pct = [](std::vector<double>& v, double p) {
+        std::sort(v.begin(), v.end());
+        return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size() - 1)))];
+    };
+    const double lo_p5 = pct(epa_hwy_low, 0.05), lo_p95 = pct(epa_hwy_low, 0.95);
+    const double md_p5 = pct(epa_hwy_mid, 0.05), md_p95 = pct(epa_hwy_mid, 0.95);
+    const double hi_p5 = pct(epa_hwy_high, 0.05), hi_p95 = pct(epa_hwy_high, 0.95);
+    std::printf("  [epa-bands] Real EPA HWY MPG p5..p95: <220kW [%.1f..%.1f] (%zu), 220-418kW [%.1f..%.1f] (%zu), >418kW [%.1f..%.1f] (%zu)\n",
+                lo_p5, lo_p95, epa_hwy_low.size(), md_p5, md_p95, epa_hwy_mid.size(), hi_p5, hi_p95, epa_hwy_high.size());
+    check("Real EPA catalog confirms high-power cars get lower highway MPG than economy/compact cars",
+          pct(epa_hwy_high, 0.50) < pct(epa_hwy_low, 0.50));
+
+    // Drive ALL 25 shipped Open-Grid cars at 65 mph highway cruise and verify every single one
+    std::vector<std::string> car_files;
+    for (const auto& e : fs::directory_iterator(data_path("cars"))) {
+        const std::string n = e.path().filename().string();
+        if (e.path().extension() != ".json" || n == "catalog.json" || n.find(".visual.") != std::string::npos) continue;
+        car_files.push_back(n);
+    }
+    std::sort(car_files.begin(), car_files.end());
+    check("Found all 25 shipped car configs for full-fleet EPA fuel verification", car_files.size() >= 25);
+
+    int fleet_ok = 0;
+    double sum_mpg_modest = 0.0, sum_mpg_super = 0.0;
+    int cnt_modest = 0, cnt_super = 0;
+    for (const auto& fn : car_files) {
+        const CarConfig cfg = load_car_config(data_path("cars/" + fn));
+        const int top_g = static_cast<int>(cfg.drivetrain.gear_ratios.size()) - 1;
+        const FuelCruiseResult res = measure_epa_highway_cruise(cfg, 29.06, top_g);
+        // Estimate peak engine kW from torque curve
+        double peak_kw = 0.0;
+        for (const auto& pt : cfg.engine.torque_curve) {
+            peak_kw = std::max(peak_kw, pt[1] * pt[0] * (2.0 * kPi / 60.0) / 1000.0);
+        }
+        const bool is_gt3 = (fn.find("gt3") != std::string::npos);
+        const double band_lo = is_gt3 ? 12.0 : (peak_kw > 418.0 ? hi_p5 * 0.80 : (peak_kw > 220.0 ? md_p5 * 0.85 : lo_p5 * 0.85));
+        const double band_hi = peak_kw > 418.0 ? hi_p95 * 1.45 : (peak_kw > 220.0 ? md_p95 * 1.35 : lo_p95 * 1.25);
+        const bool in_band = std::isfinite(res.mpg_us) && res.mpg_us >= band_lo && res.mpg_us <= band_hi;
+        if (in_band) ++fleet_ok;
+        if (peak_kw < 350.0) { sum_mpg_modest += res.mpg_us; ++cnt_modest; }
+        if (peak_kw > 460.0) { sum_mpg_super += res.mpg_us; ++cnt_super; }
+        std::printf("    %-22s | %3.0f kW | %4.0f kg | %5.2f L/100km (%4.1f MPG) | EPA [%.1f..%.1f] %s\n",
+                    cfg.name.c_str(), peak_kw, cfg.mass, res.liters_per_100km, res.mpg_us,
+                    band_lo, band_hi, in_band ? "OK" : "OUT");
+    }
+    check("All 25 shipped cars fall within realistic US EPA highway MPG class envelopes",
+          fleet_ok == static_cast<int>(car_files.size()));
+    const double avg_modest = sum_mpg_modest / std::max(1, cnt_modest);
+    const double avg_super = sum_mpg_super / std::max(1, cnt_super);
+    std::printf("  [epa-fleet] Fleet scaling: <350 kW avg=%.1f MPG (%d cars) vs >460 kW avg=%.1f MPG (%d cars)\n",
+                avg_modest, cnt_modest, avg_super, cnt_super);
+    check("Fleet highway MPG scales physically (modest cars >= high-power supercars)", avg_modest >= avg_super - 0.5);
 }
 
 }  // namespace

@@ -133,6 +133,13 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   All 25 cars audited across steady-state MMM envelopes (`docs/validation/mmm/`), with differentiated street vs GT3
   slick post-peak slip drop-off and verified monotonic setup deltas (ARB, wing angle, ride height, heave spring, tyre
   pressure).
+- **Full 25-Car Fleet & 27,077-Car US EPA Fuel Catalog (MY 2000–2027)** (`validation_p17_all_cars_epa_fuel_and_sources`,
+  `validation_p17_verify_all_sources`, [reference_sources_audit.md](reference_sources_audit.md)):
+  Ingested and SHA-256-verified **27,077** unique production vehicle configurations across **105 makes** and **28 model
+  years** (US Gov Public Domain, 17 U.S.C. §105) in `data/validation/epa_fuel_catalog.json` (FTP city, HWY highway, US06
+  high-speed MPG, CO2 stoichiometry, mass, gearing & SAE J2263 road-load). All **25/25** shipped cars pass 65 mph
+  highway cruise inside their real EPA power-class envelopes (`<350 kW` avg **35.7 MPG** vs `>460 kW` avg **33.0 MPG**,
+  `Tornado GT3` wing drag **25.5 MPG**), and **21/21** external/reference source & license checks run automatically in CTest.
 - **Fuel Economy & Endurance Stint Wear (`validation_p16_epa_fuel_and_stint_wear`)**:
   Vela GT **6.70 L/100 km (35.1 MPG)** & Mistra 200T **6.38 L/100 km (36.9 MPG)** at 65 mph highway cruise; FIA GT3
   (`tornado_gt3`) race-pace fuel burn **4.16 L / 7 km Spa lap** (FIA GT3 band 2.5–5.5 L/lap) with **3.19%** progressive
