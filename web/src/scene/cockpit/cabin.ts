@@ -79,7 +79,7 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
 
   // steering column
   const n = new THREE.Vector3(...c.wheel.n), col = (d: number): V3 => [wx - n.x * d, wy - n.y * d, wz - n.z * d];
-  K.add(race ? 'multi' : 'soft2', sweep([col(0.075), col(0.10), col(0.17), col(0.24)], (t) => ring(0.046 + 0.012 * t, 0.040 + 0.012 * t, 16)), { fin: FIN.black });
+  K.add('multi', sweep([col(0.075), col(0.10), col(0.17), col(0.24)], (t) => ring(0.046 + 0.012 * t, 0.040 + 0.012 * t, 16)), { fin: FIN.black });
   if (!race) for (const s of [-1, 1]) K.add('multi', tube([[wx, wy - n.y * 0.085, wz - n.z * 0.085], [wx + s * 0.09, wy + 0.006, wz - n.z * 0.080], [wx + s * 0.150, wy + 0.012, wz - n.z * 0.070]], 0.0065, 8), { fin: FIN.black });
 
   // console between the seats
@@ -116,7 +116,7 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
   }
 
   // fixed side panels: beside the feet and behind the doors
-  for (const s of [1, -1]) for (const [za, zb] of [[zFire, zd + 0.005], [zBack + 0.075, zBack - 0.34]]) { const Z = Array.from({ length: 7 }, (_, k) => za + (zb - za) * (k / 6)); K.add(race ? 'multi' : 'soft2', loft(Z.map((z) => { const t = Math.min(S.belt + 0.01, S.top(z) - 0.03); return [t, t - 0.02, (t + F) / 2, F + 0.02, F].map((y, k) => [s * Math.min(0.80, S.w(z, y, k ? 0.014 : 0.004)), y, z] as V3); })), { fin: FIN.dark }); }
+  for (const s of [1, -1]) for (const [za, zb] of [[zFire, zd + 0.005], [zBack + 0.075, zBack - 0.34]]) { const Z = Array.from({ length: 7 }, (_, k) => za + (zb - za) * (k / 6)); K.add(race ? 'multi' : za > zd ? 'lining' : 'soft2', loft(Z.map((z) => { const t = Math.min(S.belt + 0.01, S.top(z) - 0.03); return [t, t - 0.02, (t + F) / 2, F + 0.02, F].map((y, k) => [s * Math.min(0.80, S.w(z, y, k ? 0.014 : 0.004)), y, z] as V3); })), { fin: FIN.dark }); }
 
   if (c.coaming) for (const s of [1, -1]) { const { x, y } = c.coaming, Z = Array.from({ length: 20 }, (_, k) => zf + 0.02 + (zBack - 0.36 - zf) * (k / 19)); K.add('top', loft(Z.map((z) => ([[0.80, y - 0.004], [x + 0.05, y + 0.004], [x + 0.018, y + 0.001], [x + 0.004, y - 0.010], [x, y - 0.026], [x + 0.001, y - 0.060], [x + 0.02, y - 0.085], [x + 0.12, y - 0.12]] as [number, number][]).map(([a, b]) => [s * a, b, z] as V3)))); }
 
@@ -148,18 +148,19 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
 
 /** bent steel tube hoops inside the shell, with feet and gussets */
 export function buildCage(K: Kit, S: Space, full: boolean, color: number) {
-  const c = S.c, fin: [number, number, number] = [color, 0.1, 0.35], r = 0.019, hip = hips(c)[0], zb = hip[2] - 0.40, F = S.floor, bar = (p: V3[], rr = r, n = 10) => K.add('multi', tube(p, rr, n), { fin }), foot = (p: V3) => K.add('multi', rbox(0.09, 0.006, 0.09, 0.004), { fin, pos: p });
-  const hoop = (z: number, zt: number) => { const T = S.top(zt) - 0.040, w0 = S.w(z, F + 0.15, 0.05), w1 = S.w(z, S.belt, 0.055), w2 = Math.min(w1, S.w(zt, T - 0.05, 0.055)); return curve([[w0, F, z], [w1, S.belt - 0.05, z + (zt - z) * 0.5], [w2 * 0.98, T - 0.09, zt], [w2 * 0.72, T, zt], [0, T + 0.004, zt], [-w2 * 0.72, T, zt], [-w2 * 0.98, T - 0.09, zt], [-w1, S.belt - 0.05, z + (zt - z) * 0.5], [-w0, F, z]], 48); };
-  const main = hoop(zb, zb), T = S.top(zb) - 0.05, W = S.w(zb, S.belt, 0.055); bar(main); foot([main[0][0], F, zb]); foot([-main[0][0], F, zb]);
+  const c = S.c, bare = S.top(c.eye[2] - 0.1) < c.eye[1] + 0.06, top = (z: number) => bare && z < c.eye[2] + 0.42 ? Math.max(S.top(z), c.eye[1] + 0.25) : S.top(z),   // an open car: the hoops stand above the driver's head by themselves
+    fin: [number, number, number] = [color, 0.1, 0.35], r = 0.019, hip = hips(c)[0], zb = hip[2] - 0.40, F = S.floor, bar = (p: V3[], rr = r, n = 10) => K.add('multi', tube(p, rr, n), { fin }), foot = (p: V3) => K.add('multi', rbox(0.09, 0.006, 0.09, 0.004), { fin, pos: p });
+  const hoop = (z: number, zt: number) => { const T = top(zt) - 0.040, w0 = S.w(z, F + 0.15, 0.05), w1 = S.w(z, S.belt, 0.055), w2 = Math.min(w1, S.w(zt, T - 0.05, 0.055)); return curve([[w0, F, z], [w1, S.belt - 0.05, z + (zt - z) * 0.5], [w2 * 0.98, T - 0.09, zt], [w2 * 0.72, T, zt], [0, T + 0.004, zt], [-w2 * 0.72, T, zt], [-w2 * 0.98, T - 0.09, zt], [-w1, S.belt - 0.05, z + (zt - z) * 0.5], [-w0, F, z]], 48); };
+  const main = hoop(zb, zb), T = top(zb) - 0.05, W = S.w(zb, S.belt, 0.055); bar(main); foot([main[0][0], F, zb]); foot([-main[0][0], F, zb]);
   bar([[W, F + 0.42, zb], [-W, F + 0.42, zb]]); bar([[W * 0.96, F + 0.05, zb - 0.01], [-W * 0.6, T - 0.02, zb - 0.01]]);
-  for (const s of [-1, 1]) { const ze = zb - 0.48; bar([[s * W * 0.72, T - 0.02, zb], [s * Math.min(W * 0.72, S.w(ze, S.belt - 0.1, 0.05)), Math.min(S.belt - 0.12, S.top(ze) - 0.08), ze]]); }
+  for (const s of [-1, 1]) { const ze = zb - 0.48; bar([[s * W * 0.72, T - 0.02, zb], [s * Math.min(W * 0.72, S.w(ze, S.belt - 0.1, 0.05)), Math.min(S.belt - 0.12, top(ze) - 0.08), ze]]); }
   if (!full) return;
-  const za = c.wheel.c[2] + 0.42; let zh = za - 0.10, roof = 0; for (let z = zb + 0.3; z < za; z += 0.03) roof = Math.max(roof, S.top(z)); while (zh > zb + 0.4 && S.top(zh) < Math.min(c.eye[1] + 0.19, roof - 0.012)) zh -= 0.03;   // the bar over the windscreen stays above the driver's sight line
+  const za = c.wheel.c[2] + 0.42; let zh = za - 0.10, roof = 0; for (let z = zb + 0.3; z < za; z += 0.03) roof = Math.max(roof, top(z)); while (zh > zb + 0.4 && top(zh) < Math.min(c.eye[1] + 0.19, roof - 0.012)) zh -= 0.03;   // the bar over the windscreen stays above the driver's sight line
   for (const s of [-1, 1]) {
-    const w = (z: number, y: number, m = 0.05) => s * Math.min(S.w(z, y, m), 0.74), Tz = (z: number) => S.top(z) - 0.055;
-    bar(curve([[w(zb, T) * 0.95, T - 0.06, zb], [w((zb + zh) / 2, Tz((zb + zh) / 2), 0.05), Tz((zb + zh) / 2) - 0.03, (zb + zh) / 2], [w(zh, Tz(zh), 0.05), Tz(zh) - 0.02, zh], [w(za, S.belt, 0.045), Math.min(S.belt, S.top(za) - 0.05), za], [w(za + 0.03, F + 0.2, 0.05), F, za + 0.03]], 40)); foot([w(za + 0.03, F + 0.2, 0.05), F, za + 0.03]);
+    const w = (z: number, y: number, m = 0.05) => s * Math.min(S.w(z, y, m), 0.74), Tz = (z: number) => top(z) - 0.055;
+    bar(curve([[w(zb, T) * 0.95, T - 0.06, zb], [w((zb + zh) / 2, Tz((zb + zh) / 2), 0.05), Tz((zb + zh) / 2) - 0.03, (zb + zh) / 2], [w(zh, Tz(zh), 0.05), Tz(zh) - 0.02, zh], [w(za, S.belt, 0.045), Math.min(S.belt, top(za) - 0.05), za], [w(za + 0.03, F + 0.2, 0.05), F, za + 0.03]], 40)); foot([w(za + 0.03, F + 0.2, 0.05), F, za + 0.03]);
     const yd = F + 0.16, yu = F + 0.40; bar(curve([[w(zb, yu), yu, zb], [w((zb + za) / 2, yu, 0.035), yu - 0.03, (zb + za) / 2], [w(za, yd), yd, za]], 14)); bar(curve([[w(zb, yd), yd, zb], [w((zb + za) / 2, yu, 0.035), yu - 0.09, (zb + za) / 2], [w(za, yu), yu - 0.02, za]], 14));
     const g = new THREE.Shape(); g.moveTo(0, 0); g.lineTo(0.09, 0); g.lineTo(0, 0.09); g.closePath(); g.holes.push(new THREE.Path().absarc(0.027, 0.027, 0.013, 0, Math.PI * 2, true) as THREE.Path); K.add('multi', plate(g, 0.003, 0.0005, 8), { fin, pos: [w(zb, T) * 0.95, T - 0.065, zb + 0.02], rot: [0, -Math.PI / 2, 0] });
   }
-  bar([[S.w(zh, S.top(zh) - 0.055, 0.05), S.top(zh) - 0.075, zh], [0, S.top(zh) - 0.052, zh], [-S.w(zh, S.top(zh) - 0.055, 0.05), S.top(zh) - 0.075, zh]]); bar([[Math.sign(c.wheel.c[0] || 1) * W * 0.7, T - 0.01, zb], [-Math.sign(c.wheel.c[0] || 1) * 0.35, S.top(zh) - 0.065, zh]]);
+  bar([[S.w(zh, top(zh) - 0.055, 0.05), top(zh) - 0.075, zh], [0, top(zh) - 0.052, zh], [-S.w(zh, top(zh) - 0.055, 0.05), top(zh) - 0.075, zh]]); bar([[Math.sign(c.wheel.c[0] || 1) * W * 0.7, T - 0.01, zb], [-Math.sign(c.wheel.c[0] || 1) * 0.35, top(zh) - 0.065, zh]]);
 }

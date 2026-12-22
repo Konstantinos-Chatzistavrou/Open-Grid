@@ -3,7 +3,7 @@
 // small 3D texture (first-order harmonics, so it also knows from which side the light comes) that every cabin material and
 // the driver read as ambient occlusion: dark footwells, soft shade behind the seats, light along the windscreen.
 import * as THREE from 'three/webgpu';
-import { float, normalWorld, positionWorld, texture3D, uniform, varying, vec3, vec4 } from 'three/tsl';
+import { cameraPosition, float, normalWorld, positionWorld, texture3D, uniform, varying, vec3, vec4 } from 'three/tsl';
 
 const CELL = 0.05, FINE = 0.025, RAYS = 40, REACH = 1.7;
 const SKIP = /driver|^wheel_(?!well)|_steer_|cluster|mirror|hanger|toy|contact|shadow|flame|beam|blur|nav_|_glow|backs|stars|underglow/i, GLASS = /glass|window|windshield|windscreen|lunas/i;
@@ -14,11 +14,19 @@ export class Room {
   private inv = uniform(new THREE.Matrix4()); private lo = uniform(new THREE.Vector3()); private size = uniform(new THREE.Vector3(1, 1, 1)); private on = uniform(0); private vol = texture3D(blank());
   /** 0..1: the share of the sky's light that gets here */
   readonly light: THREE.Node<'float'>;
-  constructor(private model: THREE.Object3D) {
+  /** the courtesy lamp in the roof and a soft light from the windscreen: light on a white surface */
+  readonly lamps: THREE.Node<'vec3'>; private amt = uniform(0);
+  lamp(k: number) { this.amt.value = k; }
+  constructor(private model: THREE.Object3D, dome: THREE.Vector3, front: THREE.Vector3) {
     this.inv.onRenderUpdate(() => { this.inv.value.copy(this.model.matrixWorld).invert(); });
     const inv = this.inv as unknown as THREE.Node<'mat4'>, p = varying(inv.mul(vec4(positionWorld, 1)).xyz) as unknown as THREE.Node<'vec3'>, n = inv.mul(vec4(normalWorld, 0)).xyz.normalize() as unknown as THREE.Node<'vec3'>;
     const s = (this.vol as unknown as { sample(u: unknown): THREE.Node<'vec4'> }).sample(p.add(n.mul(0.045)).sub(this.lo as unknown as THREE.Node<'vec3'>).div(this.size as unknown as THREE.Node<'vec3'>));
     const v = s.x.add(s.yzw.sub(vec3(128 / 255)).mul(2).dot(n)).clamp(0.015, 1);
+    const eye = inv.mul(vec4(cameraPosition, 1)).xyz.sub(p).normalize(), from = (at: THREE.Vector3, color: THREE.Color, k: number, soft: number) => {
+      const d = vec3(at.x, at.y, at.z).sub(p), l = d.normalize(), h = l.add(eye).normalize(), f = float(k).div(d.dot(d).add(soft));
+      return vec3(color.r, color.g, color.b).mul(f.mul(n.dot(l).mul(0.85).add(0.15).max(0).add(n.dot(h).max(0).pow(28).mul(0.55))));
+    };
+    this.lamps = from(dome, new THREE.Color(1, 0.90, 0.78), 0.80, 0.62).add(from(front, new THREE.Color(0.72, 0.84, 1), 0.50, 0.85)).mul(v.sqrt().mul(0.6).add(0.4)).mul(this.amt) as unknown as THREE.Node<'vec3'>;
     this.light = float(1).sub(this.on).add(v.pow(0.62).mul(1.35).min(1.1).mul(this.on)) as unknown as THREE.Node<'float'>;
   }
   dispose() { this.vol.value.dispose(); }

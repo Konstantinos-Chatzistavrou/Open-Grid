@@ -4005,6 +4005,7 @@ async function main() {
   const cabQ = new THREE.Quaternion(), cabE = new THREE.Euler(0, 0, 0, 'YXZ'), cabP = new THREE.Vector3();
   const placeShowroom = (dt: number, carPos: THREE.Vector3) => {
     if (cabinCam && (!inGarage || menu.screen !== 'garage' || !visual.cockpit)) { cabinCam = null; rig.near(false); if (visual.cockpit) visual.cockpit.view.seated = false; }
+    if (visual.cockpit) visual.cockpit.view.lamp = cabinCam ? 3.4 : 0.3;   // courtesy lights on while the interior is being chosen
     if (cabinCam && visual.cockpit) {       // Interior tabs: from the driver's seat; the tab says where to look, dragging looks around
       const C = cabinCam, c = visual.cockpit, k = 1 - Math.exp(-dt * 7), hand = c.eye.x < -0.05 ? -1 : 1, v = cockpitView; C.y += (C.yaw * hand - C.y) * k; C.p += (C.pitch - C.p) * k;
       seatIn(visual, rig, true); c.view.arms = menu.garageTab === 'i-view' && v.arms; c.view.wheel = menu.garageTab !== 'i-view' || v.wheel;

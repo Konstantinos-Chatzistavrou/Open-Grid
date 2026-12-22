@@ -23,11 +23,16 @@ import { FACTORY_WHEEL, STEERING, buildWheel, type BuiltWheel } from './steering
 export type { CockpitCfg } from './cabin';
 /** cabin style and seat of the cars whose model has an empty cabin */
 const BUILT: Record<string, { style: 'street' | 'gt' | 'race'; seat: string; seatMat: string; color: string; insertMat: string; insert: string; trim: string }> = {
-  valenza_fiamma: { style: 'gt', seat: 'seat-sport', seatMat: 'leather', color: '#8a2a1c', insertMat: 'ribbed', insert: '#7a2418', trim: 'carbon' },
+  valenza_fiamma: { style: 'gt', seat: 'seat-sport', seatMat: 'leather', color: '#5e1d15', insertMat: 'ribbed', insert: '#521a12', trim: 'carbon' },
   falcorn_hellhound: { style: 'street', seat: 'seat-sport', seatMat: 'leather', color: '#1a1a1c', insertMat: 'perforated', insert: '#5a1512', trim: 'alu' },
   kaze_kurogane: { style: 'street', seat: 'seat-sport', seatMat: 'leather', color: '#1b1b1e', insertMat: 'suede', insert: '#34343a', trim: 'piano' },
-  hayate: { style: 'street', seat: 'seat-classic', seatMat: 'leather', color: '#191919', insertMat: 'tartan', insert: '#a33a2c', trim: 'plain' },
-  tornado_gt: { style: 'gt', seat: 'seat-comfort', seatMat: 'leather', color: '#7a5230', insertMat: 'quilted', insert: '#7a5230', trim: 'wood' },
+  hayate: { style: 'street', seat: 'seat-classic', seatMat: 'leather', color: '#191919', insertMat: 'tartan', insert: '#7c2a20', trim: 'piano' },
+  kaze_senkou_tr: { style: 'gt', seat: 'seat-comfort', seatMat: 'leather', color: '#232427', insertMat: 'suede', insert: '#4a0f13', trim: 'carbon' },
+  valenza_corsa: { style: 'gt', seat: 'seat-bucket', seatMat: 'leather', color: '#2a2523', insertMat: 'suede', insert: '#58392a', trim: 'carbon' },
+  kronos_fulmine: { style: 'gt', seat: 'seat-bucket', seatMat: 'suede', color: '#222327', insertMat: 'suede', insert: '#2b3820', trim: 'forged' },
+  kronos_taurus: { style: 'gt', seat: 'seat-bucket', seatMat: 'leather', color: '#1f2023', insertMat: 'suede', insert: '#5a3216', trim: 'carbon' },
+  basilisk_v12: { style: 'gt', seat: 'seat-bucket', seatMat: 'leather', color: '#26282b', insertMat: 'suede', insert: '#3a3c40', trim: 'forged' },
+  tornado_gt: { style: 'gt', seat: 'seat-comfort', seatMat: 'leather', color: '#5f4029', insertMat: 'quilted', insert: '#5f4029', trim: 'wood' },
   tornado_gt3: { style: 'race', seat: 'seat-fia', seatMat: 'suede', color: '#141416', insertMat: 'suede', insert: '#1f1f23', trim: 'carbon' },
 };
 const NEW = { style: 'gt' as const, seat: 'seat-sport', seatMat: 'leather', color: '#1b1b1e', insertMat: 'suede', insert: '#2a2a2f', trim: 'carbon' };
@@ -48,7 +53,7 @@ export class Cockpit {
   onNav?: (nav: { c: V3; n: V3 } | null) => void;
   readonly input: CockpitInput = { clutch: 0, handbrake: 0 };
   /** set by the camera: sitting inside, and what of the driver to show */
-  view = { seated: false, wheel: true, arms: true, range: 0, mph: false };
+  view = { seated: false, wheel: true, arms: true, range: 0, mph: false, /** courtesy lights: 1 in the garage, a glimmer on the road */ lamp: 0.3 };
   private space: Space; private stock: { interior: THREE.Object3D[]; seats: THREE.Object3D[] } = { interior: [], seats: [] }; private liners: THREE.Object3D[] = []; private tints: Tint[] = [];
   private col = new THREE.Group(); private spin = new THREE.Group(); private wheel!: BuiltWheel; private wheelId = ''; private leds = new ShiftLights(); private screen: Cluster | null = null;
   private cluster!: Cluster; private pods: Pod[] = []; private cabin: THREE.Group | null = null; private doorCards: THREE.Object3D[] = []; private at: CabinParts | null = null; private seats: THREE.Group | null = null; private cage: THREE.Group | null = null; private belts: THREE.Group | null = null;
@@ -72,14 +77,14 @@ export class Cockpit {
   }
 
   constructor(readonly model: THREE.Object3D, readonly cfg: CockpitCfg, readonly id: string, private driver: Driver, private panels: ModularCarPanels, scale: number, private redline = 7500, private fuelMax = 40) {
-    this.room = new Room(model); this.mats = new CabinMaterials(this.room.light); driver.setRoom(this.room.light);
+    this.room = new Room(model, new THREE.Vector3(0, cfg.roof - 0.05, cfg.eye[2] + 0.22), new THREE.Vector3(0, cfg.roof + 0.05, cfg.eye[2] + 1.15)); this.mats = new CabinMaterials(this.room); driver.setRoom(this.room);
     this.root.name = 'wheel_driver_cockpit'; this.space = new Space(cfg); this.eye.set(...cfg.eye); this.nav = cfg.nav; model.add(this.root);
     for (const nm of ['interior', 'seat_L', 'seat_R']) { const o = model.getObjectByName(nm); if (o) (nm === 'interior' ? this.stock.interior : this.stock.seats).push(o); }
     if (cfg.mirrors) this.doorMirrors(cfg.mirrors);
     // the cabin's own materials, apart from the outside's, so that they can be recoloured
     const own = new Map<THREE.Material, THREE.Material>(), take = (m: THREE.Mesh) => {
       if (Array.isArray(m.material)) return; let k = own.get(m.material);
-      if (!k) { k = m.material.clone(); own.set(m.material, k); const s = k as THREE.MeshStandardMaterial, look = lookOf(id, k.name), stuff = look.is; if (!k.transparent && s.isMeshStandardMaterial) { if (look.plain) s.map = s.normalMap = s.roughnessMap = s.metalnessMap = null; if (look.color) s.color.set(look.color); } if (!k.transparent && s.isMeshStandardMaterial) { const t = installTint(s, this.room.light, (b) => dressStock(s, stuff, b)); if (stuff !== 'as is' || s.metalness < 0.6) this.tints.push(t); } }
+      if (!k) { k = m.material.clone(); own.set(m.material, k); const s = k as THREE.MeshStandardMaterial, look = lookOf(id, k.name), stuff = look.is; if (!k.transparent && s.isMeshStandardMaterial) { if (look.plain) s.map = s.normalMap = s.roughnessMap = s.metalnessMap = null; if (look.color) s.color.set(look.color); } if (!k.transparent && s.isMeshStandardMaterial) { const t = installTint(s, this.room, (b) => dressStock(s, stuff, b)); if (stuff !== 'as is' || s.metalness < 0.6) this.tints.push(t); } }
       m.material = k;
     };
     for (const o of [...this.stock.interior, ...this.stock.seats]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) take(c as THREE.Mesh); });
@@ -160,7 +165,7 @@ export class Cockpit {
     if (this.backs.length && this.backs[0].visible !== this.view.seated) for (const b of this.backs) b.visible = this.view.seated;
     const V = this.view, info = { redline: this.redline, mph: V.mph }, st = Math.max(-1, Math.min(1, out[OUT.steer] || 0)), range = (V.range || 540) * Math.PI / 360;
     this.angle += (st * range - this.angle) * Math.min(1, dt * 30); this.spin.rotation.z = this.angle; this.col.visible = !V.seated || V.wheel; this.driver.setView(V.seated, V.arms && V.wheel);
-    if (V.seated) { const f = cabinFill.value; if (on) f.set(this.cur.ambient || '#000000').multiplyScalar(0.10).add(NIGHT_FILL); else f.copy(NIGHT_FILL).multiplyScalar(0.7); }
+    if (!V.seated) this.room.lamp(V.lamp); if (V.seated) { const f = cabinFill.value; if (on) f.set(this.cur.ambient || '#000000').multiplyScalar(0.10).add(NIGHT_FILL); else f.copy(NIGHT_FILL); this.room.lamp(this.view.lamp); }
     if (this.keys.mph !== String(V.mph)) { this.keys.mph = String(V.mph); this.apply(this.cur); }
     this.fuelMax = Math.max(this.fuelMax, out[OUT.fuelLiters] || 0); this.cluster.update(out, info, now, on, V.seated, this.fuelMax); this.screen?.update(out, info, now, on, V.seated && V.wheel, this.fuelMax); this.leds.update(out, this.redline, now, on); if (V.seated) for (const p of this.pods) p.update(out, on, this.fuelMax);
     if (this.pedals) { const p = this.pedals; p.throttle.rotation.x = 0.28 * (out[OUT.throttle] || 0); p.brake.rotation.x = -0.16 * (out[OUT.brake] || 0); if (p.clutch) p.clutch.rotation.x = -0.30 * this.input.clutch; }

@@ -39,25 +39,25 @@ export const insideName = (car: string, name: string) => { const c = CARS[car]?.
 
 /** pattern, metres per tile, relief, roughness, how far the scan's own shading shows */
 const KIND: Record<Exclude<Stuff, 'as is' | 'gloss' | 'carbon'>, [string, number, number, number, number]> = {
-  leather: ['leather', 0.12, 1.5, 0.50, 1.4], suede: ['suede', 0.18, 1.3, 0.92, 1.4], cloth: ['cloth', 0.14, 1, 0.93, 1], carpet: ['carpet', 0.16, 1.2, 1, 1], plastic: ['leather', 0.045, 0.42, 0.62, 0.25],
+  leather: ['leather', 0.12, 1.5, 0.50, 1.4], suede: ['suede', 0.18, 1.3, 0.92, 0.9], cloth: ['cloth', 0.14, 1, 0.93, 1], carpet: ['carpet', 0.16, 1.2, 1, 1], plastic: ['leather', 0.045, 0.42, 0.62, 0.25],
 };
 const CARBON: [string, number, number, number, number] = ['carbon', 0.030, 0.35, 0.36, 1];
 /** `base`: the material's colour so far; returns it with the surface on it, and sets normal and roughness */
 export function dressStock(m: THREE.MeshStandardMaterial, stuff: Stuff, base: THREE.Node<'vec3'>): THREE.Node<'vec3'> {
-  const N = m as unknown as THREE.MeshStandardNodeMaterial, lit = max(base, vec3(0.018)) as unknown as THREE.Node<'vec3'>;      // nothing real is blacker than about 2 %
+  const N = m as unknown as THREE.MeshStandardNodeMaterial, lit = max(base, vec3(0.03)) as unknown as THREE.Node<'vec3'>;      // black leather and moulded plastic measure about 3 %
   if (stuff === 'as is') { if (m.metalness > 0.5 && !m.metalnessMap) m.roughness = Math.max(0.22, m.roughness); return base; }
   m.metalness = 0; m.metalnessMap = null; m.envMapIntensity = 1.15;
   { const k = m as THREE.MeshPhysicalMaterial; if (k.isMeshPhysicalMaterial && stuff !== 'carbon' && stuff !== 'gloss') k.clearcoat = 0; }
   if (stuff === 'carbon' && m.map) { m.roughness = 0.42; m.roughnessMap = null; return lit; }
   if (stuff === 'gloss') { m.roughness = Math.min(0.2, Math.max(0.08, m.roughness)); return lit; }
   const [id, size, relief, rough, show] = stuff === 'carbon' ? CARBON : KIND[stuff], p0 = pattern(id), P = positionLocal.mul(modelWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz.length()) as unknown as THREE.Node<'vec3'>, a = abs(normalLocal), isX = a.x.greaterThan(a.y).and(a.x.greaterThan(a.z)), isY = a.y.greaterThanEqual(a.x).and(a.y.greaterThan(a.z));
-  const at = (select(isX, P.zy, select(isY, P.xz, P.xy)) as unknown as THREE.Node<'vec2'>).div(size), big = at.div(6.7).add(0.37), col = texture(p0.map, at), nor = texture(p0.normal, at), colB = texture(p0.map, big), norB = texture(p0.normal, big), scan = uniform(p0.scan ? 1 : 0);
+  const at = (select(isX, P.zy, select(isY, P.xz, P.xy)) as unknown as THREE.Node<'vec2'>).div(size), big = at.div(6.7).add(0.37), col = texture(p0.map, at), nor = texture(p0.normal, at), colB = texture(p0.map, big), norB = texture(p0.normal, big), scan = uniform(p0.scan ? 1 : 0), w = stuff === 'leather' ? 0.5 : 0.12;   // w: share of the crease-size layer; on suede and plastic it reads as stains
   const swap = (k: string) => { if (k !== id) return; const q = pattern(id); col.value = colB.value = q.map; nor.value = norB.value = q.normal; scan.value = q.scan ? 1 : 0; }; onScan(swap); m.addEventListener('dispose', () => offScan(swap));
   if (!m.normalMap) {
     const t = (nor as unknown as THREE.Node<'vec4'>).xy.mul(2).sub(1).mul(relief).add((norB as unknown as THREE.Node<'vec4'>).xy.mul(2).sub(1).mul(relief * 0.55)) as unknown as THREE.Node<'vec2'>, off = select(isX, vec3(0, t.y, t.x), select(isY, vec3(t.x, 0, t.y), vec3(t.x, t.y, 0))) as unknown as THREE.Node<'vec3'>;
     N.normalNode = transformNormalToView(normalLocal.normalize().add(off).normalize()).normalize().mul(m.side === THREE.DoubleSide ? faceDirection : float(1)) as unknown as THREE.Node<'vec3'>;
   }
-  m.roughness = rough; m.roughnessMap = null; const A = (col as unknown as THREE.Node<'vec4'>).a.add((colB as unknown as THREE.Node<'vec4'>).a);   // the scan again at crease size: what shows from the driver's seat
+  m.roughness = rough; m.roughnessMap = null; const A = (col as unknown as THREE.Node<'vec4'>).a.mul(2 - 2 * w).add((colB as unknown as THREE.Node<'vec4'>).a.mul(2 * w));   // the scan again at crease size: what shows from the driver's seat
   N.roughnessNode = float(rough).mul(float(1).add(A.sub(1).mul(scan))).clamp(0.12, 1) as unknown as THREE.Node<'float'>;
-  return stuff === 'carbon' ? lit.mul((col as unknown as THREE.Node<'vec4'>).rgb.mul(0.45)) as unknown as THREE.Node<'vec3'> : lit.mul(float(1).add((col as unknown as THREE.Node<'vec4'>).g.add((colB as unknown as THREE.Node<'vec4'>).g).mul(0.625).sub(1).mul(show))) as unknown as THREE.Node<'vec3'>;
+  return stuff === 'carbon' ? lit.mul((col as unknown as THREE.Node<'vec4'>).rgb.mul(0.45)) as unknown as THREE.Node<'vec3'> : lit.mul(float(1).add((col as unknown as THREE.Node<'vec4'>).g.mul(1 - w).add((colB as unknown as THREE.Node<'vec4'>).g.mul(w)).mul(1.25).sub(1).mul(show))) as unknown as THREE.Node<'vec3'>;
 }

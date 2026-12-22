@@ -11,7 +11,9 @@ const rgb = (u: unknown) => u as THREE.Node<'vec3'>;
 type Tex = { map: THREE.Texture; normal: THREE.Texture; rough: number; sheen: number; metal?: number; coat?: number; size: number; scan?: boolean };
 /** Light that reaches everything inside at night: instruments, screens, the street through the glass (cockpit.ts sets it). */
 export const cabinFill = uniform(new THREE.Color(0x000000));
-export const filled = (base: unknown, light: THREE.Node<'float'> = float(1) as unknown as THREE.Node<'float'>) => rgb(base).mul(light.mul(0.75).add(0.25)).mul(rgb(cabinFill)).mul(dot(normalView, positionViewDirection).abs().mul(0.7).add(0.3));
+/** what a cabin's shade and lamps do to its surfaces (room.ts) */
+export interface CabinLight { light: THREE.Node<'float'>; lamps: THREE.Node<'vec3'> }
+export const filled = (base: unknown, room?: CabinLight | null, metal?: THREE.Node<'float'>) => { const f = rgb(base).mul(rgb(cabinFill)).mul(dot(normalView, positionViewDirection).abs().mul(0.7).add(0.3)); return room ? f.mul(room.light.mul(0.75).add(0.25)).add(rgb(base).mul(metal ? room.lamps.mul(metal.mul(-0.88).add(1)) : room.lamps)) : f; };
 const N = 256;
 let seed = 7;
 const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -49,8 +51,8 @@ const RECIPES: Record<string, () => Tex> = {
   tartan: () => make((x, y) => ((x + y) % 4 < 2 ? 1 : 0.4), 0.6, (x, y) => { const f = (t: number) => { const k = ((t / N) * 2) % 1; return (k < 0.3 ? 0.5 : 0) + (k > 0.62 && k < 0.66 ? 0.5 : 0) + (k > 0.80 && k < 0.84 ? 0.35 : 0); }, w = (x + y) % 4 < 2; return 0.32 + 0.66 * Math.min(1, w ? f(x) * 1.6 : f(y) * 1.6); }, { rough: 0.9, sheen: 0.3, size: 0.16 }),
   carbon: () => make((x, y) => { const c = N / 8, i = Math.floor(x / c), j = Math.floor(y / c), over = ((i + j) % 4) < 2, t = over ? (x % c) / c : (y % c) / c; return Math.sin(t * Math.PI); }, 1.6, (x, y) => { const c = N / 8, i = Math.floor(x / c), j = Math.floor(y / c), over = ((i + j) % 4) < 2, t = over ? (y % c) : (x % c); return (over ? 0.30 : 0.15) + 0.05 * Math.sin(t * 1.9); }, { rough: 0.32, coat: 1, metal: 0.35, size: 0.026 }),
   forged: () => { const c = cells(14), d = cells(30); return make((x, y) => c(x, y)[2] * 0.6 + d(x, y)[2] * 0.4, 0.5, (x, y) => 0.10 + 0.26 * c(x, y)[2] * (0.5 + d(x, y)[2] * 0.8), { rough: 0.3, coat: 1, metal: 0.4, size: 0.07 }); },
-  alu: () => { const l = new Float32Array(N).map(rnd), n = noise(4); return make((x, y) => l[y] * 0.6 + n(x, y) * 0.1, 0.35, (x, y) => 0.70 + 0.16 * l[y] + 0.08 * n(x, y), { rough: 0.36, metal: 1, size: 0.05 }); },
-  wood: () => { const n = noise(4), f = noise(64), g = noise(9); return make((x, y) => f(x, y) * 0.3, 0.3, (x, y) => { const r = Math.sin((x / N * 5 + n(x, y) * 1.6 + g(x, y) * 0.35) * Math.PI * 2) * 0.5 + 0.5, k = 0.45 + 0.4 * r + 0.15 * f(x, (y * 0.15) | 0); return [0.62 * k, 0.33 * k, 0.15 * k]; }, { rough: 0.26, coat: 1, size: 0.22 }); },
+  alu: () => { const l = new Float32Array(N).map(rnd), n = noise(4); return make((x, y) => l[y] * 0.6 + n(x, y) * 0.1, 0.35, (x, y) => 0.46 + 0.14 * l[y] + 0.06 * n(x, y), { rough: 0.40, metal: 1, size: 0.05 }); },
+  wood: () => { const n = noise(4), f = noise(64), g = noise(9); return make((x, y) => f(x, y) * 0.3, 0.3, (x, y) => { const r = Math.sin((x / N * 9 + n(x, y) * 1.3 + g(x, y) * 0.5) * Math.PI * 2) * 0.5 + 0.5, k = 0.62 + 0.26 * r + 0.2 * f(x, (y * 0.15) | 0); return [0.30 * k, 0.17 * k, 0.095 * k]; }, { rough: 0.26, coat: 1, size: 0.22 }); },
   piano: () => make(() => 1, 0, () => 0.03, { rough: 0.08, coat: 1, size: 0.1 }),
   plain: () => make(() => 1, 0, () => 1, { rough: 0.32, coat: 1, size: 0.1 }),
   carpet: () => { const a = noise(128), b = noise(96); return make((x, y) => a(x, y) * 0.6 + b(x, y) * 0.4, 3, (x, y, h) => 0.45 + 0.55 * h, { rough: 1, sheen: 0.2, size: 0.05 }); },
@@ -79,12 +81,12 @@ class Surface {
   readonly tint = uniform(new THREE.Color(0x1a1a1c));
   private map; private nor; private k = uniform(10); private sheenAmt = uniform(0); private scanned = uniform(0); private rough = uniform(0.5); private id = '';
   private swap = (id: string) => { if (id === this.id) this.set(id); };
-  constructor(name: string, id: string, color: string, light: THREE.Node<'float'>) {
+  constructor(name: string, id: string, color: string, room: CabinLight) {
     const p = pattern(id), at = uv().mul(this.k); this.mat.name = name;
     this.map = texture(p.map, at); this.nor = texture(p.normal, at);
     // sheen as a cheap rim term: suede and carpet glow at grazing angles
     this.mat.colorNode = this.map.rgb.mul(rgb(this.tint)).mul(float(1).add(this.sheenAmt.mul(0.35)));
-    this.mat.emissiveNode = filled(this.mat.colorNode, light); this.mat.aoNode = light;
+    this.mat.emissiveNode = filled(this.mat.colorNode, room); this.mat.aoNode = room.light;
     this.mat.normalNode = normalMap(this.nor as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
     this.mat.roughnessNode = this.rough.mul(mix(float(1), (this.map as unknown as THREE.Node<'vec4'>).a.mul(2), this.scanned)).clamp(0.05, 1); onScan(this.swap); this.mat.addEventListener('dispose', () => offScan(this.swap));   // a scan carries its own gloss variation
     this.mat.clearcoat = 0.001; this.mat.clearcoatRoughness = 0.06; this.mat.envMapIntensity = 1.15;
@@ -103,17 +105,18 @@ export class CabinMaterials {
   readonly glow: THREE.MeshBasicNodeMaterial;
   readonly glowColor = uniform(new THREE.Color(0x000000));
   readonly glowAmt = uniform(0);
-  constructor(light: THREE.Node<'float'>) {
-    this.soft = new Surface('cabin_soft', 'leather', '#1b1b1e', light);
-    this.top = new Surface('cabin_top', 'leather', '#1b1b1e', light);
-    this.soft2 = new Surface('cabin_soft2', 'suede', '#26262a', light);
-    this.grip = new Surface('cabin_grip', 'leather', '#141416', light);
-    this.trim = new Surface('cabin_trim', 'carbon', '#ffffff', light);
-    this.carpet = new Surface('cabin_carpet', 'carpet', '#141416', light);
-    this.lining = new Surface('cabin_lining', 'headliner', '#1c1c20', light);
-    this.shell.aoNode = light;
+  constructor(room: CabinLight) {
+    const light = room.light;
+    this.soft = new Surface('cabin_soft', 'leather', '#1b1b1e', room);
+    this.top = new Surface('cabin_top', 'leather', '#1b1b1e', room);
+    this.soft2 = new Surface('cabin_soft2', 'suede', '#26262a', room);
+    this.grip = new Surface('cabin_grip', 'leather', '#141416', room);
+    this.trim = new Surface('cabin_trim', 'carbon', '#ffffff', room);
+    this.carpet = new Surface('cabin_carpet', 'carpet', '#141416', room);
+    this.lining = new Surface('cabin_lining', 'headliner', '#1c1c20', room);
+    this.shell.aoNode = light; this.shell.emissiveNode = filled(vec3(0.011), room);
     const m = new THREE.MeshPhysicalNodeMaterial({ name: 'cabin_multi', side: THREE.DoubleSide }), mr = attribute('mr', 'vec2') as unknown as THREE.Node<'vec2'>;
-    m.colorNode = attribute('tone', 'vec3') as unknown as THREE.Node<'vec3'>; m.metalnessNode = mr.x; m.roughnessNode = mr.y; m.envMapIntensity = 1.15; m.emissiveNode = filled(m.colorNode, light); m.aoNode = light; this.multi = m;
+    m.colorNode = attribute('tone', 'vec3') as unknown as THREE.Node<'vec3'>; m.metalnessNode = mr.x; m.roughnessNode = mr.y; m.envMapIntensity = 1.15; m.emissiveNode = filled(m.colorNode, room, mr.x as unknown as THREE.Node<'float'>); m.aoNode = light; this.multi = m;   // metal mirrors the lamp, it does not glow in it
     // moulded plastic has a fine grain; metal and gloss stay smooth
     const g = pattern('leather'), gn = texture(g.normal, uv().mul(22)), grain = smoothstep(0.42, 0.6, mr.y).mul(float(1).sub(smoothstep(0.2, 0.5, mr.x))).mul(0.45); m.normalNode = normalMap(gn as unknown as THREE.Node<'vec3'>, grain as never) as unknown as THREE.Node<'vec3'>;
     const swap = (id: string) => { if (id === 'leather') gn.value = pattern(id).normal; }; onScan(swap); m.addEventListener('dispose', () => offScan(swap));
@@ -124,12 +127,12 @@ export class CabinMaterials {
 
 /** The car's own cabin materials: recoloured without losing their texture. `amt` 0 = as built. */
 export interface Tint { color: THREE.UniformNode<'color', THREE.Color>; amt: THREE.UniformNode<'float', number> }
-export function installTint(m: THREE.MeshStandardMaterial, light: THREE.Node<'float'>, dress: (base: THREE.Node<'vec3'>) => THREE.Node<'vec3'>): Tint {
+export function installTint(m: THREE.MeshStandardMaterial, room: CabinLight, dress: (base: THREE.Node<'vec3'>) => THREE.Node<'vec3'>): Tint {
   const t: Tint = { color: uniform(new THREE.Color(0xffffff)), amt: uniform(0) }, own = m.map ? texture(m.map, uv(m.map.channel)).rgb.mul(materialColor) : materialColor, N = m as unknown as THREE.MeshStandardNodeMaterial;
   const lum = rgb(own).dot(vec3(0.3, 0.59, 0.11));
-  N.colorNode = dress(mix(rgb(own), rgb(t.color).mul(mix(float(0.42), float(1.1), smoothstep(0.0, 0.35, lum))), t.amt) as unknown as THREE.Node<'vec3'>); N.aoNode = light;
+  N.colorNode = dress(mix(rgb(own), rgb(t.color).mul(mix(float(0.42), float(1.1), smoothstep(0.0, 0.35, lum))), t.amt) as unknown as THREE.Node<'vec3'>); N.aoNode = room.light;
   // three tells converted materials apart by their settings, not their nodes: without a key of its own this one would be drawn with another's textures
   const key = `cabin ${m.uuid}`; m.customProgramCacheKey = () => key;
-  if (!m.emissiveMap && m.emissive.getHex() === 0) N.emissiveNode = filled(N.colorNode, light);
+  if (!m.emissiveMap && m.emissive.getHex() === 0) N.emissiveNode = filled(N.colorNode, room);
   return t;
 }
