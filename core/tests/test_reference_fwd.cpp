@@ -82,13 +82,13 @@ RS_TEST(reference_fwd) {
     const CarConfig fwd_cfg = load_car_config(test::data_path("cars/mistra_200t.json"));
     const CarConfig rwd_cfg = test::car();
 
-    // 1. Mistra 200T vs 2015-2017 VW Golf GTI Mk7 Performance Pack (6-speed manual)
+    // 1. Mistra 200T vs 2015-2017 VW Golf GTI Mk7 Performance Pack (tightened to published figures)
     const Sheet hatch = measure(fwd_cfg);
-    test::check_range("0-60 mph (1 ft rollout)  [GTI Mk7 5.6-6.1 s]", hatch.t60, 5.4, 6.4, "s");
-    test::check_range("0-100 km/h (1 ft roll.)  [GTI Mk7 ~6.1-6.5 s]", hatch.t100, 5.7, 6.8, "s");
-    test::check_range("60-0 mph, ABS            [GTI Mk7 32.9-34.1 m]", hatch.brake60, 31.5, 36.0, "m");
-    test::check_range("skidpad 300 ft           [GTI Mk7 0.92-0.96 g]", hatch.skidpad_g, 0.90, 0.98, "g");
-    test::check_range("top speed                [GTI Mk7 ~250 km/h]", hatch.vmax_kmh, 240.0, 260.0, "km/h");
+    test::check_range("0-60 mph (1 ft rollout)  [GTI Mk7 5.6-6.1 s]", hatch.t60, 5.55, 6.15, "s");
+    test::check_range("0-100 km/h (1 ft roll.)  [GTI Mk7 ~6.1-6.5 s]", hatch.t100, 5.95, 6.55, "s");
+    test::check_range("60-0 mph, ABS            [GTI Mk7 32.9-34.1 m]", hatch.brake60, 32.7, 34.2, "m");
+    test::check_range("skidpad 300 ft           [GTI Mk7 0.92-0.96 g]", hatch.skidpad_g, 0.92, 0.97, "g");
+    test::check_range("top speed                [GTI Mk7 ~250 km/h]", hatch.vmax_kmh, 244.0, 255.0, "km/h");
 
     // 2. Cross-class generalization against the RWD Corvette-class Vela GT
     const Sheet gt = measure(rwd_cfg);
