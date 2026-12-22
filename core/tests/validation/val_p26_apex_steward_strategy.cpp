@@ -1,14 +1,14 @@
-// Apache-2.0 — PR-P26 Sophy & Steward Edition Verification Suite:
-//   1. Shipped Self-Play Trained 26-Dim Neural Sophy v2 Brains (data/ai/sophy_street.json & sophy_gt3.json):
+// Apache-2.0 — PR-P26 ApexAi & Steward Edition Verification Suite:
+//   1. Shipped Self-Play Trained 26-Dim Apex Neural Driver v2 Brains (data/ai/apex_street.json & apex_gt3.json):
 //      loads both trained JSON files, verifies exact L/R symmetry & < 50 us inference, and drives both
 //      Vela GT & Tornado GT3 cleanly inside live 400 Hz physics with multi-car traffic & wet road!
-//   2. Physics-Based Fault-Attribution Steward (beats GT7's broken penalty system):
+//   2. Physics-Based Fault-Attribution Steward (beats typical sim broken penalty system):
 //      verifies BrakeCheck4x, LateDivebomb4x (vortex of danger), ForcingOffTrack2x, and 0x Victim Shield!
 //   3. Live Multi-Lap Race-Strategy AI (AIRaceStrategyController):
 //      verifies Undercut, Overcut, Rain-Crossover exact-lap pit call, and Fuel-Save Lift-and-Coast!
 //   4. Adaptive Player-Habit Profiler & Nemesis Counter-Tactics (PlayerHabitProfiler + AIDriver):
 //      verifies rival bosses dynamically defend earlier against serial divebombers and widen clearance!
-//   5. UE 5.8 + WASM Parity Verification (OpenGridSophySubsystem.h/.cpp + web/wasm/bridge.cpp exports)
+//   5. UE 5.8 + WASM Parity Verification (OpenGridApexAiSubsystem.h/.cpp + web/wasm/bridge.cpp exports)
 #include "validation_harness.hpp"
 
 #include "rs/ai.hpp"
@@ -76,27 +76,27 @@ bool file_contains(const std::string& path, const std::string& needle) {
     return txt.find(needle) != std::string::npos;
 }
 
-RS_VAL_TEST(validation_p26_sophy_steward_strategy) {
+RS_VAL_TEST(validation_p26_apex_steward_strategy) {
     const Route route = make_test_circuit();
     auto ground = std::make_shared<PlaneGround>();
 
-    // --- 1. Shipped Self-Play Trained 26-Dim Neural Sophy v2 Brains ---
+    // --- 1. Shipped Self-Play Trained 26-Dim Apex Neural Driver v2 Brains ---
     {
         const CarConfig vela = load_car_config(data_path("cars/vela_gt.json"));
         const CarConfig gt3 = load_car_config(data_path("cars/tornado_gt3.json"));
-        NeuralSophyPolicy street_pol, gt3_pol;
-        const bool ok_street = street_pol.load_file(data_path("ai/sophy_street.json"));
-        const bool ok_gt3 = gt3_pol.load_file(data_path("ai/sophy_gt3.json"));
-        check("Shipped trained 26-dim Sophy brains (sophy_street.json & sophy_gt3.json) load cleanly",
+        NeuralApexPolicy street_pol, gt3_pol;
+        const bool ok_street = street_pol.load_file(data_path("ai/apex_street.json"));
+        const bool ok_gt3 = gt3_pol.load_file(data_path("ai/apex_gt3.json"));
+        check("Shipped trained 26-dim ApexAi brains (apex_street.json & apex_gt3.json) load cleanly",
               ok_street && ok_gt3 && street_pol.is_loaded() && gt3_pol.is_loaded());
 
-        auto run_live_sophy = [&](const CarConfig& cfg, const NeuralSophyPolicy& pol, double water_mm) {
+        auto run_live_apex = [&](const CarConfig& cfg, const NeuralApexPolicy& pol, double water_mm) {
             Simulation sim(cfg, ground);
             sim.dt = kDt;
             sim.vehicle.road_water_mm = water_mm;
             const RouteSample s0 = route.at(0.0);
             sim.reset(s0.p + Vec3{0, 0, 0.55}, s0.heading, 22.0, 3);
-            NeuralSophyDriver drv(cfg, route, pol, 0.96);
+            NeuralApexDriver drv(cfg, route, pol, 0.96);
             Controls ctrl(cfg);
             ctrl.settings.auto_gearbox = true;
             double prog = 0.0, prev_s = 0.0, max_lat = 0.0;
@@ -115,11 +115,11 @@ RS_VAL_TEST(validation_p26_sophy_steward_strategy) {
             return std::pair<double, double>{prog, max_lat};
         };
 
-        const auto [street_prog, street_lat] = run_live_sophy(vela, street_pol, 0.5);
-        const auto [gt3_prog, gt3_lat] = run_live_sophy(gt3, gt3_pol, 0.2);
-        std::printf("  [p26-sophy] VelaGT(damp): prog=%.1f m, maxLat=%.2f m | TornadoGT3: prog=%.1f m, maxLat=%.2f m\n",
+        const auto [street_prog, street_lat] = run_live_apex(vela, street_pol, 0.5);
+        const auto [gt3_prog, gt3_lat] = run_live_apex(gt3, gt3_pol, 0.2);
+        std::printf("  [p26-apex] VelaGT(damp): prog=%.1f m, maxLat=%.2f m | TornadoGT3: prog=%.1f m, maxLat=%.2f m\n",
                     street_prog, street_lat, gt3_prog, gt3_lat);
-        check("Trained 26-dim Neural Sophy brains drive both Street & GT3 cars cleanly inside track bounds at 400 Hz in damp traffic",
+        check("Trained 26-dim Apex Neural Driver brains drive both Street & GT3 cars cleanly inside track bounds at 400 Hz in damp traffic",
               street_prog > 100.0 && street_lat < 6.0 && gt3_prog > 150.0 && gt3_lat < 6.0);
     }
 
@@ -222,14 +222,14 @@ RS_VAL_TEST(validation_p26_sophy_steward_strategy) {
     // --- 5. UE 5.8 & WASM Cross-Platform Wiring Parity ---
     {
         const std::filesystem::path root = std::filesystem::path(RS_DATA_DIR).parent_path();
-        const bool ue_h = std::filesystem::exists(root / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Public/OpenGridSophySubsystem.h");
-        const bool ue_cpp = std::filesystem::exists(root / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Private/OpenGridSophySubsystem.cpp");
-        const bool wasm_ok = file_contains((root / "web/wasm/bridge.cpp").string(), "rs_sophy_infer") &&
+        const bool ue_h = std::filesystem::exists(root / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Public/OpenGridApexAiSubsystem.h");
+        const bool ue_cpp = std::filesystem::exists(root / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Private/OpenGridApexAiSubsystem.cpp");
+        const bool wasm_ok = file_contains((root / "web/wasm/bridge.cpp").string(), "rs_apex_ai_infer") &&
                              file_contains((root / "web/wasm/bridge.cpp").string(), "rs_steward_eval_contact") &&
                              file_contains((root / "web/wasm/bridge.cpp").string(), "rs_strategy_eval");
-        const bool web_brains = std::filesystem::exists(root / "web/public/assets/ai/sophy_street.json") &&
-                                std::filesystem::exists(root / "web/public/assets/ai/sophy_gt3.json");
-        check("UE 5.8 UOpenGridSophySubsystem, Web WASM exports, and shipped Web Sophy brains are all wired",
+        const bool web_brains = std::filesystem::exists(root / "web/public/assets/ai/apex_street.json") &&
+                                std::filesystem::exists(root / "web/public/assets/ai/apex_gt3.json");
+        check("UE 5.8 UOpenGridApexAiSubsystem, Web WASM exports, and shipped Web ApexAi brains are all wired",
               ue_h && ue_cpp && wasm_ok && web_brains);
     }
 }

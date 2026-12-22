@@ -1,7 +1,7 @@
 // Apache-2.0 — PR-P25 Pro AI v2 Verification Suite (All 6 AAA AI Upgrades):
 //   1. Predictive C2 Frenet-Quintic Lattice Planner: smooth obstacle-threading latency (< 25 us) & clearance
 //   2. Wheel-to-Wheel Switchback ("Over-Under") + Off-Line Grip Budgeting + Driver Archetype DNA
-//   3. Open-Grid Neural Sophy v2 (26 -> 48 -> 32 -> 3): 6-sector radar + tyre grip + wetness, exact L/R
+//   3. Open-Grid Apex Neural Driver v2 (26 -> 48 -> 32 -> 3): 6-sector radar + tyre grip + wetness, exact L/R
 //      mirror symmetry (< 1e-12), JSON round-trip, and live BC curriculum training reducing MSE cleanly
 //   4. Coordinated 4-Unit Tactical Police Squad (Heat 5): Pit + Flank + BoxIn + ShortcutScout roles,
 //      cop-to-cop separation >= 1.8 m, road-edge containment, and honest rotor/tyre thermal fade
@@ -137,23 +137,23 @@ RS_VAL_TEST(validation_p25_pro_ai_v2_chaos) {
               driver.executing_switchback && driver.active_lateral_target < -0.5);
     }
 
-    // --- 3. Open-Grid Neural Sophy v2 (26-Dim Radar + Tyre + Wetness Policy) ---
+    // --- 3. Open-Grid Apex Neural Driver v2 (26-Dim Radar + Tyre + Wetness Policy) ---
     {
         NeuralPolicy base_pol;
         const bool loaded_base = base_pol.load_file(data_path("ai/neural_driver_weights.json"));
-        NeuralSophyPolicy sophy = loaded_base ? NeuralSophyPolicy::from_base_policy(base_pol) : NeuralSophyPolicy{};
+        NeuralApexPolicy apex_ai = loaded_base ? NeuralApexPolicy::from_base_policy(base_pol) : NeuralApexPolicy{};
 
         // Verify exact L/R mirror involution on 26-dim radar observation
-        SophyObs sample_obs{};
-        for (int i = 0; i < kSophyObsDim; ++i) sample_obs[static_cast<std::size_t>(i)] = 0.04 * (i - 10);
-        const SophyObs twice = NeuralSophyPolicy::mirror_obs(NeuralSophyPolicy::mirror_obs(sample_obs));
+        ApexObs sample_obs{};
+        for (int i = 0; i < kApexObsDim; ++i) sample_obs[static_cast<std::size_t>(i)] = 0.04 * (i - 10);
+        const ApexObs twice = NeuralApexPolicy::mirror_obs(NeuralApexPolicy::mirror_obs(sample_obs));
         double mirror_err = 0.0;
-        for (int i = 0; i < kSophyObsDim; ++i) {
+        for (int i = 0; i < kApexObsDim; ++i) {
             mirror_err = std::max(mirror_err, std::abs(twice[static_cast<std::size_t>(i)] - sample_obs[static_cast<std::size_t>(i)]));
         }
 
-        // Collect 40 curriculum BC samples from our Frenet AIDriver in wet traffic and train Sophy v2
-        std::vector<SophyBCSample> bc_data;
+        // Collect 40 curriculum BC samples from our Frenet AIDriver in wet traffic and train ApexAi v2
+        std::vector<ApexBCSample> bc_data;
         {
             Simulation sim(vela, flat);
             sim.dt = kDt;
@@ -169,8 +169,8 @@ RS_VAL_TEST(validation_p25_pro_ai_v2_chaos) {
             for (int step = 0; step < 800; ++step) {
                 const AIOutput tao = teacher.update(sim.body.state, sim.last, traffic, kDt);
                 if (step % 20 == 0) {
-                    SophyBCSample s{};
-                    s.obs = NeuralSophyDriver::extract_observation(vela, route, rline, vprof,
+                    ApexBCSample s{};
+                    s.obs = NeuralApexDriver::extract_observation(vela, route, rline, vprof,
                                                                    sim.body.state, sim.last, traffic, 1.2, hint);
                     s.target = {tao.raw.steer, tao.raw.throttle, tao.raw.brake};
                     bc_data.push_back(s);
@@ -179,12 +179,12 @@ RS_VAL_TEST(validation_p25_pro_ai_v2_chaos) {
                 sim.step(in);
             }
         }
-        const double mse_1 = NeuralSophyDriver::train_behavior_cloning(sophy, bc_data, 1, 0.02);
-        const double mse_end = NeuralSophyDriver::train_behavior_cloning(sophy, bc_data, 18, 0.02);
+        const double mse_1 = NeuralApexDriver::train_behavior_cloning(apex_ai, bc_data, 1, 0.02);
+        const double mse_end = NeuralApexDriver::train_behavior_cloning(apex_ai, bc_data, 18, 0.02);
 
         // JSON serialization round-trip + inference latency
-        const std::string json_txt = sophy.to_json();
-        NeuralSophyPolicy reloaded;
+        const std::string json_txt = apex_ai.to_json();
+        NeuralApexPolicy reloaded;
         const bool parsed_ok = reloaded.parse_json(json_txt);
         const auto t0 = std::chrono::steady_clock::now();
         NeuralAction act{};
@@ -192,9 +192,9 @@ RS_VAL_TEST(validation_p25_pro_ai_v2_chaos) {
         const double us_per_infer =
             std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 500.0;
 
-        std::printf("  [p25-sophy26] mirrorErr=%.1e, bcMSE %.4f->%.4f, jsonOK=%d, infer=%.2f us\n",
+        std::printf("  [p25-apex26] mirrorErr=%.1e, bcMSE %.4f->%.4f, jsonOK=%d, infer=%.2f us\n",
                     mirror_err, mse_1, mse_end, parsed_ok ? 1 : 0, us_per_infer);
-        check("26-dim Neural Sophy v2 has exact mirror symmetry, trains cleanly, round-trips JSON, and runs < 50 us",
+        check("26-dim Apex Neural Driver v2 has exact mirror symmetry, trains cleanly, round-trips JSON, and runs < 50 us",
               mirror_err < 1e-12 && mse_end < mse_1 && parsed_ok && us_per_infer < 50.0);
     }
 

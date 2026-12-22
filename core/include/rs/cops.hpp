@@ -89,6 +89,19 @@ struct RoadblockBarricade {
     std::array<Quat, 2> cruiser_orientations{};
 };
 
+// PR-P27: Predictive City-Grid Shortcut Intercept & 4-Unit Rolling Box-In Formation Plan
+struct PoliceInterceptPlan {
+    bool valid = false;
+    double intercept_route_s = 0.0;
+    Vec3 intercept_pos_world{};
+    rs::ue5::UeVec3 intercept_pos_ue5{};
+    double route_distance_m = 0.0;
+    double chord_shortcut_m = 0.0;
+    double estimated_eta_s = 0.0;
+    double shortcut_savings_m = 0.0;  // > 0 when cutting across city grid beats following the route spline
+    std::array<Vec3, 4> box_in_slots_world{}; // [0]=Rear-PIT, [1]=Left-Flank, [2]=Right-BoxIn, [3]=Front-Rolling-Block
+};
+
 class TacticalCopSystem {
 public:
     static constexpr double kDefaultDispatchDelayS = 20.0;
@@ -128,6 +141,12 @@ public:
                                              const Vec3& aim_point_world,
                                              double desired_speed_ms,
                                              double corner_grip_factor);
+
+    // Predict suspect position `horizon_s` ahead along curved streets & compute city-grid chord shortcut + 4-car box-in slots.
+    static PoliceInterceptPlan compute_grid_intercept(const Route& route,
+                                                      const CopTargetState& target,
+                                                      const Vec3& scout_pos_world,
+                                                      double horizon_s = 12.0);
 
     void update(const Route& route,
                 const CopTargetState& target,

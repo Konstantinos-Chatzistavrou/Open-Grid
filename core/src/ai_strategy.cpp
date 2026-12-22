@@ -34,7 +34,7 @@ AIRaceStrategyOutput AIRaceStrategyController::evaluate(const AIRaceStrategyInpu
         in.max_tyre_wear_01, in.wear_per_lap_01,
         in.current_lap, in.total_laps, in.road_water_mm);
 
-    // 1. Rain / Drying Track Exact-Lap Crossover Pit Call (beats GT7's 1-lap-late weather AI)
+    // 1. Rain / Drying Track Exact-Lap Crossover Pit Call (beats typical sim 1-lap-late weather AI)
     if (in.has_weather_advice && laps_left >= 1) {
         const TyreCompoundKind ideal_wx = map_weather_compound(in.weather_advice.current_best, TyreCompoundKind::Medium);
         const bool wrong_regime =
