@@ -205,10 +205,12 @@ struct AxleParams {
 };
 
 struct DiffParams {
-    std::string type = "open";        // "open", "locked", "lsd"
-    double preload = 0;               // N m, LSD locking torque at zero input torque
+    std::string type = "open";        // "open", "locked", "lsd", "torsen", "viscous"
+    double preload = 0;               // N m, LSD/Torsen locking torque at zero input torque
     double power_ramp = 0;            // locking torque per N m of input torque, on power
     double coast_ramp = 0;            // ... off power (engine braking)
+    double torque_bias_ratio = 3.0;   // Torsen ATB torque bias ratio TBR (typically 2.5..4.5; goes open if lifted wheel = 0)
+    double viscous_coeff_nms_per_rads = 25.0; // Viscous LSD shear coupling (N m s / rad)
 };
 
 struct EngineParams {
@@ -363,6 +365,34 @@ struct AeroMap2D {
     void sample(double h_f, double h_r, double& out_clf, double& out_clr, double& out_cd) const;
 };
 
+// Unified 4D Aerodynamic Lookup Map: (front_rh_m, rear_rh_m, |yaw_rad|, |steer_rad|) -> (ClA_f, ClA_r, CdA, CyA, CnA).
+// Calibrated to DrivAerStar / WindsorML yaw-polar & ride-height sensitivity curves. Zero per-tick heap allocations.
+struct AeroMap4D {
+    std::vector<double> front_rh_m;   // sorted ascending front ride heights (m)
+    std::vector<double> rear_rh_m;    // sorted ascending rear ride heights (m)
+    std::vector<double> yaw_rad;      // sorted ascending |yaw| angles (rad, >= 0)
+    std::vector<double> steer_rad;    // sorted ascending |steer| angles (rad, >= 0)
+    // Row-major [(((i_f * nr + i_r) * ny + i_y) * ns + i_s)]
+    std::vector<double> cl_front;     // front downforce area ClA_f (m^2)
+    std::vector<double> cl_rear;      // rear downforce area ClA_r (m^2)
+    std::vector<double> cd;           // drag area CdA (m^2)
+    std::vector<double> cy_mag;       // lateral side-force area magnitude |CyA| at +|yaw| (m^2)
+    std::vector<double> cn_mag;       // yaw moment volume magnitude |CnA*L| at +|yaw| (m^3)
+
+    bool valid() const {
+        const std::size_t n = front_rh_m.size() * rear_rh_m.size() * yaw_rad.size() * steer_rad.size();
+        return front_rh_m.size() >= 2 && rear_rh_m.size() >= 2 && yaw_rad.size() >= 2 && steer_rad.size() >= 2 &&
+               cl_front.size() == n && cl_rear.size() == n && cd.size() == n &&
+               cy_mag.size() == n && cn_mag.size() == n;
+    }
+    void sample(double h_f, double h_r, double yaw, double steer,
+                double& out_clf, double& out_clr, double& out_cd,
+                double& out_cy, double& out_cn) const;
+    // Generates a DrivAerStar/WindsorML-calibrated 4D GT/fastback aero table around nominal baseline parameters.
+    static AeroMap4D make_drivaer_gt(double cd_base, double cl_base, double front_balance,
+                                     double static_hf = 0.11, double static_hr = 0.125);
+};
+
 struct AeroParams {
     bool drs = false;                 // the car has a DRS-style low-drag wing mode
     bool airbrake = false;            // the car has an airbrake wing mode
@@ -381,6 +411,7 @@ struct AeroParams {
     double steer_balance_shift = -0.06;       // front aero balance shift vs |steer| (negative = rearward shift mid-corner)
     double steer_drag_gain = 0.12;            // exposed front-tyre steering drag gain vs steer^2
     AeroMap2D map_2d;                         // optional explicit 2D ride-height aero table
+    AeroMap4D map_4d;                         // optional unified 4D (h_f, h_r, yaw, steer) aero table
 };
 
 struct CarConfig {

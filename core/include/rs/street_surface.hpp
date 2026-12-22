@@ -23,9 +23,10 @@ struct StreetSurfaceSample {
     double rubber_0_to_1 = 0.0;    // 0 = green/washed asphalt, 1 = heavily rubbered-in racing line
     double marbles_0_to_1 = 0.0;   // 0 = clean, 1 = heavy off-line rubber marbles & street dust/grit
     double water_mm = 0.0;         // local standing water film depth (mm) after rain, wake drying & crown drainage
-    double dry_mu_mult = 1.0;      // grip multiplier in dry conditions (1.00 .. 1.06 with rubber, down to 0.92 on marbles)
-    double wet_mu_mult = 1.0;      // extra wet-line grip multiplier (rubbered line is slicker in wet: down to 0.91!)
+    double dry_mu_mult = 1.0;      // grip multiplier in dry conditions (1.00 .. 1.08 with rubber, down to 0.92 on marbles)
+    double wet_mu_mult = 1.0;      // extra wet-line grip multiplier (rubbered line is slicker in wet: down to 0.82 in V5!)
     double effective_mu_mult = 1.0;// combined dry/wet/marble surface grip multiplier
+    double track_temp_c = 30.0;    // C, local sunlit vs building-shadow asphalt temperature (15-20 C urban canyon delta)
 };
 
 // 2D (longitudinal station s x lateral lane) dynamic street-surface grid.
@@ -142,7 +143,25 @@ public:
         }
     }
 
-    StreetSurfaceSample sample(double s_m, double lat_m) const {
+    void set_v5_rubber_inversion(bool enabled) { v5_rubber_inversion_ = enabled; }
+    bool v5_rubber_inversion() const { return v5_rubber_inversion_; }
+
+    // Urban solar vs building-shadow asphalt surface temperature (C):
+    // open sunlit avenues gain +18 C over ambient air, while shadowed building canyons stay near ambient (+2 C),
+    // creating a realistic 15-20 C asphalt temperature swing across city blocks!
+    double solar_track_temp_c(double s_m, double lat_m, double ambient_air_c, double sun_elevation_0_to_1 = 0.85) const {
+        const double sun = clamp(sun_elevation_0_to_1, 0.0, 1.0);
+        // Deterministic periodic city-block shadow pattern (every 120 m along s, shadowed bands on one side)
+        double sb = std::fmod(std::abs(s_m), 120.0);
+        const bool in_shadow = (sb >= 45.0 && sb <= 90.0 && lat_m < 1.5);
+        const double solar_gain = in_shadow ? (2.0 * sun) : (18.5 * sun);
+        // Wet asphalt evaporatively cools toward ambient air temperature
+        const double water = water_mm_[idx(seg_of(s_m), lane_of(lat_m))];
+        const double wet_cool = clamp(water / 0.5, 0.0, 1.0);
+        return ambient_air_c + solar_gain * (1.0 - 0.72 * wet_cool);
+    }
+
+    StreetSurfaceSample sample(double s_m, double lat_m, double ambient_air_c = 25.0, double sun_elev = 0.85) const {
         const int si = seg_of(s_m);
         const int li = lane_of(lat_m);
         const std::size_t k = idx(si, li);
@@ -151,18 +170,27 @@ public:
         out.rubber_0_to_1 = rubber_[k];
         out.marbles_0_to_1 = marbles_[k];
         out.water_mm = water_mm_[k];
+        out.track_temp_c = solar_track_temp_c(s_m, lat_m, ambient_air_c, sun_elev);
 
-        // Dry rubbered-in asphalt adds up to +5.5% grip; off-line marbles/street grit cost up to -8%.
-        out.dry_mu_mult = clamp(1.0 + 0.055 * out.rubber_0_to_1 - 0.080 * out.marbles_0_to_1, 0.88, 1.06);
-
-        // Wet physics: polished/rubbered-in line loses micro-texture grip in rain (up to -9% vs clean wet asphalt),
-        // rewarding wet-weather drivers who take the grippier off-line asphalt outside the rubbered groove.
-        const double wet_blend = clamp(out.water_mm / 0.8, 0.0, 1.0);
-        out.wet_mu_mult = 1.0 - 0.090 * out.rubber_0_to_1 * wet_blend;
-
-        // Blend dry rubber bonus out smoothly as water film builds
-        const double dry_rubber_bonus = 0.055 * out.rubber_0_to_1 * (1.0 - wet_blend);
-        out.effective_mu_mult = clamp((1.0 + dry_rubber_bonus - 0.080 * out.marbles_0_to_1) * out.wet_mu_mult, 0.82, 1.06);
+        if (v5_rubber_inversion_) {
+            // V5 Rubber-Water Inversion: dry rubber adds up to +0.08; wet film >= 50 um (0.05 mm) inverts
+            // smoothly around 20..50 um down to -0.18 on polished wet rubber!
+            const double dry_bonus_max = 0.080;
+            const double wet_drop_max = 0.180;
+            out.dry_mu_mult = clamp(1.0 + dry_bonus_max * out.rubber_0_to_1 - 0.080 * out.marbles_0_to_1, 0.88, 1.08);
+            const double wet_inv = clamp((out.water_mm - 0.010) / 0.040, 0.0, 1.0); // 10..50 um smooth transition
+            const double s_inv = wet_inv * wet_inv * (3.0 - 2.0 * wet_inv);
+            out.wet_mu_mult = 1.0 - wet_drop_max * out.rubber_0_to_1 * s_inv;
+            const double dry_bonus = dry_bonus_max * out.rubber_0_to_1 * (1.0 - s_inv);
+            out.effective_mu_mult = clamp((1.0 + dry_bonus - 0.080 * out.marbles_0_to_1) * out.wet_mu_mult, 0.72, 1.08);
+        } else {
+            // Legacy baseline (bit-identical for existing tests)
+            out.dry_mu_mult = clamp(1.0 + 0.055 * out.rubber_0_to_1 - 0.080 * out.marbles_0_to_1, 0.88, 1.06);
+            const double wet_blend = clamp(out.water_mm / 0.8, 0.0, 1.0);
+            out.wet_mu_mult = 1.0 - 0.090 * out.rubber_0_to_1 * wet_blend;
+            const double dry_rubber_bonus = 0.055 * out.rubber_0_to_1 * (1.0 - wet_blend);
+            out.effective_mu_mult = clamp((1.0 + dry_rubber_bonus - 0.080 * out.marbles_0_to_1) * out.wet_mu_mult, 0.82, 1.06);
+        }
         return out;
     }
 
@@ -198,6 +226,7 @@ private:
     int n_seg_;
     double half_width_m_;
     double crown_slope_;
+    bool v5_rubber_inversion_ = false;
     std::vector<double> rubber_;
     std::vector<double> marbles_;
     std::vector<double> water_mm_;

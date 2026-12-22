@@ -78,6 +78,14 @@ enum class SyncState : int {
 struct EngineSystemState {
     int turbo_stage = 0;            // 0 = NA, 1 = Street (0.70 bar), 2 = Sport (1.15 bar), 3 = Race Twin-Scroll (1.65 bar)
     double boost_bar = 0.0;         // current manifold gauge pressure (bar; negative in vacuum, positive under boost)
+    bool turbo_ode_enabled = false; // PR-P5: physical 1-DOF turbocharger rotor speed ODE + eBoost assist
+    double turbo_rotor_omega_rads = 2500.0; // rad/s (~24k..157k RPM turbo shaft angular velocity)
+    double turbo_inertia_kgm2 = 4.5e-5;     // kg m^2 rotating compressor + turbine wheel inertia
+    double turbo_eboost_kw = 0.0;           // kW, 48V / MGU-H electric spool assist power (anti-lag)
+    bool mvem_plenum_enabled = false;       // PR-P5: MVEM intake manifold plenum filling/emptying ODE
+    double plenum_tau_s = 0.045;            // s, manifold fill time constant (~0.045 single-TB, ~0.012 ITB)
+    double manifold_pressure_bar = 0.35;    // bar absolute intake plenum pressure (0.32 idle vac .. 1.0+boost WOT)
+    double crank_accel_rads2 = 0.0;         // rad/s^2, live crankshaft angular acceleration for roll reaction torque
     bool bov_venting = false;       // true when blow-off valve is venting compressed charge on throttle lift (UE5 MetaSounds trigger)
     double bov_timer_s = 0.0;       // remaining BOV vent duration (s)
     double turbo_surge = 0.0;       // 0..1 compressor surge flutter index when throttle closes abruptly under high boost
@@ -154,9 +162,14 @@ struct EngineSystemState {
     // Hybrid ERS / MGU-K, Brake-by-Wire (BBW) & Dynamic Brake Migration (BMIG) live telemetry
     double hybrid_soc = 0.80;                      // 0..1 HV battery state of charge
     double hybrid_battery_temp_c = 32.0;           // C, HV battery thermal derating > 58 C
+    double hybrid_pack_voltage_v = 800.0;          // V, terminal HV pack voltage after I*R_int sag
+    double hybrid_voltage_sag_v = 0.0;             // V, instantaneous ohmic battery voltage sag under load
+    double hybrid_inverter_temp_c = 42.0;          // C, SiC/IGBT inverter junction temperature (derates > 95 C)
+    double hybrid_inverter_derate = 1.0;           // 0.40..1.0 inverter thermal power scale
     double hybrid_deploy_kw = 0.0;                 // live MGU-K electric motor deployment power (kW)
     double hybrid_regen_kw = 0.0;                  // live MGU-K regenerative braking harvest power (kW)
     bool hybrid_bbw_active = false;                // true when Brake-by-Wire is blending regen & hydraulic torque
+    bool hybrid_abs_regen_cut = false;             // true when ABS instantly cut MGU-K regen for hydraulic authority
     double effective_brake_bias_front = 0.62;      // live front brake bias after cockpit offset + dynamic BMIG
 };
 
