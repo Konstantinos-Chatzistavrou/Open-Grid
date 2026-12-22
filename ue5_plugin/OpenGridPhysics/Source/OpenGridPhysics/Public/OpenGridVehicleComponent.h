@@ -20,6 +20,7 @@
 THIRD_PARTY_INCLUDES_START
 #include "rs/config.hpp"
 #include "rs/controls.hpp"
+#include "rs/setup.hpp"
 #include "rs/vehicle.hpp"
 #include "rs/telemetry.hpp"
 #include "rs/pinnacle.hpp"
@@ -157,6 +158,164 @@ struct OPENGRIDPHYSICS_API FOpenGridWheelState
     /** Instantaneous contact-patch pneumatic trail (cm; collapses ~1-2 deg before peak Fy for DD wheel limit feel). */
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
     float PneumaticTrailCm = 0.0f;
+
+    /** 3-rib lateral tread surface temperatures (C: Inner / Middle / Outer) for camber & pressure tuning HUD. */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float InnerTempC = 80.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float MiddleTempC = 80.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float OuterTempC = 80.0f;
+
+    /** Bekker-Wong off-road vertical soil sinkage (cm) & compaction/bulldozing drag (N; 0 on rigid asphalt). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float SoilSinkageCm = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float SoilDragN = 0.0f;
+
+    /** Live MR semi-active Skyhook/Groundhook damper multiplier (0.45..2.10) & hydraulic damper oil temperature (C). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float MrDamperScale = 1.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float DamperOilTempC = 45.0f;
+
+    /** 3-node brake pad interface temperature (C) & curb lateral impact pad knock-back gap (mm). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BrakePadTempC = 120.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float PadKnockbackMm = 0.0f;
+};
+
+/**
+ * V5 1:1 Real-Unit Engineering Garage Setup exposed directly to UE 5.8 UMG/Blueprint tuning screens.
+ */
+USTRUCT(BlueprintType)
+struct OPENGRIDPHYSICS_API FOpenGridEngineeringSetup
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float FrontSpringNPerMm = 65.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float RearSpringNPerMm = 62.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float FrontArbNPerMm = 30.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float RearArbNPerMm = 22.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="0", ClampMax="20"))
+    int32 FrontBumpClicks = 10;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="0", ClampMax="20"))
+    int32 RearBumpClicks = 10;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="0", ClampMax="20"))
+    int32 FrontReboundClicks = 10;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="0", ClampMax="20"))
+    int32 RearReboundClicks = 10;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float FrontCamberDeg = -1.5f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float RearCamberDeg = -1.2f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float FrontToeMm = -0.5f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float RearToeMm = 1.5f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float FrontColdPressureKpa = 188.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float RearColdPressureKpa = 188.0f;
+
+    /** Per-corner spring perch ride-height trim (mm: FL, FR, RL, RR; + raises corner / adds cross-weight wedge). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    FVector4 RideHeightTrimMm = FVector4(0.0, 0.0, 0.0, 0.0);
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="45.0", ClampMax="80.0"))
+    float BrakeBiasPct = 62.0f;
+
+    /** Rear differential type: "open", "lsd", "torsen", "viscous", or "locked". */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    FString RearDiffType = TEXT("lsd");
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float DiffPreloadNm = 60.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float DiffPowerRamp = 0.35f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float DiffCoastRamp = 0.20f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float DiffTbr = 3.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float DiffViscousNms = 25.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="0.0", ClampMax="18.0"))
+    float WingAngleDeg = 4.0f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup")
+    float FinalDrive = 3.70f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Setup", meta=(ClampMin="2.0", ClampMax="120.0"))
+    float FuelLiters = 55.0f;
+};
+
+/**
+ * Live Garage Static Equilibrium readout (corner weights, wedge cross-weight %, settled ride heights & rake).
+ */
+USTRUCT(BlueprintType)
+struct OPENGRIDPHYSICS_API FOpenGridStaticEquilibrium
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    bool bConverged = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float TotalMassKg = 0.0f;
+
+    /** Corner static weights in kg (X=FL, Y=FR, Z=RL, W=RR). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    FVector4 CornerWeightKg = FVector4(0.0, 0.0, 0.0, 0.0);
+
+    /** Settled corner ride heights in mm (X=FL, Y=FR, Z=RL, W=RR). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    FVector4 RideHeightMm = FVector4(0.0, 0.0, 0.0, 0.0);
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float FrontWeightPct = 50.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float LeftWeightPct = 50.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float CrossWeightPct = 50.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float FrontRideHeightMm = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float RearRideHeightMm = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Setup")
+    float RakeMm = 0.0f;
 };
 
 /**
@@ -402,9 +561,46 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|StreetSurface")
     bool bEnableUrbanMicroRoughness = true;
 
-    /** ISO 8608 urban road class (0 = Highway, 1 = CityAvenue, 2 = WornStreet, 3 = BrokenCobble). */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|StreetSurface", meta=(ClampMin="0", ClampMax="3"))
+    /** ISO 8608 urban road class (0 = Highway, 1 = CityAvenue, 2 = WornStreet, 3 = BrokenCobble, 4 = SevereRough Class E). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|StreetSurface", meta=(ClampMin="0", ClampMax="4"))
     int32 UrbanRoadClass = 1;
+
+    /** Enable V5 Rubber-Water Grip Inversion (+8% dry rubber bonus smoothly inverting to -18% wet rubber hazard across 10-50 um). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|StreetSurface")
+    bool bEnableV5RubberInversion = true;
+
+    /** Enable DrivAerStar/WindsorML 4D (front_rh, rear_rh, yaw, steer) aerodynamic lookup map. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Aero")
+    bool bEnable4DAeroMap = true;
+
+    /** Enable V3/V4/V5 high-order chassis physics: damper oil fade, 2-DOF fuel slosh, 3-node brakes + knock-back & crank roll torque. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableDamperThermalFade = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableFuelSlosh = true;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableActive4WS = false;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableMrDampers = false;
+
+    /** Put radial tire vertical stiffness k_t in series with suspension springs & ARBs (Milliken Ch. 16; 0.92x Chrono roll match). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableSeriesTireCompliance = true;
+
+    /** Read the current car spec as a 1:1 real-unit Engineering Setup struct for UMG garage tuning screens. */
+    UFUNCTION(BlueprintPure, Category="OpenGrid|Setup")
+    FOpenGridEngineeringSetup GetCurrentEngineeringSetup() const;
+
+    /** Run the damped 400 Hz static equilibrium solver to preview corner weights, cross-weight % & settled ride heights. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Setup")
+    FOpenGridStaticEquilibrium PreviewStaticEquilibrium(const FOpenGridEngineeringSetup& Setup) const;
+
+    /** Apply a 1:1 Engineering Setup to the live vehicle (rebuilds vehicle config & refreshes Chaos mass/inertia). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Setup")
+    FOpenGridStaticEquilibrium ApplyEngineeringSetup(const FOpenGridEngineeringSetup& Setup);
 
     /** Live rainfall rate (mm/hr) feeding the dynamic street surface evolution grid. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|StreetSurface", meta=(ClampMin="0.0", ClampMax="80.0"))
@@ -791,6 +987,25 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Hybrid")
     bool bHybridBbwActive = false;
 
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Hybrid")
+    float HybridPackVoltageV = 800.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Hybrid")
+    float HybridVoltageSagV = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Hybrid")
+    float HybridInverterTempC = 42.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Hybrid")
+    float HybridInverterDerate = 1.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Hybrid")
+    bool bHybridAbsRegenCut = false;
+
+    /** Active 4WS rear axle steering angle (deg, + = left). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float RearSteerAngleDeg = 0.0f;
+
     /** Front axle minimum brush contact-patch adhesion ratio (1 = stuck .. 0 = full slide; MetaSounds pre-squeal rubber scrub). */
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
     float FrontAdhesionRatio = 1.0f;
@@ -1002,7 +1217,7 @@ private:
     void CreateVehicle();
     void ApplyFeatureFlags();
     void QuiesceAsyncPhysics();
-    void ApplyMass(UPrimitiveComponent* Body, double MassKg);
+    void ApplyMass(UPrimitiveComponent* Body, double MassKg, const rs::Vec3* EffectiveInertia = nullptr);
     int32 RaysPerWheel() const;
     int32 SurfaceFromPhysicalMaterial(UPhysicalMaterial* Material) const;
 
