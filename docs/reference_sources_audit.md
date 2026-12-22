@@ -45,3 +45,15 @@ When adding any new real-world class car to Open-Grid, query `data/validation/ep
 Every car in `data/cars/` is driven at steady 65 mph (`29.06 m/s`) in top gear by `validation_p17_all_cars_epa_fuel_and_sources` and checked against the real US EPA power-class highway MPG envelope (`<220 kW` p5–p95 `25.1–56.9 MPG`, `220–418 kW` `22.7–43.0 MPG`, `>418 kW` `19.3–32.5 MPG`):
 
 - **25 / 25 cars PASS** (`<350 kW` fleet average **35.7 MPG** vs `>460 kW` supercars average **33.0 MPG**; high-downforce `Tornado GT3` wing drag drops highway cruise to **25.5 MPG / 9.23 L/100 km**).
+
+## 4. Audited & Explicitly Rejected External Datasets (Commercial-Safety Policy)
+
+Open-Grid's code is **Apache-2.0** and targets commercial Steam distribution with **zero GPL/AGPL code and zero Non-Commercial (NC) external sources**. The following external datasets were audited via live registry APIs and **explicitly rejected** so they are never ingested into the repository:
+
+| Dataset | Source | Verified License | Reason Rejected |
+|---|---|---|---|
+| **VeMo High-Speed Vehicle Dynamics** | `github.com/aanslab-opensource/VeMo` | `AGPL-3.0` | Strong copyleft GPL/AGPL — incompatible with Apache-2.0 / no-GPL rule |
+| **RACECAR (Indy Autonomous Challenge)** | IAC / ROS2 | Non-Commercial (NC) | Violates no-NC external source rule |
+| **Loughborough DrivAer Wind Tunnel** | Figshare `12881213` | `CC BY-NC 4.0` | Non-Commercial (NC) restriction |
+| **DrivAerNet++ (HuggingFace meshes/tables)** | `MoElrefaie/DrivAerNet` | `CC BY-NC 4.0` | Non-Commercial (NC) restriction (our `aero_reference.json` uses only CC BY 4.0 published paper summary bands) |
+| **DrivAerML (HuggingFace)** | `neashton/drivaerml` | `CC BY-SA 4.0` | Share-Alike (copyleft) — omitted to keep clean Apache-2.0 / permissive validation pipeline |
