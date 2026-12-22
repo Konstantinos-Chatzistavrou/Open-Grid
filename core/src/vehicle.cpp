@@ -1216,7 +1216,8 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         // sidewall damage/marbles) and sidewall rollover; flat_spot_grip_factor() adds the once-per-rev glazed dip.
         k.mu = cfg_.grip_for_surface(c.surface) * clamp(c.surface_mu_mult, 0.12, 1.25)
              * tire_condition_[w].grip_factor(&cfg_.tire(w))
-             * tire_condition_[w].flat_spot_grip_factor(wheel_angle_[w]) * damage_.grip[w] * wet_mu;
+             * tire_condition_[w].flat_spot_grip_factor(wheel_angle_[w])
+             * tire_condition_[w].tread_buffer_grip_factor(wheel_angle_[w]) * damage_.grip[w] * wet_mu;
         // Dynamic inclination / camber angle gamma in the tyre frame (+ = top tilted toward +left):
         //   - Independent axles (DoubleWishbone, MacPherson, MultiLink): body roll + kinematic camber + bushing compliance + rollover.
         //   - Live SolidAxle: both wheels stay perpendicular to the rigid axle beam (beam roll = atan2(dz_L - dz_R, track)),
@@ -1631,13 +1632,16 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             const RigidRing6DOF& rr = tire_condition_[w].rigid_ring;
             const bool use_modal_belt = chassis_dyn_.unified_modal_belt_enabled;
             const bool use_rr6 = chassis_dyn_.rigid_ring_6dof_enabled || use_modal_belt;
-            double v_sx = drivetrain_.wheel_omega[w] * k.re - k.vx;
+            const double re_eff = use_modal_belt
+                                ? std::max(0.18, k.re - 0.30 * clamp(rr.q_oval_m, -0.008, 0.015))
+                                : k.re;
+            double v_sx = drivetrain_.wheel_omega[w] * re_eff - k.vx;
             double v_sy_eff = k.vy;
             double gamma_eff = k.gamma;
             if (use_rr6) {
                 // Closed-loop MF-Swift 6-DOF passive belt contact-patch velocity & dynamic camber/yaw compliance:
                 // Forward belt translation (+vx_mps) moves with the ground (reduces v_sx); belt spin (+omega_rads) adds to wheel_omega.
-                v_sx += clamp(rr.omega_rads * k.re - rr.vx_mps, -6.0, 6.0);
+                v_sx += clamp(rr.omega_rads * re_eff - rr.vx_mps, -6.0, 6.0);
                 v_sy_eff += clamp(rr.vy_mps, -4.0, 4.0);
                 gamma_eff = clamp(k.gamma + rr.gamma_rad, -0.40, 0.40);
             }

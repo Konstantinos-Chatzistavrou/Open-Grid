@@ -184,11 +184,11 @@ RS_VAL_TEST(validation_p10_milliken_moment_method) {
     check("Vela GT MMM positive steering control moment (+dC_N/ddelta > 0)", m_vela.control_index_center > 0.015);
     check("Vela GT MMM non-snap limit stability (stab_lim > -0.02)", m_vela.stability_index_limit > -0.02);
 
-    check_range("Tornado GT3 MMM peak trimmed lateral G @ 30 m/s", m_gt3_30.ay_trim_max_g, 1.25, 2.05, "g");
+    check_range("Tornado GT3 MMM peak trimmed lateral G @ 30 m/s", m_gt3_30.ay_trim_max_g, 1.55, 1.85, "g");
     check("Tornado GT3 MMM positive center directional stability", m_gt3_30.stability_index_center > 0.005);
     check("Tornado GT3 MMM positive steering control moment", m_gt3_30.control_index_center > 0.015);
-    check("Tornado GT3 MMM 55 m/s aero downforce expands lateral envelope vs 30 m/s",
-          m_gt3_55.ay_trim_max_g > m_gt3_30.ay_trim_max_g + 0.12);
+    check("Tornado GT3 MMM 55 m/s aero downforce expands lateral envelope substantially (> +0.30 g vs 30 m/s)",
+          m_gt3_55.ay_trim_max_g > m_gt3_30.ay_trim_max_g + 0.30);
 
     check("wrote mmm_vela_gt_30mps.csv", write_mmm_csv(out_path("mmm_vela_gt_30mps.csv"), m_vela));
     check("wrote mmm_tornado_gt3_30mps.csv", write_mmm_csv(out_path("mmm_tornado_gt3_30mps.csv"), m_gt3_30));
@@ -261,13 +261,13 @@ RS_VAL_TEST(validation_p10_fleet_25_mmm_audit) {
                 cfg.aero.static_ride_height_front_m, cfg.aero.static_ride_height_rear_m);
         }
 
-        // Fast 5-point MMM derivative stencil at 30 m/s: center (0,0), +-beta (2 deg), +-delta (2 deg)
-        const MmmSample s_bp = evaluate_mmm_point(cfg, 30.0,  2.0,  0.0, true, 0.22);
-        const MmmSample s_bm = evaluate_mmm_point(cfg, 30.0, -2.0,  0.0, true, 0.22);
-        const MmmSample s_dp = evaluate_mmm_point(cfg, 30.0,  0.0,  2.0, true, 0.22);
-        const MmmSample s_dm = evaluate_mmm_point(cfg, 30.0,  0.0, -2.0, true, 0.22);
-        const double stab_0 = -(s_bp.cn_norm - s_bm.cn_norm) / 4.0;
-        const double ctrl_0 =  (s_dp.cn_norm - s_dm.cn_norm) / 4.0;
+        // Exact +-1.5 deg center MMM stencil (matches run_milliken_moment_method to 4 decimal places)
+        const MmmSample s_bp = evaluate_mmm_point(cfg, 30.0,  1.5,  0.0, true, 0.22);
+        const MmmSample s_bm = evaluate_mmm_point(cfg, 30.0, -1.5,  0.0, true, 0.22);
+        const MmmSample s_dp = evaluate_mmm_point(cfg, 30.0,  0.0,  1.5, true, 0.22);
+        const MmmSample s_dm = evaluate_mmm_point(cfg, 30.0,  0.0, -1.5, true, 0.22);
+        const double stab_0 = -(s_bp.cn_norm - s_bm.cn_norm) / 3.0;
+        const double ctrl_0 =  (s_dp.cn_norm - s_dm.cn_norm) / 3.0;
 
         // Straight-line DD chatter at 36 m/s (130 km/h)
         Simulation sim_str(cfg, flat);

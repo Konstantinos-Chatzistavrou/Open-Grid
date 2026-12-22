@@ -233,6 +233,8 @@ struct TireCondition {
     double flat_spot_radial_drop_m(double wheel_angle_rad, double radius_m) const;
     /** Instantaneous contact-patch grip multiplier as a glazed flat spot rotates through the footprint (0.85..1.0). */
     double flat_spot_grip_factor(double wheel_angle_rad) const;
+    /** Instantaneous 64-bin circular tread buffer grip multiplier (local graining, blistering pockets, marbles, hot-spot). */
+    double tread_buffer_grip_factor(double wheel_angle_rad) const;
     /** Lateral grip multiplier from sidewall tuck-under rollover and deflation (0.45..1.0). */
     double sidewall_rollover_grip_factor() const;
     /** Effective adverse camber shift (rad) caused by lateral sidewall rollover onto the un-treaded shoulder. */

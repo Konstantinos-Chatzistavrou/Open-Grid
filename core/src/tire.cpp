@@ -449,6 +449,23 @@ double TireCondition::flat_spot_grip_factor(double wheel_angle_rad) const {
     return clamp(1.0 - pulse_loss, 0.85, 1.0);
 }
 
+double TireCondition::tread_buffer_grip_factor(double wheel_angle_rad) const {
+    if (!tread_buf.initialized) return 1.0;
+    double u = std::fmod(-wheel_angle_rad, 2.0 * kPi);
+    if (u < 0.0) u += 2.0 * kPi;
+    const double fbin = u * (kTreadBins / (2.0 * kPi));
+    const int b0 = static_cast<int>(std::floor(fbin)) % kTreadBins;
+    const int b1 = (b0 + 1) % kTreadBins;
+    const double frac = fbin - std::floor(fbin);
+    const double g_bin = tread_buf.local_graining[b0] * (1.0 - frac) + tread_buf.local_graining[b1] * frac;
+    const double bl_bin = tread_buf.local_blistering[b0] * (1.0 - frac) + tread_buf.local_blistering[b1] * frac;
+    const double m_bin = tread_buf.local_marbles[b0] * (1.0 - frac) + tread_buf.local_marbles[b1] * frac;
+    const double fl_bin = tread_buf.flash_delta_c[b0] * (1.0 - frac) + tread_buf.flash_delta_c[b1] * frac;
+    // Localized circumferential grip modulation on top of bulk zone_health_grip_factor()
+    const double loss = 0.08 * g_bin + 0.14 * bl_bin + 0.09 * m_bin + 0.0012 * std::max(0.0, fl_bin - 22.0);
+    return clamp(1.0 - loss, 0.72, 1.0);
+}
+
 double TireCondition::sidewall_rollover_grip_factor() const {
     // Progressive lateral grip washout when sidewall rolls over onto un-treaded shoulder or deflates from a puncture.
     const double roll_loss = 0.24 * clamp(sidewall_rollover, 0.0, 1.0);
@@ -579,9 +596,11 @@ void TireCondition::update(double slip_power_w, double load_n, double speed_mps,
         inner_air_c = clamp(tg + dtg * h, -25.0, 160.0);
     }
 
-    // Off-line rubber marbles / street grit scrub off hot tyres over ~90 m; wet mud sheds onto asphalt over ~38 m
+    // Off-line rubber marbles / street grit scrub off faster under cornering slip energy (3-4x faster while turning
+    // or sliding than cruising dead straight); wet mud sheds onto asphalt over ~38 m.
     if (marble_pickup > 0.0 && v > 1.0) {
-        marble_pickup *= rs::det::exp(-(v * dt) / 90.0);
+        const double slip_scrub_boost = 1.0 + 3.2 * clamp(std::max(0.0, slip_power_w) / 9000.0, 0.0, 2.0);
+        marble_pickup *= rs::det::exp(-(v * dt * slip_scrub_boost) / 90.0);
         if (marble_pickup < 1e-7) marble_pickup = 0.0;
     }
     if (mud_pickup > 0.0 && v > 1.0) {
@@ -1458,9 +1477,11 @@ void TireCondition::step_unified_modal_belt(double fx_n, double fy_n, double fz_
         }
     }
     // Deposit local circumferential flash heat on sliding bins & cool all bins back toward mean surface_c
+    // Marble cleaning scales with slip power so cornering/sliding scrubs bins 3-4x faster than straight cruising.
     const double local_flash_target = clamp(std::max(0.0, slip_power_w) / 1400.0, 0.0, 45.0);
     const double cool_alpha = clamp(dt / 0.12, 0.0, 1.0);
-    const double scrub_alpha = (v_roll > 1.0) ? (1.0 - rs::det::exp(-(v_roll * dt) / 90.0)) : 0.0;
+    const double slip_scrub = 1.0 + 3.2 * clamp(std::max(0.0, slip_power_w) / 9000.0, 0.0, 2.0);
+    const double scrub_alpha = (v_roll > 1.0) ? (1.0 - rs::det::exp(-(v_roll * dt * slip_scrub) / 90.0)) : 0.0;
     for (int b = 0; b < kTreadBins; ++b) {
         tread_buf.flash_delta_c[b] *= (1.0 - cool_alpha);
         if (scrub_alpha > 0.0 && tread_buf.local_marbles[b] > 0.0) {
