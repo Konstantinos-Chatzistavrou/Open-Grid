@@ -86,7 +86,7 @@
   ],
   "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from '2022 Acura NSX Type S' by Maroi Mister Let Me Think Official 3D Studio (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.223, rear -1.406 (wheelbase 2.629), hub y 0.318.",
   "wheel_visual_offset_rear_m": -0.034,
-  "cockpit": {
+  "cockpit": {"cowl": {"z":0.405,"d":0.04,"y":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.777,0.777,0.78,0.77,0.763,0.769,0.774,0.77,0.764,0.756,0.747]}, 
     "cabin": "stock",
     "wheel": {"c": [0.372, 0.675, 0.285], "n": [0.0, 0.2982, -0.9545], "r": 0.182},
     "eye": [0.372, 0.95, -0.215],

@@ -1,11 +1,14 @@
-// What cabins are made of. Every surface pattern is drawn once in code (no image files) and shared by all cars; each car
-// has its own few materials, whose colours are uniforms and whose patterns are texture swaps: choosing one compiles nothing.
+// What cabins are made of. Leather, suede, cloth and carpet are scans (ambientCG, CC0; tools/assets/build_cabin_scans.py); until
+// one has loaded, and for carbon, wood and metal, the pattern is drawn in code. Each car has its own few materials, whose colours
+// are uniforms and whose patterns are texture swaps: choosing one compiles nothing.
 import * as THREE from 'three/webgpu';
 import { attribute, float, materialColor, mix, normalMap, smoothstep, texture, uniform, uv, vec3 } from 'three/tsl';
+import { loadKTX2 } from '../loaders';
+import { pubUrl } from '../../assetBase';
 import type { Slot } from './kit';
 
 const rgb = (u: unknown) => u as THREE.Node<'vec3'>;
-type Tex = { map: THREE.Texture; normal: THREE.Texture; rough: number; sheen: number; metal?: number; coat?: number; size: number };
+type Tex = { map: THREE.Texture; normal: THREE.Texture; rough: number; sheen: number; metal?: number; coat?: number; size: number; scan?: boolean };
 const N = 256;
 let seed = 7;
 const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -50,25 +53,41 @@ const RECIPES: Record<string, () => Tex> = {
   carpet: () => { const a = noise(128), b = noise(96); return make((x, y) => a(x, y) * 0.6 + b(x, y) * 0.4, 3, (x, y, h) => 0.45 + 0.55 * h, { rough: 1, sheen: 0.2, size: 0.05 }); },
   web: () => make((x, y) => tri(y / N * 24) * 0.6 + tri(x / N * 40) * 0.4, 1.2, (x, y, h) => 0.7 + 0.3 * h, { rough: 0.8, size: 0.05 }),
 };
+/** scanned surfaces: kit folder, file suffix, roughness, sheen, metres one tile covers */
+const SCANS: Record<string, [string, string, number, number, number]> = {
+  leather: ['leather_037', '', 0.46, 0.05, 0.10], suede: ['leather_026', '', 0.92, 0.7, 0.16], perforated: ['leather_037', '_perforated', 0.48, 0.05, 0.10], ribbed: ['leather_037', '_ribbed', 0.46, 0.05, 0.12],
+  quilted: ['leather_034c', '', 0.46, 0.05, 0.24], cloth: ['fabric_030', '', 0.93, 0.35, 0.16], houndstooth: ['fabric_061', '', 0.92, 0.3, 0.14], carpet: ['carpet_016', '', 1, 0.25, 0.16], headliner: ['fabric_030', '', 0.97, 0.3, 0.11],
+};
 const made = new Map<string, Tex>();
-export function pattern(id: string): Tex { let t = made.get(id); if (!t) { t = (RECIPES[id] ?? RECIPES.leather)(); made.set(id, t); } return t; }
+const waiting = new Set<(id: string) => void>();
+/** tell me when a scan has replaced its drawn stand-in */
+export const onScan = (f: (id: string) => void) => { waiting.add(f); };
+export const offScan = (f: (id: string) => void) => { waiting.delete(f); };
+export function pattern(id: string): Tex {
+  let t = made.get(id); if (t) return t;
+  t = (RECIPES[id] ?? (id === 'houndstooth' ? RECIPES.tartan : id === 'cloth' || id === 'headliner' ? RECIPES.suede : RECIPES.leather))(); made.set(id, t);
+  const c = SCANS[id]; if (c) { const at = pubUrl(`/assets/kit/materials/${c[0]}/`); Promise.all([loadKTX2(`${at}col${c[1]}.ktx2`, true), loadKTX2(`${at}nor${c[1]}.ktx2`, false)]).then(([map, normal]) => { made.set(id, { map, normal, rough: c[2], sheen: c[3], size: c[4], scan: true }); for (const f of waiting) f(id); }, () => { /* the drawn pattern stays */ }); }
+  return t;
+}
 
 /** one textured cabin material: tint colour, pattern, tile size are all live */
 class Surface {
   readonly mat = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide });
   readonly tint = uniform(new THREE.Color(0x1a1a1c));
-  private map; private nor; private k = uniform(10); private sheenAmt = uniform(0);
+  private map; private nor; private k = uniform(10); private sheenAmt = uniform(0); private scanned = uniform(0); private rough = uniform(0.5); private id = '';
+  private swap = (id: string) => { if (id === this.id) this.set(id); };
   constructor(name: string, id: string, color: string) {
     const p = pattern(id), at = uv().mul(this.k); this.mat.name = name;
     this.map = texture(p.map, at); this.nor = texture(p.normal, at);
     // sheen as a cheap rim term: suede and carpet glow at grazing angles
     this.mat.colorNode = this.map.rgb.mul(rgb(this.tint)).mul(float(1).add(this.sheenAmt.mul(0.35)));
     this.mat.normalNode = normalMap(this.nor as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
+    this.mat.roughnessNode = this.rough.mul(mix(float(1), (this.map as unknown as THREE.Node<'vec4'>).a.mul(2), this.scanned)).clamp(0.05, 1); onScan(this.swap); this.mat.addEventListener('dispose', () => offScan(this.swap));   // a scan carries its own gloss variation
     this.mat.clearcoat = 0.001; this.mat.clearcoatRoughness = 0.06; this.mat.envMapIntensity = 1.15;
     this.set(id, color);
   }
   set(id: string, color?: string) {
-    const p = pattern(id); this.map.value = p.map; this.nor.value = p.normal; this.k.value = 1 / p.size; this.sheenAmt.value = p.sheen;
+    const p = pattern(id); this.id = id; this.scanned.value = p.scan ? 1 : 0; this.rough.value = p.rough; this.map.value = p.map; this.nor.value = p.normal; this.k.value = 1 / p.size; this.sheenAmt.value = p.sheen;
     this.mat.roughness = p.rough; this.mat.metalness = p.metal ?? 0; this.mat.clearcoat = Math.max(0.001, p.coat ?? 0); if (color) this.tint.value.set(color);
   }
 }
@@ -78,7 +97,7 @@ export class CabinMaterials {
   readonly grip = new Surface('cabin_grip', 'leather', '#141416');
   readonly trim = new Surface('cabin_trim', 'carbon', '#ffffff');
   readonly carpet = new Surface('cabin_carpet', 'carpet', '#141416');
-  readonly lining = new Surface('cabin_lining', 'suede', '#1c1c20');
+  readonly lining = new Surface('cabin_lining', 'headliner', '#1c1c20');
   readonly shell = new THREE.MeshStandardNodeMaterial({ name: 'cabin_shell', color: 0x16171a, roughness: 0.95, side: THREE.BackSide });
   readonly multi: THREE.MeshPhysicalNodeMaterial;
   readonly glow: THREE.MeshBasicNodeMaterial;

@@ -10,6 +10,8 @@ export interface CockpitCfg {
   seats: string[]; nav: { c: V3; n: V3 } | null; mirror: V3 | null; env: Env;
   /** bodywork that reaches in over the door tops at this height: covered by a padded roll whose inner edge is at x */
   coaming?: { x: number; y: number };
+  /** how high the body's own windscreen base stands inside the car, from z in steps of d (0 = nothing there): new dashes run above it */
+  cowl?: { z: number; d: number; y: number[] };
   /** door mirror glass, left side: centre and outline (across, up); the right one is its reflection */
   mirrors?: { c: V3; p: [number, number][] };
 }
@@ -49,6 +51,7 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
   const zd = wz + 0.165, yt = Math.min(wy + 0.045, c.eye[1] - 0.20), zBack = hip[2] - 0.36;
   // the dash runs forward to the windscreen: until the roof line comes down to it
   let zf = zd + 0.18; for (let z = zd + 0.18; z < zd + 0.95; z += 0.02) { if (S.top(z) < yt + 0.015 || S.w(z, yt - 0.04) < 0.30) break; zf = z; }
+  const cw = c.cowl, over = (z: number) => { if (!cw) return yt; let m = 0; for (let k = -1; k <= 1; k++) { const i = Math.round((z - cw.z) / cw.d) + k; m = Math.max(m, cw.y[i] ?? 0); } return Math.max(yt, m + 0.007); };
   const across = (n: number) => Array.from({ length: n }, (_, i) => (i / (n - 1)) * 2 - 1);
   // dash: rows across the car; `lift` bends each section over the driver's binnacle and the centre stack
   const sheet = (prof: [number, number][], slot: 'soft' | 'soft2' | 'trim' | 'carpet' | 'lining', n = 33, bend = true) => {
@@ -56,7 +59,8 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
     K.add(slot, loft(rows));
   };
   const face = race ? 0.02 : 0.045;
-  sheet([[zf, yt - 0.03], [zf - 0.04, yt - 0.008], [(zf + zd) / 2 + 0.05, yt + 0.004], [zd + 0.09, yt + 0.004], [zd + 0.035, yt], [zd + 0.012, yt - 0.010], [zd + 0.006, yt - 0.024], [zd + 0.014, yt - 0.040]], 'soft');
+  const deck: [number, number][] = []; if (cw) { const n = Math.max(4, Math.round((zf - zd - 0.09) / 0.05)); for (let i = 0; i <= n; i++) { const z = zf + (zd + 0.09 - zf) * (i / n); deck.push([z, Math.min(over(z), S.top(z) - 0.012)]); } } else deck.push([zf, yt - 0.03], [zf - 0.04, yt - 0.008], [(zf + zd) / 2 + 0.05, yt + 0.004], [zd + 0.09, yt + 0.004]);
+  sheet([...deck, [zd + 0.035, yt], [zd + 0.012, yt - 0.010], [zd + 0.006, yt - 0.024], [zd + 0.014, yt - 0.040]], 'soft');
   sheet([[zd + 0.014, yt - 0.040], [zd + face * 0.6, yt - 0.055], [zd + face * 0.7, yt - 0.085], [zd + face * 0.5, yt - 0.108]], 'trim');
   sheet([[zd + face * 0.5, yt - 0.108], [zd + 0.004, yt - 0.116], [zd - 0.004, yt - 0.135], [zd + 0.004, yt - 0.18], [zd + 0.05, yt - 0.245], [zd + 0.13, yt - 0.285], [zd + 0.30, yt - 0.30]], race ? 'trim' : 'soft2');
   const dashIn = zd + face * 0.62;
