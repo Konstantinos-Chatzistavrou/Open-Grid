@@ -132,6 +132,8 @@ struct WheelOutput {
     double soil_drag_n = 0.0;        // N, Bekker-Wong compaction + bulldozing drag on deformable soil
     double mr_damper_scale = 1.0;    // 0.45..2.10 live MR semi-active Skyhook/Groundhook damper multiplier
     double damper_oil_temp_c = 45.0; // C, hydraulic damper oil temperature (> 80 C viscosity fade)
+    double brake_pad_temp_c = 120.0; // C, 3-node brake pad interface temperature (6.6% friction heat partition)
+    double pad_knockback_mm = 0.0;   // mm, lateral curb/hub knock-back piston retraction (brief brake dead-travel)
 };
 
 // Chassis torsional stiffness (frame twist between front & rear strut towers), Active Torque-Vectoring E-Diff (AYC),
@@ -170,6 +172,9 @@ struct ChassisDynamicsConfig {
     bool damper_thermal_fade_enabled = false;        // damper viscous heating (> 80 C oil fade) + MacPherson lateral stiction
     bool fuel_slosh_enabled = false;                 // 2-DOF damped fuel slosh oscillator for partial tank loads (20..80%)
     bool damage_mass_shedding_enabled = false;       // subtract shed wheels/bumpers/wings mass & inertia dynamically
+    // PR-P5: Longitudinal crank roll reaction & 3-node rotor/pad/fluid brakes + double-exp mu + curb pad knock-back
+    bool crank_roll_reaction_enabled = false;        // longitudinal engine crank inertial roll torque (-I_crank * domega/dt)
+    bool brake_3node_enabled = false;                // 93.4%/6.6% rotor/pad thermal split, double-exp mu(T) & curb knock-back
 };
 
 // Nearby traffic / rival car snapshot for 3D multi-car slipstream, side-drafting, tandem push-draft & wake buffeting.
@@ -318,6 +323,8 @@ struct DamageState {
 
 /** Brake pad friction factor vs disc temperature (C), 1 = the working plateau (curve in vehicle.cpp). */
 double brake_pad_mu(double disc_c, BrakeDiscType type = BrakeDiscType::CastIron);
+/** Smooth double-exponential brake pad friction curve mu_pad(T) for 3-node brake thermals (PR-P5). */
+double brake_pad_mu_double_exp(double pad_c, BrakeDiscType type = BrakeDiscType::CastIron);
 
 class Vehicle {
 public:
@@ -462,6 +469,8 @@ private:
     double slosh_vx_mps_ = 0.0, slosh_vy_mps_ = 0.0; // 2-DOF fuel slosh velocity (m/s)
     Vec3 prev_accel_body_{};                // previous tick body accel for fuel slosh excitation (m/s^2)
     double launch_clutch_state_ = 0.0;      // 1 kHz smooth hydraulic launch-clutch actuator state (timestep-invariant)
+    std::array<double, 4> pad_temp_c_{120.0, 120.0, 120.0, 120.0}; // 3-node brake pad temperature per corner (C)
+    std::array<double, 4> pad_knockback_mm_{}; // mm, lateral curb/hub knock-back piston gap per corner
 
     double steer_angle(int wheel) const;
     double roll_centre(int wheel) const;      // roll centre height of the wheel's axle, m (migrates with heave)

@@ -34,6 +34,20 @@ double brake_pad_mu(double t, BrakeDiscType type) {
     return M[9];
 }
 
+double brake_pad_mu_double_exp(double pad_c, BrakeDiscType type) {
+    // Smooth double-exponential pad friction curve:
+    //   mu(T) = mu_min + (mu_peak - mu_min) * (1 - exp(-(T - T_cold)/tau_rise)) * exp(-max(0, T - T_fade)/tau_fade)
+    double mu_cold = 0.82, mu_peak = 1.00, t_cold = -40.0, tau_rise = 95.0, t_fade = 640.0, tau_fade = 420.0;
+    if (type == BrakeDiscType::CarbonCeramic) {
+        mu_cold = 0.78; mu_peak = 1.00; tau_rise = 105.0; t_fade = 780.0; tau_fade = 520.0;
+    } else if (type == BrakeDiscType::CarbonCarbon) {
+        mu_cold = 0.54; mu_peak = 1.04; t_cold = 0.0; tau_rise = 165.0; t_fade = 860.0; tau_fade = 460.0;
+    }
+    const double rise = 1.0 - rs::det::exp(-std::max(0.0, pad_c - t_cold) / tau_rise);
+    const double fade = rs::det::exp(-std::max(0.0, pad_c - t_fade) / tau_fade);
+    return clamp(mu_cold + (mu_peak - mu_cold) * rise * fade - (1.0 - fade) * 0.30, 0.42, 1.06);
+}
+
 
 namespace {
 std::array<Vec3, 4> wheel_points(const CarConfig& c) {
@@ -171,6 +185,8 @@ void Vehicle::reset_motion(double v, int gear) {
         mr_damper_scale_[w] = 1.0;
         prev_wheel_steer_[w] = 0.0;
         damper_oil_temp_c_[w] = 45.0;
+        pad_temp_c_[w] = std::max(45.0, cfg_.brake_thermal.start_temp_c * 0.80);
+        pad_knockback_mm_[w] = 0.0;
     }
     ebd_rear_scale_ = 1.0;
     prev_ay_mps2_ = 0.0;
@@ -1721,7 +1737,16 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             }
             const double line_ok = (damage_enabled && damage_.brake_line_ruptured[w]) ? 0.0 : 1.0;
             const double ebd_mult = (w >= 2 && assists_.ebd) ? ebd_rear_scale_ : 1.0;
-            din.brake_scale[w] = abs_pressure_[w] * ebd_mult * vapor_scale * line_ok;
+            // Pad knock-back dead-travel attenuation: lateral curb/hub impact pushes piston back slightly;
+            // hydraulic fluid pumps piston back out during initial pedal press (~40-80 ms bite delay).
+            double knockback_scale = 1.0;
+            if (chassis_dyn_.brake_3node_enabled && pad_knockback_mm_[w] > 1e-4) {
+                knockback_scale = clamp(1.0 - pad_knockback_mm_[w] / 0.65, 0.15, 1.0);
+                if (input_.brake > 0.12) {
+                    pad_knockback_mm_[w] = std::max(0.0, pad_knockback_mm_[w] - h * 7.5 * input_.brake);
+                }
+            }
+            din.brake_scale[w] = abs_pressure_[w] * ebd_mult * vapor_scale * line_ok * knockback_scale;
             din.wheel_drive_severed[w] = damage_enabled && (damage_.wheel_detached[w] || damage_.halfshaft_broken[w]);
             din.extra_brake[w] = esc_brake[w] * line_ok;
         }
@@ -1793,14 +1818,29 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             const double cool = (bt.cooling_base + bt.cooling_per_mps * v_car * wake_brake_cool) * (disc_temp_[w] - amb_brake_c)
                               + q_spray_quench
                               + disc_emissivity * 5.670e-8 * area * (tk * tk * tk * tk - ta * ta * ta * ta);
-            disc_temp_[w] = clamp(disc_temp_[w] + h * (heat - cool) / cap, -20.0, 1100.0);
             const double wet_bite_scale = 1.0 - 0.34 * brake_water_film_[w];
-            din.pad_mu[w] = brake_pad_mu(disc_temp_[w], bt.disc_type) * wet_bite_scale;
-            // Caliper DOT 4 brake fluid heat soak from hot rotor through pad + convective airflow cooling
             const double fluid_amb_c = (atmosphere_.enabled ? (atmosphere_.ambient_air_c + 15.0) : 40.0) + wake_brake_hot_c;
-            const double d_fluid = 0.025 * std::max(0.0, disc_temp_[w] - fluid_temp_[w])
-                                 - (0.012 + 0.0015 * v_car * wake_brake_cool) * (fluid_temp_[w] - fluid_amb_c);
-            fluid_temp_[w] = clamp(fluid_temp_[w] + h * d_fluid, -10.0, 360.0);
+            if (chassis_dyn_.brake_3node_enabled) {
+                // Explicit 3-node thermal network (93.4% rotor / 6.6% pad friction heat partition -> caliper fluid):
+                const double q_rotor = 0.934 * heat;
+                const double q_pad = 0.066 * heat;
+                const double q_rp = 18.0 * (disc_temp_[w] - pad_temp_c_[w]); // rotor-to-pad conductive/radiative exchange
+                const double q_pad_cool = (2.8 + 0.12 * v_car * wake_brake_cool) * (pad_temp_c_[w] - amb_brake_c);
+                disc_temp_[w] = clamp(disc_temp_[w] + h * (q_rotor - cool - q_rp) / cap, -20.0, 1100.0);
+                pad_temp_c_[w] = clamp(pad_temp_c_[w] + h * (q_pad + q_rp - q_pad_cool) / 380.0, -20.0, 950.0);
+                din.pad_mu[w] = brake_pad_mu_double_exp(pad_temp_c_[w], bt.disc_type) * wet_bite_scale;
+                // Fluid receives heat directly from the pad backing plate (more realistic thermal lag than raw disc!)
+                const double d_fluid = 0.038 * std::max(0.0, pad_temp_c_[w] - fluid_temp_[w])
+                                     - (0.012 + 0.0015 * v_car * wake_brake_cool) * (fluid_temp_[w] - fluid_amb_c);
+                fluid_temp_[w] = clamp(fluid_temp_[w] + h * d_fluid, -10.0, 360.0);
+            } else {
+                disc_temp_[w] = clamp(disc_temp_[w] + h * (heat - cool) / cap, -20.0, 1100.0);
+                din.pad_mu[w] = brake_pad_mu(disc_temp_[w], bt.disc_type) * wet_bite_scale;
+                // Caliper DOT 4 brake fluid heat soak from hot rotor through pad + convective airflow cooling
+                const double d_fluid = 0.025 * std::max(0.0, disc_temp_[w] - fluid_temp_[w])
+                                     - (0.012 + 0.0015 * v_car * wake_brake_cool) * (fluid_temp_[w] - fluid_amb_c);
+                fluid_temp_[w] = clamp(fluid_temp_[w] + h * d_fluid, -10.0, 360.0);
+            }
             pad_wear_[w] = clamp(pad_wear_[w] + heat * 2.5e-10 * h, 0.0, 1.0);
         }
     }
@@ -1831,7 +1871,12 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         wo.slip_angle = rs::det::atan(tan_alpha_[w]);
         wo.condition = tire_condition_[w];
         wo.brake_temp_c = disc_temp_[w];
-        wo.brake_mu = brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type) * (1.0 - 0.34 * brake_water_film_[w]);
+        wo.brake_pad_temp_c = pad_temp_c_[w];
+        wo.pad_knockback_mm = pad_knockback_mm_[w];
+        wo.brake_mu = (chassis_dyn_.brake_3node_enabled
+                      ? brake_pad_mu_double_exp(pad_temp_c_[w], cfg_.brake_thermal.disc_type)
+                      : brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type))
+                    * (1.0 - 0.34 * brake_water_film_[w]);
         wo.brake_fluid_temp_c = fluid_temp_[w];
         wo.brake_pad_wear = pad_wear_[w];
         wo.brake_water_film = brake_water_film_[w];
@@ -1906,6 +1951,14 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         wo.sidewall_damage = tire_condition_[w].sidewall_damage;
         wo.rim_strike_force_n = tire_condition_[w].rim_strike_force_n;
         wo.carcass_hysteresis_w = tire_condition_[w].carcass_hysteresis_w;
+        // PR-P5 Pad Knock-Back: severe kerb/hub lateral impact flexes the wheel bearing & knocks brake pads back
+        if (chassis_dyn_.brake_3node_enabled && input_.brake < 0.08) {
+            const double kerb_imp = (wo.rim_strike_force_n > 350.0 ? clamp(wo.rim_strike_force_n / 3500.0, 0.0, 0.60) : 0.0)
+                                  + (wo.kerb_load_ratio > 0.30 && std::abs(fy) > 2200.0 ? 0.32 * wo.kerb_load_ratio : 0.0);
+            if (kerb_imp > 0.01) {
+                pad_knockback_mm_[w] = clamp(std::max(pad_knockback_mm_[w], kerb_imp), 0.0, 0.60);
+            }
+        }
         // Suspension force acts along the body's up axis (plus symmetric heave jacking force);
         // longitudinal tyre force at the contact patch; lateral tyre force at the dynamic
         // roll-centre height (handles the roll-moment geometric transfer without double-counting);
@@ -1992,6 +2045,13 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     prev_axle_fy_ = axle_fy;
     prev_fy_ = wheel_fy;
 
+    // ---- Longitudinal Engine Crank Inertial Roll Reaction Torque: tau_roll = -I_crank * d(omega_e)/dt
+    // On longitudinal RWD/AWD engines, revving the throttle in neutral or hard shifts rocks the chassis in roll!
+    if (chassis_dyn_.crank_roll_reaction_enabled && cfg_.drivetrain.layout != "fwd") {
+        const double tau_roll_crank = clamp(-cfg_.engine.inertia * drivetrain_.systems.crank_accel_rads2, -450.0, 450.0);
+        torque += s.orientation.rotate({tau_roll_crank, 0.0, 0.0});
+    }
+
     // ---- Active Torque-Vectoring E-Diff / Active Yaw Control (AYC)
     if (chassis_dyn_.active_yaw_control_enabled && out.speed > 4.0 && input_.throttle > 0.12 && (touching[RL] || touching[RR])) {
         const double yaw_err = as.yaw_rate_ref - yaw_rate;
@@ -2064,7 +2124,18 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     double cd_area = a.drag_area;
     double cl_front_area = 0.0;
     double cl_rear_area = 0.0;
-    if (a.map_2d.valid()) {
+    double map4d_cy_area = 0.0;
+    double map4d_cn_vol = 0.0;
+    const bool using_map_4d = a.map_4d.valid();
+    if (using_map_4d) {
+        // Unified 4D (front_rh, rear_rh, yaw, steer) DrivAerStar/WindsorML Aerodynamic Map
+        a.map_4d.sample(front_rh, rear_rh, aero_beta, steer_avg_aero,
+                        cl_front_area, cl_rear_area, cd_area, map4d_cy_area, map4d_cn_vol);
+        if (chassis_dyn_.active_aero_enabled && front_rh < 0.018 && out.speed > 35.0) {
+            out.front_splitter_stalled = true;
+            eff_front_down_scale *= 0.74;
+        }
+    } else if (a.map_2d.valid()) {
         // Explicit 2D Front/Rear Ride-Height Aerodynamic Map (ClA_front(h_f, h_r), ClA_rear(h_f, h_r), CdA(h_f, h_r))
         a.map_2d.sample(front_rh, rear_rh, cl_front_area, cl_rear_area, cd_area);
         if (chassis_dyn_.active_aero_enabled && front_rh < 0.018 && out.speed > 35.0) {
@@ -2129,7 +2200,15 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     double total_aero_side_n = 0.0;
     double total_aero_yaw_nm = 0.0;
     const bool has_wind = atmosphere_.enabled && length(atmosphere_.wind_world_mps) > 0.1;
-    if ((aero_wake_.yaw_aero_enabled && std::abs(aero_beta) > 1e-4 && v > 2.0) || has_wind) {
+    if (using_map_4d && v > 2.0) {
+        const double q_cross = 0.5 * rho_air * v * v;
+        const double fy_yaw = q_cross * map4d_cy_area;
+        const double mz_yaw = q_cross * map4d_cn_vol;
+        total_aero_side_n += fy_yaw;
+        total_aero_yaw_nm += mz_yaw;
+        force += s.orientation.rotate({0.0, fy_yaw, 0.0});
+        torque += up * mz_yaw;
+    } else if ((aero_wake_.yaw_aero_enabled && std::abs(aero_beta) > 1e-4 && v > 2.0) || has_wind) {
         const double q_cross = 0.5 * rho_air * v * v;
         const double side_area = 2.6 * cd_area; // approx lateral silhouette area (m^2)
         const double cy = -1.65 * clamp(rs::det::sin(aero_beta), -1.0, 1.0);
