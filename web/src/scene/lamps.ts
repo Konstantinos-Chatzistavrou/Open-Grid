@@ -6,7 +6,11 @@ import { Fn, Loop, attribute, float, fwidth, mix, smoothstep, uniform, uniformAr
 
 /** Left side, seen in the model's x/y plane (m); the right side is its reflection. A bar that ends at x = 0 runs across. */
 export type LampShape = ['ring', number, number, number, number] | ['disc', number, number, number] | ['bar', number, number, number, number, number];
-export interface LampCfg { tail?: LampShape[]; head?: LampShape[] }
+export interface LampCfg {
+  tail?: LampShape[]; head?: LampShape[];
+  /** the file's own glowing lamp materials, by name: put on the light switch and the brake pedal (car.ts) */
+  tail_materials?: string[]; head_materials?: string[];
+}
 const MAX = 10;
 
 export class Lamps {

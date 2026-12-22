@@ -665,6 +665,8 @@ export class CarVisual {
   private shadowOp = uniform(0.92);
   private contactShadow: THREE.Mesh;
   private tailMats: THREE.MeshStandardMaterial[] = []; private lamps: Lamps | null = null;
+  /** the file's own glowing lamp materials (config lamps.*_materials) with the glow they were made with */
+  private lampMats: { mat: THREE.MeshStandardMaterial; full: number; head: boolean }[] = [];
   private lastUpdate = 0;
   /** headlight strength factor: 1 driving, ~0.015 in the showroom (title/garage), where bright nose spots otherwise bloom into a fireball */
   dim = 1;
@@ -678,6 +680,8 @@ export class CarVisual {
   /** Headlight switch (L). Off = intensity 0, never visible = false (that recompiles every material). */
   lightsOn = true;
   lightsBroken = false;
+  /** the tail and brake lights, broken by a rear hit (a front one leaves them working) */
+  rearLightsBroken = false;
   readonly velocity = new THREE.Vector3();   // m/s, world (for debris)
   /** The car's own clone of the paint material (garage colour + finish). */
   readonly paint: THREE.MeshPhysicalMaterial | null;
@@ -732,7 +736,16 @@ export class CarVisual {
         }
       });
     }
-    if (cfg.lamps) this.lamps = Lamps.build(model, cfg.lamps);
+    if (cfg.lamps) {
+      this.lamps = Lamps.build(model, cfg.lamps);
+      const seen = new Set<THREE.Material>(), T = cfg.lamps.tail_materials ?? [], H = cfg.lamps.head_materials ?? [];
+      if (T.length + H.length) model.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) for (const mat of materialsOf(o as THREE.Mesh) as THREE.MeshStandardMaterial[]) {
+          const head = H.includes(mat.name); if (seen.has(mat) || !(head || T.includes(mat.name))) continue;
+          seen.add(mat); this.lampMats.push({ mat, full: Math.max(mat.emissiveIntensity, 1), head });
+        }
+      });
+    }
     // Soft ground contact shadow beneath chassis + 4 tires
     const cb = cfg.collision_box;
     this.contactShadow = createContactShadow(cb.size_m[0] * 1.24, cb.size_m[2] * 1.18, cb.centre_in_model_m[2], this.shadowOp as unknown as THREE.Node<'float'>);
@@ -1497,11 +1510,14 @@ export class CarVisual {
     }
 
     // Dynamic brake light response (running tail glow -> crisp HDR crimson under braking)
-    if (this.lamps) {
-      const live = !this.lightsBroken, braking = live && this.dim > 0.5 ? THREE.MathUtils.clamp(out[OUT.brake] || 0, 0, 1) : 0;
-      this.lamps.tail.value = live ? (this.lightsOn ? 1.5 : 0) + (braking > 0.05 ? 2.5 + braking * 4 : 0) : 0; this.lamps.head.value = live && this.lightsOn ? 3.4 : 0;
+    if (this.lamps || this.lampMats.length) {
+      const rear = !this.rearLightsBroken, braking = rear && this.dim > 0.5 ? THREE.MathUtils.clamp(out[OUT.brake] || 0, 0, 1) : 0, press = braking > 0.05 ? 0.4 + braking * 0.6 : 0;
+      // a loose connector flickers the beams (damage.ts): the lamps go with them
+      const spot = this.headlights[0], full = this.headlightIntensity * this.dim, front = this.lightsOn && !this.lightsBroken ? (spot && full > 0 ? THREE.MathUtils.clamp(spot.intensity / full, 0, 1) : 1) : 0;
+      if (this.lamps) { this.lamps.tail.value = rear ? (this.lightsOn ? 1.5 : 0) + press * 6.5 : 0; this.lamps.head.value = front * 3.4; }
+      for (const l of this.lampMats) l.mat.emissiveIntensity = l.full * (l.head ? front : rear ? Math.max(this.lightsOn ? 0.3 : 0, press) : 0);
     }
-    if (this.tailMats.length && !this.lightsBroken) {
+    if (this.tailMats.length && !this.rearLightsBroken) {
       const braking = this.dim > 0.5 && out[OUT.brake] > 0.05 ? THREE.MathUtils.clamp(out[OUT.brake], 0, 1) : 0;
       const baseGlow = this.lightsOn ? (this.dim > 0.5 ? 1.85 : 1.15) : 0.08;
       const targetGlow = baseGlow + braking * 7.5;

@@ -395,7 +395,7 @@ export class DamageVisuals {
       this.flickerHold = 0;
     }
     if (d.crush[1] > LIGHTS_CRUSH && !this.lightsOff.rear) {
-      this.lightsOff.rear = glass = true;
+      this.lightsOff.rear = glass = this.car.rearLightsBroken = true;
       this.killLights(this.cfg.rear_lights);
     }
     // ---- sparks + sound on a new hit
@@ -720,7 +720,7 @@ export class DamageVisuals {
     this.wheelsOff.length = 0;
     for (const [m, mat] of this.lightMats) m.material = mat;
     this.lightMats.clear();
-    this.car.lightsBroken = false;
+    this.car.lightsBroken = this.car.rearLightsBroken = false;
     this.car.applyHeadlights();
     this.lightsOff = { front: false, rear: false };
     this.applied = [0, 0, 0, 0];
