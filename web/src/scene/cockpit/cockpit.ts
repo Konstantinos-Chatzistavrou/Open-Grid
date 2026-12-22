@@ -82,6 +82,8 @@ export class Cockpit {
     this.room = new Room(model, new THREE.Vector3(0, cfg.roof - 0.05, cfg.eye[2] + 0.22), new THREE.Vector3(0, cfg.roof + 0.05, cfg.eye[2] + 1.15)); this.mats = new CabinMaterials(this.room); driver.setRoom(this.room);
     this.root.name = 'wheel_driver_cockpit'; this.space = new Space(cfg); this.eye.set(...cfg.eye); this.nav = cfg.nav; model.add(this.root);
     for (const nm of ['interior', 'seat_L', 'seat_R']) { const o = model.getObjectByName(nm); if (o) (nm === 'interior' ? this.stock.interior : this.stock.seats).push(o); }
+    // some files keep the windscreen among the cabin's parts: it stays with the body when another cabin goes in
+    for (const o of this.stock.interior) { const W: THREE.Mesh[] = [], b = new THREE.Box3(), v = new THREE.Vector3(); o.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(); o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && m.material.transparent && b.setFromObject(m).applyMatrix4(inv).getSize(v).length() > 0.8 && b.max.y > this.eye.y + 0.05) W.push(m); }); for (const m of W) { m.name = `glass_${m.name}`; o.parent!.attach(m); } }
     if (cfg.mirrors) this.doorMirrors(cfg.mirrors);
     // the cabin's own materials, apart from the outside's, so that they can be recoloured
     const own = new Map<THREE.Material, THREE.Material>(), take = (m: THREE.Mesh) => {

@@ -86,7 +86,7 @@ class Surface {
     this.map = texture(p.map, at); this.nor = texture(p.normal, at);
     // sheen as a cheap rim term: suede and carpet glow at grazing angles
     this.mat.colorNode = this.map.rgb.mul(rgb(this.tint)).mul(float(1).add(this.sheenAmt.mul(0.35)));
-    this.mat.emissiveNode = filled(this.mat.colorNode, room); this.mat.aoNode = room.light;
+    this.mat.emissiveNode = filled(this.mat.colorNode, room); this.mat.aoNode = room.light; this.mat.specularIntensityNode = room.light as never;   // a lamp outside cannot glint on what the roof covers
     this.mat.normalNode = normalMap(this.nor as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
     this.mat.roughnessNode = this.rough.mul(mix(float(1), (this.map as unknown as THREE.Node<'vec4'>).a.mul(2), this.scanned)).clamp(0.05, 1); onScan(this.swap); this.mat.addEventListener('dispose', () => offScan(this.swap));   // a scan carries its own gloss variation
     this.mat.clearcoat = 0.001; this.mat.clearcoatRoughness = 0.06; this.mat.envMapIntensity = 1.15;

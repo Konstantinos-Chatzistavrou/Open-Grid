@@ -56,7 +56,7 @@ export const FINISHES: Record<Finish, {
   /** envMapIntensity: how much of the world reflects in the coat */
   env: number;
 }> = {
-  gloss:    { label: 'Gloss',    clearcoat: 1,    ccRough: 0.020, roughness: 0.22, metalness: 0.45, env: 1.45 },
+  gloss:    { label: 'Gloss',    clearcoat: 1,    ccRough: 0.010, roughness: 0.55, metalness: 0,    env: 1.45 },
   satin:    { label: 'Satin',    clearcoat: 0.35, ccRough: 0.120, roughness: 0.42, metalness: 0.32, env: 1.05 },
   metallic: { label: 'Metallic', clearcoat: 1,    ccRough: 0.028, roughness: 0.18, metalness: 0.88, env: 1.70 },
   pearl:    { label: 'Pearl',    clearcoat: 1,    ccRough: 0.020, roughness: 0.20, metalness: 0.65, env: 1.60, iridescence: 1 },

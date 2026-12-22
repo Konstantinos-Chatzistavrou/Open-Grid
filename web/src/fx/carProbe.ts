@@ -28,7 +28,7 @@ export class CarProbe {
     this.cube = new THREE.CubeCamera(near, far, this.rt);
     this.cube.layers.set(0);
     // allocate the persistent filtered target (and give it content) once
-    this.filtered = this.pmrem.fromCubemap(this.rt.texture);
+    this.filtered = this.pmrem.fromCubemap(this.rt.texture); this.shown = this.filtered.texture;
   }
 
   get texture() { return this.filtered.texture; }
@@ -40,7 +40,7 @@ export class CarProbe {
       if (!m.isMesh || m.name === 'wheel_contact_shadow') return;
       for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
         if (!mat || !('envMap' in mat)) continue;
-        mat.envMap = this.filtered.texture;
+        mat.envMap = this.shown;
         const base = (mat.userData.baseEnvIntensity ??= (mat.envMapIntensity ?? 1));
         mat.envMapIntensity = base * intensity;
       }
@@ -78,8 +78,13 @@ export class CarProbe {
     }
   }
 
-  /** Fill the probe from a ready cube map of the same size (the garage's own capture) instead of rendering the city. */
-  fromCube(cube: THREE.Texture) { this.pmrem.fromCubemap(cube, this.filtered); this.face = 0; }
+  private shown: THREE.Texture;
+  /** What the model mirrors: a still picture of a room (the garage's own, finer than a live probe can be) or, with null,
+   *  this probe. Same kind of texture, so no shader is built again. */
+  show(model: THREE.Object3D, still: THREE.Texture | null) {
+    const next = still ?? this.filtered.texture, last = this.shown; this.shown = next; if (!still) this.face = 0;
+    if (next !== last) model.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined; for (const mat of Array.isArray(m) ? m : m ? [m] : []) if (mat.envMap && (mat.envMap === last || mat.envMap === this.filtered.texture)) mat.envMap = next; });
+  }
 
   /** set by main.ts with the kit HDRI (fx/kitHdri.ts): 1 while the probe renders, so its sky is the HDRI */
   captureSky: { value: number } | null = null;

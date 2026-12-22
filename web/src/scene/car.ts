@@ -971,6 +971,7 @@ export class CarVisual {
     const wasIri = (m.iridescence ?? 0) > 0;
     m.color.set(hex);
     m.clearcoat = f.clearcoat;
+    m.specularIntensity = 1 - 0.88 * f.clearcoat;   // colour under lacquer has no surface of its own to glint: only bare finishes do
     m.clearcoatRoughness = f.ccRough;   // the coat's own highlight: crisp on candy, a sheen on satin
     m.roughness = f.roughness;
     m.metalness = f.metalness;
@@ -978,12 +979,12 @@ export class CarVisual {
     m.envMapIntensity = f.env;          // how much of the city mirrors in the coat (probe per frame)
     // NFS Heat read: metallic and candy flake read as glitter standing next to the car, pearl shimmers, gloss has a
     // quiet grain, satin/matte barely any. normalScale is a uniform, so this costs no recompile.
-    const flake = finish === 'metallic' ? 0.20 : finish === 'candy' ? 0.24 : finish === 'pearl' ? 0.14 : finish === 'satin' ? 0.05 : finish === 'matte' ? 0 : 0.08;
+    const flake = finish === 'metallic' ? 0.20 : finish === 'candy' ? 0.24 : finish === 'pearl' ? 0.14 : finish === 'satin' ? 0.05 : finish === 'matte' ? 0 : 0.01;   // solid gloss has no flake
     m.normalScale.set(flake, flake);
     const lu = m.userData.livery as CarPaintWgslUniforms | undefined;
     if (lu) {
-      lu.flakeStrength.value = finish === 'candy' ? 0.55 : finish === 'metallic' ? 0.48 : finish === 'pearl' ? 0.36 : finish === 'gloss' ? 0.18 : finish === 'satin' ? 0.08 : 0.0;
-      lu.flopStrength.value = finish === 'pearl' ? 0.85 : finish === 'candy' ? 0.72 : finish === 'metallic' ? 0.58 : finish === 'gloss' ? 0.32 : finish === 'satin' ? 0.18 : 0.06;
+      lu.flakeStrength.value = finish === 'candy' ? 0.55 : finish === 'metallic' ? 0.48 : finish === 'pearl' ? 0.36 : finish === 'gloss' ? 0 : finish === 'satin' ? 0.08 : 0.0;
+      lu.flopStrength.value = finish === 'pearl' ? 0.85 : finish === 'candy' ? 0.72 : finish === 'metallic' ? 0.58 : finish === 'gloss' ? 0.06 : finish === 'satin' ? 0.18 : 0.06;
     }
     if (wasIri !== ((m.iridescence ?? 0) > 0)) m.needsUpdate = true;
   }

@@ -261,7 +261,7 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
     // Dual-stage Fresnel: metallic flop mid-curve + tight grazing lacquer sheen
     const fres = pow(float(1).sub(ndotv), float(2.6));
     const fresTight = pow(float(1).sub(ndotv), float(4.5));
-    const coreTint = basePaint.mul(mix(float(1.0), float(0.82), materialClearcoat.mul(0.55)));
+    const coreTint = basePaint.mul(mix(float(1.0), mix(float(0.10), float(0.82), materialMetalness.mul(3).clamp(0, 1)), materialClearcoat.mul(0.55)));
     const flopHue = vec3(
       min(float(1.0), basePaint.r.mul(1.20).add(0.032)),
       min(float(1.0), basePaint.g.mul(1.15).add(0.036)),

@@ -25,6 +25,7 @@ export class Garage {
   readonly cube: THREE.CubeRenderTarget;
   private cubeCam: THREE.CubeCamera;
   private envRT: THREE.CubeRenderTarget;
+  private rig = new THREE.Group();
   private room!: GarageRoom;
   private shadowMat: THREE.MeshBasicMaterial;
   private parked: THREE.Object3D[] = [];
@@ -50,6 +51,12 @@ export class Garage {
     const rim = new THREE.DirectionalLight(0xa8c8ff, 0.9);
     rim.position.set(-4, 3.2, -6);
     this.scene.add(key, key.target, rim, rim.target);
+    // The lamps at their true brightness, seen by the reflections only: on screen the tubes clip to white, in the lacquer
+    // that clipped white would be a dull grey band. Two long strips run along the car, one lies across each end.
+    const strip = (x: number, y: number, z: number, w: number, l: number, hex: number, k: number) => { const b = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(hex).multiplyScalar(k), side: THREE.DoubleSide, fog: false }), p = new THREE.Mesh(new THREE.PlaneGeometry(w, l), b); p.position.set(x, y, z); p.lookAt(0, 0.6, z * 0.4); this.rig.add(p); };
+    for (const s of [-1, 1]) strip(s * 2.3, 4.0, 0, 0.13, 8.5, 0xfff1e2, 22);
+    strip(0, 3.9, 5.2, 4.2, 0.16, 0xfff1e2, 16); strip(0, 3.6, -5.4, 4.6, 0.14, 0xcfe2ff, 16);
+    this.rig.visible = false; this.scene.add(this.rig);
     // contact shadow under the hero: the turntable's mirror floor otherwise reads as the car floating
     const S = 256;
     const cv = document.createElement('canvas');
@@ -167,13 +174,13 @@ export class Garage {
     const r = this.renderer;
     const holderVisible = this.holder.visible;
     const mirror = this.room.floorMesh.material;
-    this.holder.visible = false;
+    this.holder.visible = false; this.rig.visible = true;
     this.room.floorMesh.material = this.room.floorPlain;
     const prevRT = r.getRenderTarget(), prevFace = r.getActiveCubeFace(), prevMip = r.getActiveMipmapLevel();
     this.cubeCam.update(r as unknown as THREE.Renderer, this.scene);
     r.setRenderTarget(prevRT, prevFace, prevMip);
     this.room.floorMesh.material = mirror;
-    this.holder.visible = holderVisible;
+    this.holder.visible = holderVisible; this.rig.visible = false;
     this.pmrem.fromCubemap(this.cube.texture, this.envRT);
     this.dirtyEnv = false;
   }

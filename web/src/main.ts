@@ -1169,8 +1169,9 @@ async function main() {
         visual.custom.setWear(0, 0, 0);
       }
       if (garage.dirtyEnv) garage.captureEnv();
-      probe?.fromCube(garage.cube.texture);
+      probe?.show(visual.model, garage.env);
     } else {
+      probe?.show(visual.model, null);
       visual.custom.setHoodOpen(0);
       garageDoors.resetAll();
       menu.garageCarParts = { ...garageDoors.state };
@@ -1270,7 +1271,7 @@ async function main() {
     if (garageLoadP) return garageLoadP;
     garageLoadP = (async () => {
       const [gInst, sky] = await Promise.all([
-        Garage.create(renderer, pmrem, probe ? probeSize : 128),
+        Garage.create(renderer, pmrem, probe && !isTouch ? 512 : 128),
         kitSky ? Promise.resolve(kitSky) : (kitHdriOn(params) ? KitSky.loadGarageOnly() : Promise.resolve(null)),
       ]);
       if (!kitSky && sky) {
@@ -1288,7 +1289,6 @@ async function main() {
       setGarage(true);
       await compileFor(gInst.scene, showPost.sceneTarget);
       gInst.captureEnv();
-      probe?.fromCube(gInst.cube.texture);
       await showPost.warmup();
       if (!wasInGarage && menu.screen !== 'garage') setGarage(false, false);
       void gInst.loadProps().catch(() => { /* the room works without its dressing */ });
@@ -4886,7 +4886,7 @@ async function main() {
         if (menu.screen === 'garage') menu.render();
       }
       visual.custom.sync(garage!.holder.position, IDENT_Q);   // livery mask: the model sits on the turntable, not at the body
-      if (garage!.dirtyEnv) { garage!.captureEnv(); probe?.fromCube(garage!.cube.texture); }
+      if (garage!.dirtyEnv) garage!.captureEnv();
       garageVisitors.update(frame, now);
     }
     if (menuStaticBg) {

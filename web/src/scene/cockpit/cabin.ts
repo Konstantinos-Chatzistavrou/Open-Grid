@@ -14,6 +14,8 @@ export interface CockpitCfg {
   wide?: number;
   /** the dash top runs on to here (z, y), front first: the edge of a bonnet that starts above the dash */
   lip?: [number, number][];
+  /** the windscreen's foot: z on the centre line and how fast it curves back (z - k x²); the dash top ends behind it */
+  end?: [number, number];
   /** how high the body's own windscreen base stands inside the car, from z in steps of d (0 = nothing there): new dashes run above it */
   cowl?: { z: number; d: number; y: number[] };
   /** door mirror glass, left side: centre and outline (across, up); the right one is its reflection */
@@ -58,11 +60,13 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
   const zd = wz + 0.165, yt = Math.min(wy + 0.045, c.eye[1] - 0.20), zBack = hip[2] - 0.36;
   // the dash runs forward to the windscreen: until the roof line comes down to it
   let zf = zd + 0.18; for (let z = zd + 0.18; z < zd + 0.95; z += 0.02) { if (S.top(z) < yt + 0.015 || S.w(z, yt - 0.04) < 0.30) break; zf = z; }
+  if (c.end) zf = Math.min(zf, c.end[0] - 0.015);
+  const foot = (z: number, x: number) => { const a = zd + 0.09; return c.end && z > a ? a + (z - a) * clamp(1 - (c.end[1] * x * x) / (zf - a), 0.05, 1) : z; };
   const cw = c.cowl, over = (z: number) => { if (!cw) return yt; let m = 0; for (let k = -1; k <= 1; k++) { const i = Math.round((z - cw.z) / cw.d) + k; m = Math.max(m, cw.y[i] ?? 0); } return Math.max(yt, m + 0.007); };
   const across = (n: number) => Array.from({ length: n }, (_, i) => (i / (n - 1)) * 2 - 1);
   // dash: rows across the car; `lift` bends each section over the driver's binnacle and the centre stack
   const sheet = (prof: [number, number][], slot: 'top' | 'soft' | 'soft2' | 'trim' | 'carpet' | 'lining', n = 33, bend = true) => {
-    const rows = across(n).map((u) => prof.map(([z, y]) => { const x = u * Math.min(HW, S.w(z, y)), edge = Math.pow(Math.abs(u), 6), hump = bend && !race ? 0.014 * Math.exp(-Math.pow((x - wx) / 0.20, 4)) : 0, arc = bend ? 0.05 * u * u : 0; return [x, y + hump * clamp((y - (yt - 0.10)) / 0.1, 0, 1) - 0.006 * edge, z - arc * clamp((zf - z) / 0.3, 0, 1)] as V3; }));
+    const rows = across(n).map((u) => prof.map(([z, y]) => { const x = u * Math.min(HW, S.w(z, y)), edge = Math.pow(Math.abs(u), 6), hump = bend && !race ? 0.014 * Math.exp(-Math.pow((x - wx) / 0.20, 4)) : 0, arc = bend ? 0.05 * u * u : 0; return [x, y + hump * clamp((y - (yt - 0.10)) / 0.1, 0, 1) - 0.006 * edge, foot(z, x) - (c.end ? 0 : arc) * clamp((zf - z) / 0.3, 0, 1)] as V3; }));
     K.add(slot, loft(rows));
   };
   const face = race ? 0.02 : 0.045;
