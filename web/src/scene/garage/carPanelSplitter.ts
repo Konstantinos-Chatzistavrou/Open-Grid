@@ -445,8 +445,12 @@ export function prepareModularCarPanels(
   rearDeckZ = THREE.MathUtils.clamp(rearDeckZ, rearAxleZ - 0.18, rearAxleZ + wheelbase * 0.22);
 
   // 4. Compute exact automotive shut-line bounds
-  const doorMaxZ = Math.min(cowlZ + 0.10, frontAxleZ - wheelR * 1.08);
-  const doorMinZ = Math.max(rearAxleZ + wheelR * 1.10, doorMaxZ - Math.min(1.22, wheelbase * 0.45));
+  let doorMaxZ = Math.min(cowlZ + 0.10, frontAxleZ - wheelR * 1.08);
+  let doorMinZ = Math.max(rearAxleZ + wheelR * 1.10, doorMaxZ - Math.min(1.22, wheelbase * 0.45));
+  if (hasNamedDoorL && hasNamedDoorR) {   // a real door: only the window above IT opens with it (a 4-door's rear window stays)
+    const b = measureNodesModelSpace(model, namedDoorL).box;
+    if (!b.isEmpty()) { doorMinZ = b.min.z; doorMaxZ = b.max.z; }
+  }
   const doorMinY = bodyBox.min.y + Math.max(0.13, bodyH * 0.12);
   const doorMaxY = bodyBox.max.y - Math.max(0.085, bodyH * 0.08);
   const beltY = bodyBox.min.y + bodyH * 0.54;

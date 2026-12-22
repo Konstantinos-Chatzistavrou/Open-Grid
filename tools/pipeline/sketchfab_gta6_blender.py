@@ -38,6 +38,7 @@ from blender_prepare_car import (  # noqa: E402
     detect_exhaust_nozzles_metadata,
 )
 import car_identity  # noqa: E402
+import car_panels  # noqa: E402
 import car_distinctness  # noqa: E402
 
 # Safe de-brand patterns: ONLY strip badges/logos/plates/text/stickers/decals (NEVER full body panels!)
@@ -706,6 +707,7 @@ def main():
     raw_nozzles = detect_exhaust_nozzles_metadata()
     front_lights, rear_lights = sanitize_names_and_collect_lights()
     join_static_body_meshes()
+    car_panels.split(hubs)          # doors, hood, boot, bumpers the source modelled as own surfaces: named nodes
     place_3d_brand_badges(args.brand)
 
     os.makedirs(args.out_dir, exist_ok=True)

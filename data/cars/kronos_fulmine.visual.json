@@ -25,27 +25,27 @@
   "collision_box": {
     "size_m": [
       1.986,
-      2.268,
+      0.813,
       4.753
     ],
     "centre_in_model_m": [
       0.0,
-      1.756,
+      0.629,
       0.0
     ],
     "end_lift_m": 0.12,
     "end_lift_start_m": 1.788,
-    "note": "body 2.09 x 3.66 x 4.83 m; wheels are raycasts"
+    "note": "body 2.09 x 1.31 x 4.83 m; wheels are raycasts"
   },
   "headlights": [
     [
       -0.688,
-      1.683,
+      0.603,
       2.285
     ],
     [
       0.688,
-      1.683,
+      0.603,
       2.285
     ]
   ],
