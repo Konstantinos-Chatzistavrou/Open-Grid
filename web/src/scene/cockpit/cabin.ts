@@ -10,6 +10,8 @@ export interface CockpitCfg {
   seats: string[]; nav: { c: V3; n: V3 } | null; mirror: V3 | null; env: Env;
   /** bodywork that reaches in over the door tops at this height: covered by a padded roll whose inner edge is at x */
   coaming?: { x: number; y: number };
+  /** door mirror glass, left side: centre and outline (across, up); the right one is its reflection */
+  mirrors?: { c: V3; p: [number, number][] };
 }
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 

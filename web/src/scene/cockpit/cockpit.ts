@@ -54,9 +54,24 @@ export class Cockpit {
   static mirrorTex = texture(new THREE.DataTexture(new Uint8Array([40, 44, 50, 255]), 1, 1)); static mirrorOn = uniform(0); private static glass: THREE.MeshBasicNodeMaterial | null = null;
   static get mirrorGlass() { if (!this.glass) { (this.mirrorTex.value as THREE.Texture).needsUpdate = true; const m = new THREE.MeshBasicNodeMaterial({ reflectivity: 0, name: 'cabin_mirror' }), p = uv(); m.colorNode = mix(vec3(0.05, 0.055, 0.065).mul(p.y.mul(0.8).add(0.4)), (this.mirrorTex.sample(vec2(float(1).sub(p.x), p.y.oneMinus())) as unknown as THREE.Node<'vec4'>).rgb.mul(0.92), this.mirrorOn); this.glass = m; } return this.glass; }
 
+  private sideGlass = new THREE.Group();
+  /** live glass in the door mirrors, each turned halfway between the driver's eyes and the road behind like a set mirror */
+  private doorMirrors(m: NonNullable<CockpitCfg['mirrors']>) {
+    const xs = m.p.map((q) => q[0]), ys = m.p.map((q) => q[1]), x0 = Math.min(...xs), w = Math.max(...xs) - x0, y0 = Math.min(...ys), h = Math.max(...ys) - y0;
+    for (const s of [1, -1]) {
+      const c = new THREE.Vector3(m.c[0] * s, m.c[1], m.c[2]), n = this.eye.clone().sub(c).normalize().add(new THREE.Vector3(0, 0, -1)).normalize(), ax = new THREE.Vector3(0, 1, 0).cross(n).normalize(), ay = n.clone().cross(ax);
+      const P: number[] = [0, 0, 0], U: number[] = [], I: number[] = [], N: number[] = [], put = (x: number, y: number) => U.push((s > 0 ? 0 : 0.58) + 0.42 * (s > 0 ? (x - x0) / w : 1 - (x - x0) / w), (y - y0) / h); put(0, 0);
+      m.p.forEach(([x, y], i) => { P.push(x * s, y, 0); put(x, y); const a = i + 1, b = (i + 1) % m.p.length + 1; if (s > 0) I.push(0, a, b); else I.push(0, b, a); }); for (let i = 0; i < P.length / 3; i++) N.push(0, 0, 1);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+      const q = new THREE.Mesh(g, Cockpit.mirrorGlass); q.name = 'wheel_driver_side_mirror'; q.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, ay, n)); q.position.copy(c); q.layers.set(PROP_DETAIL_LAYER); this.sideGlass.add(q);
+    }
+    this.sideGlass.name = 'wheel_driver_side_mirrors'; this.root.add(this.sideGlass); this.freeze(this.sideGlass);
+  }
+
   constructor(readonly model: THREE.Object3D, readonly cfg: CockpitCfg, readonly id: string, private driver: Driver, private panels: ModularCarPanels, scale: number, private redline = 7500, private fuelMax = 40) {
     this.root.name = 'wheel_driver_cockpit'; this.space = new Space(cfg); this.eye.set(...cfg.eye); this.nav = cfg.nav; model.add(this.root);
     for (const nm of ['interior', 'seat_L', 'seat_R']) { const o = model.getObjectByName(nm); if (o) (nm === 'interior' ? this.stock.interior : this.stock.seats).push(o); }
+    if (cfg.mirrors) this.doorMirrors(cfg.mirrors);
     // the cabin's own materials, apart from the outside's, so that they can be recoloured
     const own = new Map<THREE.Material, THREE.Material>(); for (const o of [...this.stock.interior, ...this.stock.seats]) o.traverse((c) => { const m = c as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return; let k = own.get(m.material); if (!k) { k = m.material.clone(); own.set(m.material, k); if (!k.transparent && (k as THREE.MeshStandardMaterial).metalness < 0.6) this.tints.push(installTint(k as THREE.MeshStandardMaterial)); } m.material = k; });
     for (const nm of ['interior_door_shell_L', 'interior_door_shell_R']) { const o = model.getObjectByName(nm); if (o) this.liners.push(o, ...(o.parent?.children.filter((c) => /card/i.test(c.name)) ?? [])); }

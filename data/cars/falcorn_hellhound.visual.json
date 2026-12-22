@@ -86,7 +86,7 @@
   "lod_distance_m": 32,
   "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from '( FREE ) Dodge Challenger SRT' by SDC PERFORMANCE\u2122\ufe0f (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.551, rear -1.412 (wheelbase 2.963), hub y 0.371.",
   "wheel_visual_offset_rear_m": -0.014,
-  "cockpit": {
+  "cockpit": {"mirrors": {"c":[0.991,0.9118,0.6096],"p":[[0.0716,0],[0.0649,0.0145],[0.0588,0.0277],[0.0527,0.041],[0.0427,0.0523],[0.0294,0.0597],[0.0141,0.0604],[0,0.0605],[-0.0142,0.0607],[-0.03,0.0608],[-0.0468,0.0574],[-0.0629,0.049],[-0.0781,0.0367],[-0.0927,0.0207],[-0.0948,0],[-0.0964,-0.0215],[-0.0798,-0.0375],[-0.0607,-0.0473],[-0.041,-0.0502],[-0.0255,-0.0518],[-0.0124,-0.053],[0,-0.0543],[0.013,-0.0556],[0.0281,-0.057],[0.0482,-0.059],[0.0758,-0.059],[0.0914,-0.043],[0.0798,-0.0178]]}, 
     "cabin": "built",
     "wheel": {"c": [0.349, 0.672, 0.0935], "n": [0.0, 0.312, -0.9501], "r": 0.178},
     "eye": [0.349, 0.947, -0.4065],
