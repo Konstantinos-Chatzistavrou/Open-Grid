@@ -55,6 +55,14 @@ void enable_full_player_stack(Vehicle& v) {
 
 RS_VAL_TEST(validation_p18_mx5_nd_benchmark) {
     const CarConfig mx5 = load_car_config(data_path("reference/mx5_nd_benchmark.json"));
+    // Guard against stale staggered/supercar tyre specs: OEM MX-5 ND2 uses square 205/45 R17 front & rear
+    check("MX-5 ND2 runs square OEM 205/45 R17 front & rear tyres (width 0.205 m, AR 0.45, r 0.308 m)",
+          std::abs(mx5.tire_front.section_width_m - 0.205) < 1e-4 &&
+          std::abs(mx5.tire_rear.section_width_m - 0.205) < 1e-4 &&
+          std::abs(mx5.tire_front.aspect_ratio - 0.45) < 1e-4 &&
+          std::abs(mx5.tire_rear.aspect_ratio - 0.45) < 1e-4 &&
+          std::abs(mx5.tire_front.inertia - mx5.tire_rear.inertia) < 1e-4 &&
+          std::abs(mx5.tire_front.pky1 - mx5.tire_rear.pky1) < 1e-4);
     auto flat = std::make_shared<PlaneGround>();
 
     // 1. 0-60 mph (1 ft rollout, manual 6MT launch with crisp 0.25 s short-throw shift at 7450 rpm)
