@@ -4,7 +4,7 @@ How we check that Open Grid's cars behave like real cars, what passes today, and
 direct-drive wheel driving. Every number below is produced by a test that runs on every push (`ctest` in CI); if a
 change to the physics moves a car out of its range, the build fails.
 
-Last run: 2026-12-22, core at `main` (PR-P19 physical-regime validation closure — 216 CTests).
+Last run: 2026-12-22, core at `main` (PR-P20 real-world external benchmarks — 219 CTests, 26/26 source audits).
 
 ## 1. Against a real car (tightened to published OEM & magazine ranges)
 
@@ -194,6 +194,15 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   broken Class D city pavement raises FR contact-patch load RMS by **`5.2×`** (`410 N → 2,147 N`), causing a
   realistic **`12.90%`** loss in sustained lateral cornering grip (`1.134 g → 0.988 g`) through nonlinear tyre load
   sensitivity.
+- **DrivAerML (484 Hybrid RANS-LES CFD) & Loughborough Wind Tunnel (24 Balance Runs) (`validation_p20_drivaerml_loughborough_aero`)**:
+  Cross-checks Open-Grid road cars (`Vela GT Cd_eq = 0.296`, `Mistra 200T Cd_eq = 0.316`) against 484 DrivAerML CFD
+  runs (`Cd = 0.237–0.340`, `dCl/dPitch = +0.0663/deg`) and 24 Loughborough 25%-scale physical wind-tunnel balance
+  runs (`Fastback Cd = 0.3111`, `Notchback = 0.3119`, `Estate = 0.3342`), while verifying `Tornado GT3` produces
+  **`6,472 N`** of true negative-lift downforce at `60 m/s` with braking rake shifting front axle load `44.1% → 55.5%`.
+- **US DOE NREL FASTSim / Argonne D3-Calibrated Dyno Powertrains (`validation_p20_nrel_argonne_dyno_powertrains`)**:
+  Validates Open-Grid 65 mph part-load engine brake thermal efficiency (**`28.3%`** on 2.0L turbo I4 `Mistra 200T`,
+  **`22.4%`** on 6.2L V8 `Vela GT`) and drag area (`Cd·A = 0.685 m²` vs DOE Golf `0.608 m²`) against 10 US DOE
+  NREL/Argonne-calibrated ICE (`42%` peak) & EV (`95%` peak) powertrain models.
 
 ### Layer 4 — Open-Loop Real-Telemetry Replay (Commercial-Safe Datasets)
 - **MIT `comma2k19` Real California Highway CAN + IMU Replay** (`validation_p9_comma2k19_highway_replay` &
@@ -203,6 +212,12 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
 - **Apache-2.0 Traqmate Portland International Raceway 20 Hz G-G Envelope** (`validation_p9_traqmate_portland_gg`):
   Validates pure threshold braking, pure cornering, and combined trail-braking friction circle against real track
   racecar data.
+- **Stanford Digital Repository Real 1963 Corvette Grand Sport (PBIR) + KAUST VeMo 250 km/h High-Speed Limit (`validation_p20_stanford_vemo_highspeed_delta`)**:
+  Replaying real pro-driver track telemetry from Palm Beach International Raceway (`purl.stanford.edu/yf219gg2055`)
+  open-loop through `Vela GT` @ 400 Hz (full player physics ON) achieves **`|r_yaw| = 0.996`** and **`|r_ay| = 0.975`**.
+  Against KAUST VeMo high-speed racecar envelopes (`250.1 km/h`, `2.36 g` lateral, `2.21 g` braking, validation-only
+  data extract), `Tornado GT3` scales aerodynamically from **`1.51 g` @ 90 km/h → `1.84 g` @ 150 km/h → `2.13 g` @ 215 km/h**
+  with **`2.54 g`** aero-assisted threshold braking at `220 km/h`.
 - **Native ↔ WebAssembly Parity & MoTeC i2 Pro Export** (`validation_p7_wasm_parity_and_perf`,
   `tools/validation/audit_motec_traces.py`): Bit-exact Native ↔ `rs_core.wasm` stepping and 112-channel MoTeC `.ld`
   telemetry export (`docs/validation/motec_audit/`).
