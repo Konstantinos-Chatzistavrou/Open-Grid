@@ -1170,12 +1170,12 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         double wet_mu = 1.0;
         if (water_mm > 0.0) {
             const double p_kpa = tire_condition_[w].pressure_kpa > 0.0 ? tire_condition_[w].pressure_kpa : tp.p_nominal_kpa;
-            wet_mu = wet_grip_factor(std::hypot(k.vx, k.vy), p_kpa, tire_condition_[w].wear, water_mm,
+            wet_mu = wet_grip_factor(rs::det::hypot(k.vx, k.vy), p_kpa, tire_condition_[w].wear, water_mm,
                                      tp.tread_depth_new_mm, tp.tread_void_ratio, tp.wet_chemical_grip, void_cls);
         }
         if (water_mm > 0.05) {
             const double p_kpa = tire_condition_[w].pressure_kpa > 0.0 ? tire_condition_[w].pressure_kpa : tp.p_nominal_kpa;
-            const HydroplaningState hydro = compute_hydroplaning(std::hypot(k.vx, k.vy), p_kpa, tire_condition_[w].wear, water_mm,
+            const HydroplaningState hydro = compute_hydroplaning(rs::det::hypot(k.vx, k.vy), p_kpa, tire_condition_[w].wear, water_mm,
                                                                  tp.tread_depth_new_mm, tp.tread_void_ratio, void_cls);
             out.wheels[w].hydroplaning_lift = hydro.wedge_lift_fraction;
             k.load *= hydro.effective_load_scale;
@@ -1588,7 +1588,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             if (damage_enabled && damage_.wheel_detached[w]) {
                 kappa_[w] = 0.0;
                 tan_alpha_[w] = 0.0;
-                const double v_scrape = std::hypot(k.vx, k.vy);
+                const double v_scrape = rs::det::hypot(k.vx, k.vy);
                 const double mu_scrape = damage_model_.hub_scrape_mu() * clamp(cfg_.grip_for_surface(contacts[w].surface), 0.35, 1.15);
                 const double s_reg = clamp(v_scrape / 0.35, 0.0, 1.0);
                 const double f_mag = mu_scrape * k.load * s_reg;
@@ -1621,7 +1621,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 din.wheel_slip_stiffness_nm_per_rads[w] = 0.0;
             }
             TireOperating op;
-            op.slip_speed = std::hypot(v_sx, k.vy);           // contact patch sliding speed
+            op.slip_speed = rs::det::hypot(v_sx, k.vy);           // contact patch sliding speed
             op.dpi = tire_condition_[w].dpi(tp);              // hot inflation pressure vs. nominal
             op.phi = -yaw_rate / std::max(abs_vx, 0.5);       // turn slip: patch spin / rolling speed
             op.enable_mf62_hybrid = tire_zones_enabled;
@@ -1649,7 +1649,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                     soil_drag_n = so.total_drag_n;
                     soil_drag_sum[w] += soil_drag_n;
                     // Clamp total soil traction to Janosi-Hanamoto shear limit when softer than tyre curve
-                    const double f_tot = std::hypot(f.fx, f.fy);
+                    const double f_tot = rs::det::hypot(f.fx, f.fy);
                     if (f_tot > so.shear_traction_cap_n && f_tot > 1e-6) {
                         const double sc = so.shear_traction_cap_n / f_tot;
                         f.fx *= sc;
@@ -1671,16 +1671,16 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 const double side_sign = (w % 2 == 0) ? -1.0 : 1.0;
                 tire_condition_[w].step_carcass_ring(f.fx, f.fy, k.load, drivetrain_.wheel_omega[w], wheel_angle_[w],
                                                      k.re, h, &tp, op.patch);
-                tire_condition_[w].update_zones(slip_power, k.load, std::hypot(k.vx, k.vy), k.gamma, f.fy,
+                tire_condition_[w].update_zones(slip_power, k.load, rs::det::hypot(k.vx, k.vy), k.gamma, f.fy,
                                                 side_sign, drivetrain_.wheel_omega[w], wheel_angle_[w], h, &tp);
             } else {
-                tire_condition_[w].update(slip_power, k.load, std::hypot(k.vx, k.vy), h, &tp);
+                tire_condition_[w].update(slip_power, k.load, rs::det::hypot(k.vx, k.vy), h, &tp);
             }
             if (puncture_deflate_[w] > 1e-4) [[unlikely]] {
                 tire_condition_[w].pressure_kpa = lerp(tire_condition_[w].pressure_kpa, 25.0, puncture_deflate_[w]);
             }
             if (contacts[w].marble_density > 0.01) {
-                const double v_roll = std::hypot(k.vx, k.vy);
+                const double v_roll = rs::det::hypot(k.vx, k.vy);
                 if (v_roll > 1.0) {
                     const double stickiness = 0.30 + 0.70 * clamp((tire_condition_[w].surface_c - 40.0) / 50.0, 0.0, 1.0);
                     const double pickup_rate = clamp(contacts[w].marble_density, 0.0, 1.0) * stickiness * v_roll * 0.028;
@@ -1692,7 +1692,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 const std::string& sname = cfg_.surface_grip[contacts[w].surface].first;
                 if (sname == "grass" || sname == "gravel" || sname == "dirt") {
                     const double w_off = std::max(contacts[w].water_depth_mm, road_water_mm);
-                    const double v_roll = std::hypot(k.vx, k.vy);
+                    const double v_roll = rs::det::hypot(k.vx, k.vy);
                     if (w_off > 0.05 && v_roll > 1.5) {
                         const double mud_rate = clamp(w_off / 0.8, 0.25, 1.5) * clamp(v_roll / 12.0, 0.2, 2.0) * 1.4;
                         tire_condition_[w].mud_pickup = clamp(tire_condition_[w].mud_pickup + mud_rate * h, 0.0, 0.95);
@@ -1893,7 +1893,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         // Low-speed damping (below ~2 m/s): the relaxation-length model acts like an undamped
         // spring at standstill; real tyres have internal damping. Blends out with speed.
         // Detached wheels have NO tyre contact patch, so never let spinning axle stubs push the car at low speed!
-        double speed = std::hypot(k.vx, k.vy);
+        double speed = rs::det::hypot(k.vx, k.vy);
         double blend = clamp(1.0 - speed / 2.0, 0.0, 1.0);
         if (blend > 0) {
             if (damage_enabled && damage_.wheel_detached[w]) {
@@ -1901,14 +1901,14 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 const double c = 1.5 * k.load;
                 fx += blend * c * (-k.vx);
                 fy += blend * c * (-k.vy);
-                const double fm = std::hypot(fx, fy);
+                const double fm = rs::det::hypot(fx, fy);
                 if (fm > fmax && fm > 1e-6) { fx *= fmax / fm; fy *= fmax / fm; }
             } else {
                 double c = 2.0 * k.load;   // N per (m/s)
                 fx += blend * c * (drivetrain_.wheel_omega[w] * k.re - k.vx);
                 fy += blend * c * (-k.vy);
                 double fmax = std::max(tp.mu_x, tp.mu_y) * k.mu * k.load;   // never exceed friction
-                double fm = std::hypot(fx, fy);
+                double fm = rs::det::hypot(fx, fy);
                 if (fm > fmax) { fx *= fmax / fm; fy *= fmax / fm; }
             }
         }
@@ -1934,7 +1934,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             kerb_ratio = std::max(kerb_ratio, clamp(std::abs(contacts[w].enveloping_slope_tan) / 0.15, 0.0, 1.0));
         }
         wo.kerb_load_ratio = clamp(kerb_ratio, 0.0, 1.0);
-        const double v_roll = std::hypot(k.vx, k.vy);
+        const double v_roll = rs::det::hypot(k.vx, k.vy);
         const double vert_excite = clamp((std::abs(comp_rate[w]) + 0.6 * std::abs(wo.unsprung_vel_mps)) / 1.2, 0.0, 1.0);
         const double kerb_excite = wo.kerb_load_ratio * (0.25 + 0.55 * clamp(v_roll / 25.0, 0.0, 1.0))
                                  + clamp(std::abs(contacts[w].enveloping_slope_tan) * 2.5, 0.0, 0.6);
@@ -1979,7 +1979,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         if (w < 2 && cfg_.axle(w).max_steer_deg > 0) {
             const double trail = wheel_kin[w].caster_trail_m + tp.radius * rs::det::tan(damage_.caster[w]);
             const double flat_thump = tire_zones_enabled
-                                    ? tire_condition_[w].flat_spot_ffb_torque_nm(wheel_angle_[w], k.load, std::hypot(k.vx, k.vy))
+                                    ? tire_condition_[w].flat_spot_ffb_torque_nm(wheel_angle_[w], k.load, rs::det::hypot(k.vx, k.vy))
                                     : 0.0;
             const double side_sign = (w == FL) ? 1.0 : -1.0; // +1 left wheel, -1 right wheel
             const double scrub = std::abs(wheel_kin[w].scrub_radius_m) > 1e-4 ? wheel_kin[w].scrub_radius_m : 0.018;

@@ -21,6 +21,7 @@
 #include "rs/config.hpp"
 #include "rs/controls.hpp"
 #include "rs/damage.hpp"
+#include "rs/islands.hpp"
 #include "rs/race.hpp"
 #include "rs/route.hpp"
 #include "rs/street_surface.hpp"
@@ -840,6 +841,32 @@ EMSCRIPTEN_KEEPALIVE void rs_race_update(int car, double x, double y, double z, 
     b[5] = p.position;
     b[6] = p.finished ? 1 : 0;
     b[7] = g_route->length();
+}
+
+// PR-P7: Canonical Native <-> WASM bit-exact parity & 8/24-car 400 Hz performance benchmark entry point.
+// Writes 10 doubles into out_buf: [0] hash_lo_u32, [1] hash_hi_u32, [2..4] car0 pos xyz,
+// [5] car0 speed, [6] car0 yaw_rate, [7] car0 omega_fl, [8] car0 omega_rl, [9] last_island_count.
+EMSCRIPTEN_KEEPALIVE int rs_parity_run(const char* car_json, int n_cars, int n_steps, double* out_buf) {
+    try {
+        const rs::CarConfig cfg = rs::parse_car_config(car_json);
+        const rs::ParityRunSummary s = rs::run_canonical_parity_scenario(cfg, n_cars, n_steps, 1, 6.0);
+        if (out_buf) {
+            out_buf[0] = static_cast<double>(s.fnv1a_hash & 0xFFFFFFFFULL);
+            out_buf[1] = static_cast<double>((s.fnv1a_hash >> 32) & 0xFFFFFFFFULL);
+            out_buf[2] = s.car0_pos.x;
+            out_buf[3] = s.car0_pos.y;
+            out_buf[4] = s.car0_pos.z;
+            out_buf[5] = s.car0_speed;
+            out_buf[6] = s.car0_yaw_rate;
+            out_buf[7] = s.car0_omega_fl;
+            out_buf[8] = s.car0_omega_rl;
+            out_buf[9] = static_cast<double>(s.last_island_count);
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        g_error = e.what();
+        return -1;
+    }
 }
 
 }  // extern "C"
