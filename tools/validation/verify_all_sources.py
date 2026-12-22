@@ -253,6 +253,18 @@ def verify_chrono_and_tires() -> None:
         else:
             ok("Project Chrono 10 Layer 2 Circle", f"PyChrono 10 ISO 4138 reference traces", "BSD-3-Clause", n)
 
+    l2t = ROOT / "data/reference/chrono-layer2/transients.json"
+    if not l2t.exists():
+        fail("Project Chrono 10 Layer 2 Transients", "missing transients.json")
+    else:
+        dt = json.loads(l2t.read_text(encoding="utf-8"))
+        cars_t = dt.get("cars", {})
+        wf_pts = sum(len(m.get("waveform", [])) for c in cars_t.values() for m in c.values())
+        if len(cars_t) < 3 or wf_pts < 600:
+            fail("Project Chrono 10 Layer 2 Transients", f"cars={len(cars_t)} pts={wf_pts}")
+        else:
+            ok("Project Chrono 10 Layer 2 Transients", f"PyChrono 10 25 Hz Step-Steer/SwD/ISO3888-2 waveforms", "BSD-3-Clause", wf_pts)
+
 
 def verify_external_zenodo_and_lgpl_isolation() -> None:
     man_p = ROOT / "data/physics/external/MANIFEST.json"

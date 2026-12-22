@@ -110,12 +110,28 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   the suspension wheel rate and closes the Audi roll-gradient gap from `1.57 deg/g` (`0.60×`) to **`2.42 deg/g`
   (`0.919×` of Project Chrono 10's `2.63 deg/g`)**, asserted in `validation_p16_layer2_chrono_transients_and_r2`.
   FED-Alpha is additionally verified in `validation_oracle_chrono`.
-- **Multi-Manoeuvre Project Chrono Matched-Chassis Transients (`validation_p16_layer2_chrono_transients_and_r2`)**:
+- **Multi-Manoeuvre Project Chrono 10 Waveform-for-Waveform Transients (`validation_layer2_chrono_transients_waveform`, `data/reference/chrono-layer2/transients.json`)**:
+  Replays the **exact 25 Hz open-loop steering waveforms captured offline in PyChrono 10.0.0** (`tools/physics/chrono_layer2/transients.py`, BSD-3) on the exact same Chrono chassis & Pac02 `.tir` files (`series_tire_compliance_enabled = true`, passive/ESC-OFF):
+
+  | Vehicle | Manoeuvre | `r_yaw` | `yaw RMS` | `r_ay` | `ay RMS` | `r_roll` | Peak Yaw (Core / Chrono) | Peak Roll (Core / Chrono) |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|
+  | **Chrono Audi** | ISO 7401 Step-Steer (80 km/h) | **0.949** | 0.041 rad/s | **0.990** | 0.043 g | **0.987** | 0.429 / 0.545 rad/s | 1.97° / 2.29° |
+  | **Chrono Audi** | FMVSS 126 Sine-with-Dwell (80 km/h) | **0.878** | 0.313 rad/s | **0.995** | 0.088 g | **0.997** | 1.129 / 0.881 rad/s | 2.09° / 2.45° |
+  | **Chrono Audi** | ISO 3888-2 Double Lane Change (68 km/h) | **0.927** | 0.239 rad/s | **0.992** | 0.097 g | **0.982** | **1.476 / 1.524 rad/s** | 2.14° / 2.50° |
+  | **Chrono HMMWV** | ISO 7401 Step-Steer (80 km/h) | **0.991** | 0.021 rad/s | **0.857** | 0.119 g | **0.995** | **0.362 / 0.350 rad/s** | 0.86° / 1.78° |
+  | **Chrono HMMWV** | FMVSS 126 Sine-with-Dwell (80 km/h) | **0.847** | 0.234 rad/s | **0.857** | 0.283 g | **0.847** | **0.596 / 0.555 rad/s** | 0.94° / 2.03° |
+  | **Chrono HMMWV** | ISO 3888-2 Double Lane Change (68 km/h) | **0.982** | 0.201 rad/s | **0.953** | 0.194 g | **0.947** | **1.413 / 1.430 rad/s** | 0.96° / 2.74° |
+  | **Chrono Patrol** | ISO 7401 Step-Steer (80 km/h) | **0.954** | 0.045 rad/s | **0.990** | 0.083 g | **0.895** | 0.432 / 0.533 rad/s | 0.67° / 1.13° |
+  | **Chrono Patrol** | FMVSS 126 Sine-with-Dwell (80 km/h) | **0.921** | 0.167 rad/s | **0.922** | 0.276 g | **0.858** | 0.616 / 0.752 rad/s | 0.73° / 1.22° |
+  | **Chrono Patrol** | ISO 3888-2 Double Lane Change (68 km/h) | **0.983** | 0.099 rad/s | **0.983** | 0.115 g | **0.882** | 0.648 / 0.781 rad/s | 0.66° / 1.36° |
+
+  All 9 transient waveforms across 3 completely different vehicle classes correlate at **`r = 0.847–0.997`** between Open Grid and Project Chrono 10.0.0.
+- **Closed-Loop Chrono Transient Checks (`validation_p16_layer2_chrono_transients_and_r2`)**:
   - **ISO 7401 Step-Steer (80 km/h)**: Chrono Audi `t90 = 0.142 s` (overshoot `1.21×`), Patrol `0.230 s` (`1.10×`),
     HMMWV `0.375 s` (`1.20×`) — sedan responds strictly quicker than heavy utility chassis.
   - **ISO 3888-2 Double Lane Change (68 km/h)**: Chrono Audi tracks corridor cleanly (`entry_err = 0.02 m`,
     `offset_err = 0.70 m`, `exit_err = 0.41 m`, zero rollover).
-  - **FMVSS 126 Sine-with-Dwell (0.7 Hz + 500 ms dwell)**: Audi, Patrol, and HMMWV all settle to **0.00%–0.01%**
+  - **FMVSS 126 Sine-with-Dwell (0.7 Hz + 500 ms dwell, ESC ON)**: Audi, Patrol, and HMMWV all settle to **0.00%–0.01%**
     residual yaw rate post-dwell.
 
 ### Layer 3 — Standardized Open-Loop & Regulatory Manoeuvres
@@ -161,13 +177,9 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
 
 - **Subjective Feel on Direct-Drive Hardware**: steering weight, pneumatic-trail drop-off right before front washout,
   kerb-impact ringing on a real DD wheel, and slide catchability at the limit. Numbers confirm the physics are
-  consistent, bounded, and matched to independent simulators and telemetry; real drivers on direct-drive wheels in
-  UE 5.8 provide the final sign-off. See the [testing program](testing_program.md).
-- **Multi-Manoeuvre Offline PyChrono CSV Re-Capture**: `layer2_chrono_iso4138` compares directly against committed
-  PyChrono 10 JSON traces (`data/reference/chrono-layer2/iso4138_circle.json`), while the newly added Chrono step-steer,
-  lane-change, and sine-with-dwell checks run on the exact same Chrono chassis & `.tir` files inside Open Grid;
-  generating matching offline PyChrono 10 transient reference JSONs via `micromamba` enables waveform-level transient
-  overlays when desired.
+  consistent, bounded, and matched to independent simulators (Project Chrono 10 across ISO 4138, ISO 7401, ISO 3888-2,
+  and FMVSS 126) and real telemetry (`comma2k19`, Traqmate, NHTSA, EPA); real drivers on direct-drive wheels in UE 5.8
+  provide the final sign-off. See the [testing program](testing_program.md).
 
 ## Reproduce it
 
