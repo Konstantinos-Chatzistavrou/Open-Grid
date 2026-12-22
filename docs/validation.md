@@ -16,7 +16,7 @@ the car magazines use and compare directly against their published figures.
 |---|---|---|---|---|
 | 0-60 mph, 1 ft rollout | 3.8 s (GM), 3.9 s (MotorTrend) | **3.90 s** (3.896 s) | 3.75-3.96 s | pass |
 | 60-0 mph, full brake, ABS | 31.1-31.7 m (C&D/R&T/MT), 32.6 m (GM) | **31.2 m** (31.24 m) | 31.0-32.8 m | pass |
-| skidpad, 300 ft circle | 1.03 g (GM), 1.11 g (MotorTrend) | **1.034 g** | 1.03-1.11 g | pass |
+| skidpad, 300 ft circle | 1.03 g (GM), 1.11 g (MotorTrend) | **1.032 g** | 1.03-1.11 g | pass |
 | top speed | ~290 km/h | **291 km/h** (290.6 km/h) | 285-296 km/h | pass |
 | highway cruise fuel (65 mph) | 29 MPG EPA HWFET / ~33-35 MPG steady 65 mph | **6.70 L/100 km (35.1 MPG)** | 5.0-11.5 L/100 km | pass |
 
@@ -62,7 +62,7 @@ Different cars on the same physics must keep their real-world character. The ord
 
 | car | 0-100 km/h | 0-200 km/h | 60-0 mph | skidpad | fast corner (R 200 m) | top speed | step steer (90 % yaw) |
 |---|---|---|---|---|---|---|---|
-| Vela GT (road GT) | 4.05 s | 12.82 s | 31.2 m | 1.034 g | 1.030 g | 291 km/h | 0.129 s |
+| Vela GT (road GT) | 4.05 s | 12.82 s | 31.2 m | 1.032 g | 1.029 g | 291 km/h | 0.129 s |
 | Kestrel GT (light, high downforce, semi-slicks) | 4.02 s | 12.25 s | 27.7 m | 1.179 g | 1.213 g | 273 km/h | 0.121 s |
 | Harrier GT (twin-turbo, long gears) | 3.70 s | 10.53 s | 28.4 m | 1.042 g | 1.041 g | 305 km/h | 0.125 s |
 
