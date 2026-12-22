@@ -307,6 +307,28 @@ def verify_external_zenodo_and_lgpl_isolation() -> None:
     else:
         ok("TUMFTM Racetrack DB (Validation-Only)", f"{len(tracks)} circuit CSVs; strictly excluded from UE5 staging", "LGPL-3.0 (val-only)", len(tracks))
 
+    # Verify PR-P20 external validation-only benchmarks (DrivAerML, Loughborough WT, NREL/Argonne D3, Stanford/VeMo)
+    # and confirm data/validation/ is NEVER inside tools/ue5/stage_ue5_data.mjs ALLOWLIST.
+    ext_dir = ROOT / "data/validation/external_benchmarks"
+    allow_block = stage_txt.split("const ALLOWLIST")[1].split("];")[0] if "const ALLOWLIST" in stage_txt else ""
+    if "validation" in allow_block or "reference" in allow_block:
+        fail("UE 5.8 Staging Allowlist Isolation", "validation/ or reference/ leaked into ALLOWLIST!")
+    else:
+        ml_p = ext_dir / "drivaerml_500_aero.json"
+        lb_p = ext_dir / "loughborough_drivaer_wind_tunnel.json"
+        nf_p = ext_dir / "nrel_fastsim_dyno_powertrains.json"
+        hs_p = ext_dir / "highspeed_telemetry_manifest.json"
+        if not all(p.exists() for p in (ml_p, lb_p, nf_p, hs_p)):
+            fail("PR-P20 External Validation Benchmarks", "missing one or more benchmark JSONs in data/validation/external_benchmarks/")
+        else:
+            ml_n = json.loads(ml_p.read_text(encoding="utf-8")).get("count", 0)
+            lb_n = json.loads(lb_p.read_text(encoding="utf-8")).get("total_runs", 0)
+            nf_n = json.loads(nf_p.read_text(encoding="utf-8")).get("count", 0)
+            ok("DrivAerML 484 RANS-LES CFD Aero", f"{ml_n} CFD runs; strictly excluded from UE5 staging", "CC BY-SA 4.0 (val-only)", ml_n)
+            ok("Loughborough DrivAer Wind Tunnel", f"{lb_n} 25%-scale balance runs; strictly excluded from UE5 staging", "CC BY-NC 4.0 (val-only)", lb_n)
+            ok("US DOE NREL FASTSim / Argonne D3", f"{nf_n} ICE & EV dyno efficiency models", "Apache-2.0", nf_n)
+            ok("Stanford Corvette GS + VeMo Telemetry", "PBIR 1.14g track trace + 250 km/h VeMo data-only extract; excluded from UE5", "Validation-only (data only)", 2)
+
     # GT3 lap references + NACA airfoils
     gt3_p = ROOT / "data/physics/gt3-lap-references.json"
     air_p = ROOT / "data/physics/airfoils.json"

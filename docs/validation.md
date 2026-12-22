@@ -4,7 +4,7 @@ How we check that Open Grid's cars behave like real cars, what passes today, and
 direct-drive wheel driving. Every number below is produced by a test that runs on every push (`ctest` in CI); if a
 change to the physics moves a car out of its range, the build fails.
 
-Last run: 2026-12-22, core at `main` (PR-P16 validation closure).
+Last run: 2026-12-22, core at `main` (PR-P20 real-world external benchmarks — 219 CTests, 26/26 source audits).
 
 ## 1. Against a real car (tightened to published OEM & magazine ranges)
 
@@ -99,6 +99,12 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
 - **TUMFTM Open-Car-Dynamics (Apache-2.0)** (`validation_p9_tumftm_mf52_oracle`):
   Cross-checked against TUMFTM's Apache-2.0 double-track MF52 racecar parameters (Indy Autonomous Challenge AV21
   lineage): **1.24 g @ 30 m/s → 1.94 g @ 65 m/s** (`1.57×` aerodynamic v² cornering gain matching theory).
+- **All-25-Cars Virtual Flat-Trac Bench (`validation_p19_virtual_flat_trac_25cars`)**:
+  Sweeps every single shipped tyre spec (**50 tyres across 25 cars**) across `Fz ∈ [1..8 kN]`, `α ∈ [-20°..+20°]`,
+  `κ ∈ [-0.5..+0.5]`, and `γ ∈ [-5°..+5°]`: **50/50** finite, **50/50** monotonic load-sensitivity drop-off
+  (`μ(8 kN) < μ(4 kN) < μ(2 kN)`), **50/50** self-aligning torque `|Mz|` peaking strictly before `|Fy|`
+  (pneumatic-trail warning before front washout), **50/50** smooth combined-slip ellipse drop-off, and **50/50**
+  symmetric nonzero camber thrust.
 - **ADAC & EU EPREL (UNECE R117) dry/wet braking & aquaplaning** (`core/tests/test_adac_braking.cpp`, Vela GT ABS):
   - **Dry 100-0 km/h**: premium summer **34.70 m** (ADAC 2025 best: 35.2 m) vs budget **39.86 m** (+5.16 m / 1.149×).
   - **Wet 80-0 km/h (1.0 mm UNECE R117)**: Class A **27.00 m** (MFDD 9.62 m/s²), Class C **31.10 m**, Class E
@@ -178,6 +184,25 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   Vela GT **6.70 L/100 km (35.1 MPG)** & Mistra 200T **6.38 L/100 km (36.9 MPG)** at 65 mph highway cruise; FIA GT3
   (`tornado_gt3`) race-pace fuel burn **4.16 L / 7 km Spa lap** (FIA GT3 band 2.5–5.5 L/lap) with **3.19%** progressive
   tread wear over a 30 s hard-cornering stint.
+- **Stanford DDL MARTY-Style High-Sideslip Drift & S-Transition (`validation_p19_marty_high_sideslip_drift`)**:
+  RWD `Vela GT` (ESC/TC OFF, full player stack ON) executes a sustained **`29.4°`** countersteer left drift for
+  **`2.35 s`** (`minSpeed = 19.5 m/s`), transitions smoothly across an S-curve into a **`26.6°`** right drift with
+  zero snap spin-out (`max |β| = 29.4°`), recovers cleanly at `24.2 m/s` (`β = 0.00°`, `yaw = 0.000 rad/s`), and
+  demonstrates realistic two-layer WLF thermal separation (**rear flash surface `185.6 °C` vs bulk carcass `55.8 °C`**).
+- **ISO 8608 Class A vs Class D Rough-Road Cornering Grip Degradation (`validation_p19_iso8608_rough_road_grip_loss`)**:
+  2D isotropic 48-harmonic ISO 8608 spatial asphalt with exact front-to-rear wheelbase delay at `93.6 km/h`:
+  broken Class D city pavement raises FR contact-patch load RMS by **`5.2×`** (`410 N → 2,147 N`), causing a
+  realistic **`12.90%`** loss in sustained lateral cornering grip (`1.134 g → 0.988 g`) through nonlinear tyre load
+  sensitivity.
+- **DrivAerML (484 Hybrid RANS-LES CFD) & Loughborough Wind Tunnel (24 Balance Runs) (`validation_p20_drivaerml_loughborough_aero`)**:
+  Cross-checks Open-Grid road cars (`Vela GT Cd_eq = 0.296`, `Mistra 200T Cd_eq = 0.316`) against 484 DrivAerML CFD
+  runs (`Cd = 0.237–0.340`, `dCl/dPitch = +0.0663/deg`) and 24 Loughborough 25%-scale physical wind-tunnel balance
+  runs (`Fastback Cd = 0.3111`, `Notchback = 0.3119`, `Estate = 0.3342`), while verifying `Tornado GT3` produces
+  **`6,472 N`** of true negative-lift downforce at `60 m/s` with braking rake shifting front axle load `44.1% → 55.5%`.
+- **US DOE NREL FASTSim / Argonne D3-Calibrated Dyno Powertrains (`validation_p20_nrel_argonne_dyno_powertrains`)**:
+  Validates Open-Grid 65 mph part-load engine brake thermal efficiency (**`28.3%`** on 2.0L turbo I4 `Mistra 200T`,
+  **`22.4%`** on 6.2L V8 `Vela GT`) and drag area (`Cd·A = 0.685 m²` vs DOE Golf `0.608 m²`) against 10 US DOE
+  NREL/Argonne-calibrated ICE (`42%` peak) & EV (`95%` peak) powertrain models.
 
 ### Layer 4 — Open-Loop Real-Telemetry Replay (Commercial-Safe Datasets)
 - **MIT `comma2k19` Real California Highway CAN + IMU Replay** (`validation_p9_comma2k19_highway_replay` &
@@ -187,6 +212,12 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
 - **Apache-2.0 Traqmate Portland International Raceway 20 Hz G-G Envelope** (`validation_p9_traqmate_portland_gg`):
   Validates pure threshold braking, pure cornering, and combined trail-braking friction circle against real track
   racecar data.
+- **Stanford Digital Repository Real 1963 Corvette Grand Sport (PBIR) + KAUST VeMo 250 km/h High-Speed Limit (`validation_p20_stanford_vemo_highspeed_delta`)**:
+  Replaying real pro-driver track telemetry from Palm Beach International Raceway (`purl.stanford.edu/yf219gg2055`)
+  open-loop through `Vela GT` @ 400 Hz (full player physics ON) achieves **`|r_yaw| = 0.996`** and **`|r_ay| = 0.975`**.
+  Against KAUST VeMo high-speed racecar envelopes (`250.1 km/h`, `2.36 g` lateral, `2.21 g` braking, validation-only
+  data extract), `Tornado GT3` scales aerodynamically from **`1.51 g` @ 90 km/h → `1.84 g` @ 150 km/h → `2.13 g` @ 215 km/h**
+  with **`2.54 g`** aero-assisted threshold braking at `220 km/h`.
 - **Native ↔ WebAssembly Parity & MoTeC i2 Pro Export** (`validation_p7_wasm_parity_and_perf`,
   `tools/validation/audit_motec_traces.py`): Bit-exact Native ↔ `rs_core.wasm` stepping and 112-channel MoTeC `.ld`
   telemetry export (`docs/validation/motec_audit/`).
