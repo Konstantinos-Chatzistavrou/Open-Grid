@@ -253,14 +253,18 @@ def resolve_track_path(track: Optional[str]) -> Optional[Path]:
     if p.is_file():
         return p
     for base in [
+        REPO_ROOT / "data" / "tracks_3d",
         REPO_ROOT / "data" / "validation" / "tracks-extra",
         REPO_ROOT / "data" / "validation" / "racetrack-database",
         REPO_ROOT / "data" / "tracks",
     ]:
-        for suffix in ("", ".csv", ".json"):
+        for suffix in ("", ".track3d.json", ".csv", ".json"):
             cand = base / f"{track}{suffix}"
             if cand.is_file():
                 return cand
+            cand_low = base / f"{track.lower()}{suffix}"
+            if cand_low.is_file():
+                return cand_low
     raise FileNotFoundError(f"Track file not found: {track}")
 
 

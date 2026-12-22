@@ -33,6 +33,9 @@ add_library(rs_core STATIC
   src/race.cpp
   src/setup.cpp
   src/mmm.cpp
+  src/track_3d.cpp
+  src/pit_strategy.cpp
+  src/netcode_rollback.cpp
   src/telemetry.cpp
   src/cops.cpp
   src/authority.cpp
@@ -92,6 +95,14 @@ endif()
 
 add_executable(opengrid_engine_dyno tools/opengrid_engine_dyno.cpp)
 target_link_libraries(opengrid_engine_dyno PRIVATE opengrid_engine_audio)
+
+add_executable(opengrid_audio_bench tools/opengrid_audio_bench.cpp)
+target_link_libraries(opengrid_audio_bench PRIVATE rs_core opengrid_engine_audio)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(opengrid_audio_bench PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+elseif(MSVC)
+  target_compile_options(opengrid_audio_bench PRIVATE /W3 /EHsc /utf-8 /DNOMINMAX)
+endif()
 
 add_executable(mf_dump tools/mf_dump.cpp)
 target_include_directories(mf_dump PRIVATE third_party)
@@ -157,7 +168,7 @@ elseif(MSVC)
   target_compile_options(opengrid_replay_verifier PRIVATE /W3 /EHsc /utf-8)
 endif()
 
-add_library(opengrid_capi SHARED src/c_api.cpp)
+add_library(opengrid_capi SHARED tools/c_api.cpp)
 target_include_directories(opengrid_capi PUBLIC include)
 target_link_libraries(opengrid_capi PRIVATE rs_core)
 set_target_properties(opengrid_capi PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -203,7 +214,7 @@ if(RS_BUILD_TESTS)
   # Standalone headless physics validation suite (PR-P0+: determinism, zero-alloc, Layer 1 EPA & NHTSA, CSV/JSON/MoTeC).
   file(GLOB RS_VAL_SOURCES CONFIGURE_DEPENDS tests/validation/*.cpp)
   add_executable(rs_validation ${RS_VAL_SOURCES})
-  target_link_libraries(rs_validation PRIVATE rs_core opengrid_capi)
+  target_link_libraries(rs_validation PRIVATE rs_core opengrid_capi opengrid_engine_audio)
   target_include_directories(rs_validation PRIVATE third_party tests/validation)
   target_compile_definitions(rs_validation PRIVATE
     RS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data"
@@ -213,7 +224,7 @@ if(RS_BUILD_TESTS)
   elseif(MSVC)
     target_compile_options(rs_validation PRIVATE /W3 /EHsc /utf-8 /fp:precise)
   endif()
-  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia validation_iso4138_circle_and_bump validation_iso7401_transient_freq validation_iso7975_and_9816 validation_iso13674_on_center validation_iso3888_and_fmvss validation_iso8608_ride validation_oracle_opentire validation_oracle_chrono validation_p2_enveloping_and_spin validation_p2_wet_roadsaw_and_split_mu validation_p2_terramechanics validation_p3_steering_ffb_on_center validation_p3_active_controls validation_p3_micro_surface validation_p4_susp_damper_flex validation_p4_slosh_ixz_contacts validation_p5_aero4d_and_track_evo validation_p5_powertrain_diffs_ev validation_p5_brakes_3node_knockback validation_p6_setup_equilibrium validation_p6_telemetry_delta_grid validation_p6_golden_car_and_recovery validation_p7_islands_and_scaling validation_p7_wasm_parity_hash validation_p8_rigid_ring_6dof validation_p8_rim_5node_thermal validation_p8_brake_4node_skin validation_p8_gt3_calibration_dd_signoff validation_p9_traqmate_portland_gg validation_p9_comma2k19_highway_replay validation_p9_tumftm_mf52_oracle validation_p9_nhtsa_fishhook_jturn validation_p10_unified_modal_belt validation_p10_milliken_moment_method validation_p10_fleet_25_mmm_audit validation_p10_setup_sensitivity_mmm validation_p11_c_api_rl_and_motec)
+  foreach(vt validation_determinism validation_zero_alloc validation_layer1_epa_coastdown validation_layer1_nhtsa_inertia validation_iso4138_circle_and_bump validation_iso7401_transient_freq validation_iso7975_and_9816 validation_iso13674_on_center validation_iso3888_and_fmvss validation_iso8608_ride validation_oracle_opentire validation_oracle_chrono validation_p2_enveloping_and_spin validation_p2_wet_roadsaw_and_split_mu validation_p2_terramechanics validation_p3_steering_ffb_on_center validation_p3_active_controls validation_p3_micro_surface validation_p4_susp_damper_flex validation_p4_slosh_ixz_contacts validation_p5_aero4d_and_track_evo validation_p5_powertrain_diffs_ev validation_p5_brakes_3node_knockback validation_p6_setup_equilibrium validation_p6_telemetry_delta_grid validation_p6_golden_car_and_recovery validation_p7_islands_and_scaling validation_p7_wasm_parity_hash validation_p8_rigid_ring_6dof validation_p8_rim_5node_thermal validation_p8_brake_4node_skin validation_p8_gt3_calibration_dd_signoff validation_p9_traqmate_portland_gg validation_p9_comma2k19_highway_replay validation_p9_tumftm_mf52_oracle validation_p9_nhtsa_fishhook_jturn validation_p10_unified_modal_belt validation_p10_milliken_moment_method validation_p10_fleet_25_mmm_audit validation_p10_setup_sensitivity_mmm validation_p11_c_api_rl_and_motec validation_p12_3d_track_elevation_banking validation_p12_neural_ai_and_exploit_audit validation_p12_pit_strategy_and_25car_presets validation_p12_full_car_audio_pipeline validation_p12_lobby50_netcode_rollback)
     add_test(NAME ${vt} COMMAND rs_validation ${vt})
   endforeach()
   # tyre file in, checked car out (tools/new_car.mjs + rs_carcheck, with deliberately broken cars): needs Node

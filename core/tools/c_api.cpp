@@ -21,6 +21,7 @@
 #include "rs/route.hpp"
 #include "rs/sim.hpp"
 #include "rs/telemetry.hpp"
+#include "rs/track_3d.hpp"
 #include "rs/vehicle.hpp"
 
 namespace {
@@ -458,21 +459,24 @@ OG_API OgSimHandle* og_sim_create(const char* car_json_path,
         } else {
             h->ground = std::make_shared<rs::PlaneGround>();
         }
-        h->sim = std::make_unique<rs::Simulation>(h->cfg, h->ground);
-        enable_full_stack(*h->sim);
-        h->controls = std::make_unique<rs::Controls>(h->cfg);
-        h->controls->settings.auto_gearbox = true;
-        h->controls->settings.auto_clutch = true;
-
         if (track_path_or_null && track_path_or_null[0] != '\0') {
             const std::string tpath(track_path_or_null);
-            if (ends_with_icase(tpath, ".csv")) {
+            if (ends_with_icase(tpath, ".track3d.json")) {
+                auto t3d = std::make_shared<rs::Track3D>(rs::Track3D::load(tpath));
+                h->ground = std::make_shared<rs::Track3DGround>(t3d);
+                h->route = t3d->to_route();
+            } else if (ends_with_icase(tpath, ".csv")) {
                 h->route = load_tum_csv_route(tpath);
             } else {
                 h->route = rs::Route::load(tpath);
             }
             h->has_route = true;
         }
+        h->sim = std::make_unique<rs::Simulation>(h->cfg, h->ground);
+        enable_full_stack(*h->sim);
+        h->controls = std::make_unique<rs::Controls>(h->cfg);
+        h->controls->settings.auto_gearbox = true;
+        h->controls->settings.auto_clutch = true;
 
         h->sim->reset({0.0, 0.0, 0.0}, 0.0, 0.0, 2);
         h->sim->settle(0.35);
@@ -530,6 +534,9 @@ OG_API int32_t og_sim_reset_on_track(OgSimHandle* h,
     const rs::RouteSample samp = h->route.at(sw);
     const int32_t rc = og_sim_reset(h, samp.p.x, samp.p.y, samp.heading, speed_mps, gear);
     if (rc == 0) {
+        if (std::abs(samp.p.z) > 1e-4) {
+            h->sim->body.state.position.z = samp.p.z + h->cfg.cg_height;
+        }
         const auto p = h->route.project(samp.p, -1);
         h->route_hint = p.index;
         h->last_s = p.s;
