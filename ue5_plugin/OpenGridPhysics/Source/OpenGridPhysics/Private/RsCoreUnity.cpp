@@ -21,6 +21,7 @@ THIRD_PARTY_INCLUDES_START
 #include "src/contact.cpp"
 #include "src/islands.cpp"
 #include "src/route.cpp"
+#include "src/frenet_planner.cpp"
 #include "src/ai.cpp"
 #include "src/neural_driver.cpp"
 #include "src/racing_line.cpp"

@@ -143,4 +143,111 @@ private:
     int hint_ = -1;
 };
 
+// =================================================================================================
+// Open-Grid Neural Sophy v2 (26 -> 48 -> 32 -> 3):
+// Multi-car 360-degree 6-sector proximity radar + front/rear tyre grip + road wetness + off-line
+// awareness. Zero runtime heap allocations in infer(), exact left-right mirror symmetry, and
+// backwards-compatible lifting from 14-dim NeuralPolicy weights or fresh Behavior Cloning.
+// =================================================================================================
+inline constexpr int kSophyObsDim = 26;
+inline constexpr int kSophyHidden1 = 48;
+inline constexpr int kSophyHidden2 = 32;
+inline constexpr int kSophyActDim = 3;
+
+inline constexpr int kSophyW1Size = kSophyHidden1 * kSophyObsDim;    // 1248
+inline constexpr int kSophyB1Size = kSophyHidden1;                   // 48
+inline constexpr int kSophyW2Size = kSophyHidden2 * kSophyHidden1;   // 1536
+inline constexpr int kSophyB2Size = kSophyHidden2;                   // 32
+inline constexpr int kSophyW3Size = kSophyActDim * kSophyHidden2;    // 96
+inline constexpr int kSophyB3Size = kSophyActDim;                    // 3
+inline constexpr int kSophyParamCount =
+    kSophyW1Size + kSophyB1Size + kSophyW2Size + kSophyB2Size + kSophyW3Size + kSophyB3Size;  // 2963
+
+using SophyObs = std::array<double, kSophyObsDim>;
+
+struct SophyWeights {
+    std::array<double, kSophyW1Size> w1{};
+    std::array<double, kSophyB1Size> b1{};
+    std::array<double, kSophyW2Size> w2{};
+    std::array<double, kSophyB2Size> b2{};
+    std::array<double, kSophyW3Size> w3{};
+    std::array<double, kSophyB3Size> b3{};
+    NeuralTrainingMeta meta{};
+};
+
+class NeuralSophyPolicy {
+public:
+    NeuralSophyPolicy() = default;
+    explicit NeuralSophyPolicy(const SophyWeights& w) noexcept : weights_(w), loaded_(true) {}
+
+    /// Lift an existing 14-dim NeuralPolicy into 26-dim Sophy weights (zero-initializes extra columns).
+    static NeuralSophyPolicy from_base_policy(const NeuralPolicy& base) noexcept;
+
+    bool load_file(const std::string& path);
+    bool parse_json(const std::string& json_text);
+    bool save_file(const std::string& path) const;
+    std::string to_json() const;
+
+    bool is_loaded() const noexcept { return loaded_; }
+    const SophyWeights& weights() const noexcept { return weights_; }
+    SophyWeights& mutable_weights() noexcept {
+        loaded_ = true;
+        return weights_;
+    }
+
+    void infer(const SophyObs& obs, NeuralAction& out) const noexcept;
+    NeuralAction infer(const SophyObs& obs) const noexcept;
+
+    static SophyObs mirror_obs(const SophyObs& obs) noexcept;
+    static NeuralAction mirror_action(const NeuralAction& act) noexcept;
+
+private:
+    SophyWeights weights_{};
+    bool loaded_ = false;
+};
+
+struct SophyBCSample {
+    SophyObs obs{};
+    NeuralAction target{};
+};
+
+class NeuralSophyDriver {
+public:
+    NeuralSophyDriver(const CarConfig& cfg, const Route& route, const NeuralSophyPolicy& policy, double skill = 0.96);
+
+    static SophyObs extract_observation(const CarConfig& cfg, const Route& route, const RacingLine& line,
+                                        const std::vector<double>& vprof,
+                                        const ChassisState& chassis, const VehicleOutput& last,
+                                        const std::vector<OtherCar>& others,
+                                        double road_wetness_mm,
+                                        int& hint_io, Route::Projection* out_proj = nullptr,
+                                        double* out_v_ref = nullptr);
+
+    /// Lightweight deterministic Behavior Cloning SGD trainer (with exact L/R mirror augmentation) for offline/CI curriculum training.
+    static double train_behavior_cloning(NeuralSophyPolicy& policy, const std::vector<SophyBCSample>& samples,
+                                         int epochs = 25, double lr = 0.015);
+
+    AIOutput update(const ChassisState& chassis, const VehicleOutput& last,
+                    const std::vector<OtherCar>& others, double dt, double road_wetness_mm = 0.0);
+
+    void set_policy(const NeuralSophyPolicy& policy) noexcept { policy_ = policy; }
+    const NeuralSophyPolicy& policy() const noexcept { return policy_; }
+    const RacingLine& racing_line() const noexcept { return line_; }
+    double speed_profile(double s) const;
+
+    double route_s = 0.0;
+    double target_speed = 0.0;
+    double last_lateral = 0.0;
+    SophyObs last_obs{};
+    NeuralAction last_action{};
+
+private:
+    const CarConfig& cfg_;
+    const Route& route_;
+    NeuralSophyPolicy policy_;
+    RacingLine line_;
+    std::vector<double> vprof_;
+    int hint_ = -1;
+};
+
 }  // namespace rs

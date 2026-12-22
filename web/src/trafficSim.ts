@@ -59,7 +59,7 @@ const IDM = { a: 1.8, b: 2.6, T: 1.4, s0: 2.5 };
 const BLEND = 10;          // m over which the pose changes from the old road's lane to the new one's
 const LOOKAHEAD = 90;      // m: how far a car looks for a leader on the next road
 const BRAKE_PLAN = 2.2;    // m/s^2 a driver plans to brake at when anticipating a lower speed
-const STALL_LIMIT = 7.5;   // s without moving before a car is replaced (prevents 30 s city gridlocks!)
+const STALL_LIMIT = 15.0;  // s without moving before replacement (2x faster than 30 s while preserving normal Tokyo queues)
 const JUNCTION_STALL_RELEASE = 3.2; // s: release junction lock quickly if holder stalls so 4-way jams never freeze
 
 function mulberry32(seed: number) {
@@ -235,11 +235,28 @@ export class TrafficSim {
           if (g < LOOKAHEAD) { gap = g; dv = a.v - o.v; hardS = a.arc.len + o.s - o.length - 0.3; }
         }
       }
-      // a junction is entered by one car at a time
+      // a junction is entered by one car at a time + high-speed TTC yield to approaching racers/cops
       const node = a.arc.to;
       if (a.nextArc && distEnd < 14 && this.graph.degree[node] >= 3 && a.reserved !== node) {
+        let fastApproach = false;
+        const nx = this.graph.nodeX[node], ny = this.graph.nodeY[node];
+        const checkFastJunc = (obs: PlayerState) => {
+          const spd = Math.hypot(obs.vx, obs.vy);
+          if (spd < 16) return false;
+          const tx = nx - obs.x, ty = ny - obs.y;
+          const dist = Math.hypot(tx, ty);
+          if (dist < 1 || dist > 90) return false;
+          const approach = (obs.vx * tx + obs.vy * ty) / dist;
+          return approach > 14 && dist / approach < 2.8;
+        };
+        if (checkFastJunc(player)) fastApproach = true;
+        if (!fastApproach && obstacles) {
+          for (let oi = 0; oi < obstacles.length; oi++) {
+            if (checkFastJunc(obstacles[oi])) { fastApproach = true; break; }
+          }
+        }
         const h = this.holders.get(node);
-        if (!h || h === a || h.remove || h.stalled > JUNCTION_STALL_RELEASE || !this.agents.includes(h)) {
+        if (!fastApproach && (!h || h === a || h.remove || h.stalled > JUNCTION_STALL_RELEASE || !this.agents.includes(h))) {
           this.holders.set(node, a); a.reserved = node;
         } else {
           const g = distEnd - 1.5;
