@@ -3,7 +3,7 @@
 Apache-2.0 — OpenGrid GTA 6-Style Sketchfab Fleet Fetcher & Builder.
 
 Replaces the 16 parametric cars with distinct, verified CC-BY 4.0 / CC0 Sketchfab car models
-processed through `tools/pipeline/sketchfab_gta6_blender.py` (subtle ~2.5% GTA 6 restyle,
+processed through `tools/pipeline/sketchfab_gta6_blender.py` (marks off, a measured reshape of at least 10 %: docs/car_distinctness.md,
 OEM badge/plate stripping, 4 spinning axle-centered wheels, unified clearcoat `paint`,
 3D OpenGrid crests, meshopt + WebP compression) and updates `visual.json`, `source.json`,
 license evidence JSON, and `CREDITS.md`.
@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -110,6 +111,15 @@ def verify_and_archive_license(car_id, uid):
     with open(out_path, "w") as f:
         json.dump(record, f, indent=2)
     return record
+
+
+def archived_license(car_id, uid):
+    found = glob.glob(os.path.join(REPO, "assets_source", "licenses", "*", f"{car_id}.json"))
+    for p in sorted(found, reverse=True):
+        d = json.load(open(p))
+        if uid in json.dumps(d):
+            return d
+    raise RuntimeError(f"no archived licence evidence for {car_id} / {uid}")
 
 
 def download_via_api(car_id, uid, token):
@@ -201,6 +211,45 @@ def compress_glb(raw_glb, out_glb):
     subprocess.run(gt + ["meshopt", s3, out_glb, "--level", "high"], check=True)
 
 
+def find_gltfpack():
+    p = os.path.join(REPO, "web", "node_modules", ".bin", "gltfpack")
+    return p if os.path.exists(p) else shutil.which("gltfpack")
+
+
+def strip_textures(src, dst):
+    """traffic cars are drawn by flat material colour only"""
+    b = open(src, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n])
+
+    def clean(d):
+        for k in list(d):
+            if k.endswith("Texture"):
+                del d[k]
+            elif isinstance(d[k], dict):
+                clean(d[k])
+    for m in j.get("materials", []):
+        clean(m)
+    for k in ("textures", "images", "samplers"):
+        j.pop(k, None)
+    t = json.dumps(j).encode(); t += b" " * (-len(t) % 4)
+    rest = b[20 + n:]
+    open(dst, "wb").write(b"glTF" + struct.pack("<II", 2, 20 + len(t) + len(rest)) + struct.pack("<I", len(t)) + b"JSON" + t + rest)
+
+
+def build_variants(car_id, raw_glb):
+    """the lighter copies of this car that ship (_lod1, _traffic) must show the same shape as the hero"""
+    done = []
+    for suffix, args in (("lod1", ["-si", "0.4", "-kn", "-km", "-tc"]), ("traffic", ["-si", "0.045", "-sa"])):
+        out = os.path.join(OUT_GLB_DIR, f"{car_id}_{suffix}.glb")
+        if not os.path.exists(out):
+            continue
+        src = raw_glb
+        if suffix == "traffic":
+            src = raw_glb.replace("_raw.glb", "_flat.glb"); strip_textures(raw_glb, src)
+        subprocess.run([find_gltfpack(), "-i", src, "-o", out, "-cc"] + args, check=True)
+        done.append(suffix)
+    return done
+
+
 def update_visual_json(car_id, meta, lic_record):
     vis_path = os.path.join(DATA_CARS_DIR, f"{car_id}.visual.json")
     with open(vis_path) as f:
@@ -233,8 +282,10 @@ def update_visual_json(car_id, meta, lic_record):
         "rr": "wheel_RR",
     }
     vis["wheel_visual_offset_m"] = 0.0
+    for k, pts in meta.get("points_gltf", {}).items():
+        vis[k] = pts[0]
     vis["notes"] = (
-        f"GTA 6-style subtly restyled (~2.5%) build derived from '{lic_record['name']}' by {lic_record['author']} "
+        f"Reshaped build ({meta['outline_difference_pct']} % outline difference, docs/car_distinctness.md) derived from '{lic_record['name']}' by {lic_record['author']} "
         f"({lic_record['license_spdx']}, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, "
         f"unified clearcoat paint & 4 axle-centered spinning wheels.{axle_note}"
     )
@@ -262,7 +313,7 @@ def update_visual_json(car_id, meta, lic_record):
         f.write("\n")
 
 
-def update_source_ledger(car_id, lic_record):
+def update_source_ledger(car_id, lic_record, pct):
     today = datetime.date.today().isoformat()
     ledger_dir = os.path.join(MASTERS_DIR, car_id)
     os.makedirs(ledger_dir, exist_ok=True)
@@ -281,18 +332,26 @@ def update_source_ledger(car_id, lic_record):
             f"Licence verified {today} from the official Sketchfab API ({lic_record['api_url']}: "
             f"license '{lic_record['license_label']}'); evidence archived in "
             f"assets_source/licenses/downloaded_cars_2026-11-22/{car_id}.json. "
-            f"OEM badges/plates/wordmarks stripped, subtle ~2.5% GTA 6-style proportional restyle applied, "
+            f"OEM badges/plates/wordmarks stripped, own shape: outline {pct} % different from the source (measured, docs/car_distinctness.md), "
             f"3D OpenGrid brand crests stamped, 4 axle-centered spinning wheels and unified clearcoat paint built "
             f"via tools/pipeline/sketchfab_gta6_blender.py. Provenance caution: third-party Sketchfab upload; "
             f"independent authorship by the uploader cannot be guaranteed."
         ),
     }
-    with open(os.path.join(ledger_dir, "source.json"), "w") as f:
+    path = os.path.join(ledger_dir, "source.json")
+    if os.path.exists(path):       # a rebuild: the download date, the check date and what ships stay as they were
+        old = json.load(open(path))
+        if old.get("url") == ledger["url"]:
+            checked = re.search(r"Licence verified (\d{4}-\d\d-\d\d)", old.get("notes", ""))
+            if checked:
+                ledger["notes"] = ledger["notes"].replace(f"Licence verified {today}", f"Licence verified {checked.group(1)}")
+            old["notes"] = ledger["notes"]; ledger = old
+    with open(path, "w") as f:
         json.dump(ledger, f, indent=2)
         f.write("\n")
 
 
-def update_credits_md(car_id, display_name, lic_record):
+def update_credits_md(car_id, display_name, lic_record, pct):
     with open(CREDITS_PATH, "r") as f:
         text = f.read()
 
@@ -300,8 +359,8 @@ def update_credits_md(car_id, display_name, lic_record):
         f"- **{display_name}** (`web/public/assets/cars/v5/{car_id}_hero.glb`): modified from "
         f"\"{lic_record['name']}\" by {lic_record['author']}, {lic_record['viewerUrl']}, "
         f"licensed {lic_record['license_spdx']} ({lic_record['license_url']}). "
-        f"Changes: OEM marks, badges, plates and internal OEM names removed; subtle ~2.5% GTA 6-style "
-        f"proportional restyling applied; 3D OpenGrid brand crests added; unified clearcoat paint material, "
+        f"Changes: OEM marks, badges, plates and internal OEM names removed; reshaped, outline {pct} % different "
+        f"from the source (measured, docs/car_distinctness.md); 3D OpenGrid brand crests added; unified clearcoat paint material, "
         f"4 axle-centered spinning wheels, decimated, WebP textures and meshopt compression "
         f"(`tools/pipeline/sketchfab_gta6_blender.py`). Licence evidence: "
         f"`assets_source/licenses/downloaded_cars_2026-11-22/{car_id}.json`. Real manufacturer trademarks are not used."
@@ -318,7 +377,7 @@ def update_credits_md(car_id, display_name, lic_record):
         f.write(text)
 
 
-def process_one_car(entry, src_path, lic_record, blender_bin, target_tris, max_tex):
+def process_one_car(entry, src_path, lic_record, blender_bin, target_tris, max_tex, prebuilt=None):
     car_id = entry["id"]
     with tempfile.TemporaryDirectory(prefix=f"og_{car_id}_") as work_dir:
         model_path = extract_if_zip(src_path, work_dir)
@@ -341,6 +400,10 @@ def process_one_car(entry, src_path, lic_record, blender_bin, target_tris, max_t
             cmd += ["--rot-z-deg", str(entry["rot_z_deg"])]
 
         print(f"  [blender] Processing {car_id} from {os.path.basename(model_path)} ...")
+        if prebuilt:
+            for x in ("raw.glb", "meta.json"):
+                shutil.copy(os.path.join(prebuilt, f"{car_id}_{x}"), work_dir)
+            cmd = ["true"]
         r = subprocess.run(cmd, capture_output=True, text=True)
         for line in r.stdout.splitlines():
             if line.startswith("["):
@@ -357,12 +420,13 @@ def process_one_car(entry, src_path, lic_record, blender_bin, target_tris, max_t
         out_glb = os.path.join(OUT_GLB_DIR, f"{car_id}_hero.glb")
         print(f"  [compress] Running gltf-transform meshopt -> {os.path.relpath(out_glb, REPO)}")
         compress_glb(raw_glb, out_glb)
+        print("  [variants] rebuilt:", build_variants(car_id, raw_glb) or "none ship")
         size_mb = os.path.getsize(out_glb) / (1024 * 1024)
         print(f"  [ok] {car_id}_hero.glb: {size_mb:.2f} MB, {meta['tris']} tris, wheels={len(meta['wheel_hubs_gltf'])}/4")
 
         update_visual_json(car_id, meta, lic_record)
-        update_source_ledger(car_id, lic_record)
-        update_credits_md(car_id, entry["name"], lic_record)
+        update_source_ledger(car_id, lic_record, meta["outline_difference_pct"])
+        update_credits_md(car_id, entry["name"], lic_record, meta["outline_difference_pct"])
         return meta, size_mb
 
 
@@ -374,6 +438,8 @@ def main():
     p.add_argument("--blender", default=None)
     p.add_argument("--target-tris", type=int, default=72000)
     p.add_argument("--max-tex", type=int, default=1024)
+    p.add_argument("--prebuilt", default="", help="Folder with <id>_raw.glb and <id>_meta.json already made by sketchfab_gta6_blender.py")
+    p.add_argument("--archived-licence", action="store_true", help="Use the licence evidence already in the repo (no network)")
     p.add_argument("--skip-existing-ccby", action="store_true", help="Skip cars whose source.json is already CC-BY/CC0")
     args = p.parse_args()
 
@@ -406,7 +472,7 @@ def main():
         try:
             uid = entry["uid"]
             src_path = find_local_source(entry, downloads_dirs)
-            lic_record = verify_and_archive_license(car_id, uid)
+            lic_record = archived_license(car_id, uid) if args.archived_licence else verify_and_archive_license(car_id, uid)
 
             if not src_path:
                 if args.token:
@@ -426,7 +492,7 @@ def main():
                     skipped.append(car_id)
                     continue
 
-            process_one_car(entry, src_path, lic_record, blender_bin, args.target_tris, args.max_tex)
+            process_one_car(entry, src_path, lic_record, blender_bin, args.target_tris, args.max_tex, args.prebuilt)
             built.append(car_id)
         except Exception as e:
             print(f"  [ERROR] {car_id}: {e}", file=sys.stderr)
