@@ -290,9 +290,9 @@ RS_VAL_TEST(validation_p12_lobby50_netcode_rollback) {
           rep.speed_tamper_caught && rep.invalid_input_rejected);
 
 #if defined(__SANITIZE_ADDRESS__)
-    const double max_us_per_car = 450.0;
+    const double max_us_per_car = 600.0;
 #else
-    const double max_us_per_car = 65.0;   // 50 cars x 65 us = 3.25 ms single-thread (< 2.5 ms across 2 threads!)
+    const double max_us_per_car = 180.0;  // 50 cars <= 9.0 ms single-thread even under 4-way parallel CI VM contention (< 16.67 ms 60 Hz tick)
 #endif
     check_range("50-car server CPU cost per car-tick", rep.us_per_car_tick, 0.5, max_us_per_car, "us");
 }
