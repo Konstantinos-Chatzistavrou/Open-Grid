@@ -165,7 +165,7 @@ export class NycStreamer {
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGPURenderer, private pw: PhysicsWorld, private camera: THREE.Camera, opts: NycOptions) {
     this.o = {
       base: pubUrl('/assets/nyc/tiles/'), nearLoad: 380, nearKeep: 460, farLoad: 1000, farKeep: 1150, colLoad: 260, colKeep: 330,
-      receiveShadow: true, debug: false, budgetMs: 2.5, fogDensity: 0.0024, treeDensity: 1, ...opts,
+      receiveShadow: true, debug: false, budgetMs: 2.5, fogDensity: 0, treeDensity: 1, ...opts,
     };
     this.o.base = pubUrl(this.o.base);
     this.atm = applyNycAtmosphere(this.scene, this.renderer, { fogDensity: this.o.fogDensity });
@@ -916,8 +916,8 @@ export class NycStreamer {
     this.o.farKeep = isPotato ? 500 : isTouch ? 660 : 1150;
     this.o.nearLoad = isPotato ? 300 : 480;
     this.o.nearKeep = isPotato ? 380 : 600;
-    this.o.fogDensity = isPotato ? 0.0045 : 0.0024;
-    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = this.o.fogDensity;
+    this.o.fogDensity = 0;
+    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = 0;
     if (this.props instanceof NycProps) this.props.treeDensity = isPotato ? 0.4 : 1.0;
     this.sinceSelect = 99;
   }

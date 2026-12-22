@@ -198,8 +198,8 @@ export function createGoldenAtmosphere(
     glowStrength: globalUniform(0.18),
     fogSun: globalUniform(new THREE.Color(0x22181c)),
     fogAway: globalUniform(new THREE.Color(0x14131c)),
-    fogDensity: globalUniform(opts.fogDensity ?? 0.0018),
-    valleyDensity: globalUniform(0.0005),
+    fogDensity: globalUniform(opts.fogDensity ?? 0.0),
+    valleyDensity: globalUniform(0.0),
     valleyBase: globalUniform(-14.0),
     valleyFalloff: globalUniform(1 / 24),
     cloudLit: globalUniform(new THREE.Color(0x2c2128)),
@@ -212,7 +212,7 @@ export function createGoldenAtmosphere(
     ridgeScale: globalUniform(1.0),
     ridgeVis: globalUniform(0.75),
     lightning: globalUniform(0.0),
-    hazeScale: globalUniform(1.0),
+    hazeScale: globalUniform(0.0),
     skyGain: globalUniform(heat ? 1.08 : 1.0),
   };
 
@@ -424,11 +424,15 @@ export function createGoldenAtmosphere(
   scene.backgroundNode = skyNode;
   scene.background = null;
 
-  const fog = new THREE.FogExp2(0x16141e, opts.fogDensity ?? 0.0018);
-  scene.fog = fog;
-  if (opts.enableFogNode !== false) {
+  const fog = new THREE.FogExp2(0x16141e, opts.fogDensity ?? 0.0);
+  const fogActive = (opts.fogDensity ?? 0.0) > 0;
+  scene.fog = fogActive ? fog : null;
+  if (fogActive && opts.enableFogNode === true) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (scene as any).fogNode = fogNode;
+  } else {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (scene as any).fogNode = null;
   }
 
   let hemi = scene.children.find((c) => (c as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight | undefined;
@@ -513,11 +517,10 @@ export function createGoldenAtmosphere(
     }
 
     const isMountain = s.cityId === 'crete' || s.cityId === 'sanfrancisco' || s.cityId === 'lisbon';
-    const baseDensity = s.baseFogDensity ?? fog.density;
-    const keyFog = lerpN(a.fogDensity, b.fogDensity);
-    const mergedFog = isMountain ? Math.min(baseDensity, keyFog * 1.15) : keyFog * 0.72 + baseDensity * 0.28;
-    u.fogDensity.value = mergedFog * (1 + rain * 0.45);
-    u.valleyDensity.value = lerpN(a.valleyDensity, b.valleyDensity) * (isMountain ? 1.25 : 0.65) * (1 + rain * 0.4);
+    const explicitFog = s.baseFogDensity ?? opts.fogDensity ?? 0.0;
+    u.fogDensity.value = explicitFog;
+    u.valleyDensity.value = 0.0;
+    u.hazeScale.value = explicitFog > 0 ? 1.0 : 0.0;
     u.valleyBase.value = s.camera.position.y - (isMountain ? 35 : 16);
 
     u.cloudLit.value.copy(a.cloudLitC).lerp(b.cloudLitC, f).lerp(rainFog, rain * 0.55);

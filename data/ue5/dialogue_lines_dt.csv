@@ -1,4 +1,4 @@
-RowName,Role,Priority,PrimaryText,VariantCount
+---,Role,Priority,PrimaryText,VariantCount
 car_left,Spotter,9,Car left — hold your line.,3
 car_right,Spotter,9,Car right — give them space.,3
 three_wide,Spotter,10,Three wide! Hold the center!,2

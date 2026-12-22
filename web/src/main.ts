@@ -342,17 +342,14 @@ async function main() {
   if (webgpu) {
     // Clustered Forward+ WGSL compute lighting: clusters BOTH 100+ dynamic streetlights (PointLight) and car headlights (SpotLight)
     renderer.lighting = potato
-      ? new ClusteredForwardLighting(128, 12, 7, 12, 12)
-      : new ClusteredForwardLighting(512, 24, 14, 16, 16);
+      ? new ClusteredForwardLighting(128, 12, 7, 12, 20)
+      : new ClusteredForwardLighting(512, 24, 14, 16, 32);
   }
 
   const scene = new THREE.Scene();
-  // Night: very dark but never pure black. The hemisphere fill is the floor of the picture
-  // (silhouettes barely readable, a matte black car or dark wall all but invisible); headlights are
-  // the main light, street lamps leave faint pools. Sky/fog are a hair above black, so distant
-  // shapes fade into a deep blue-black instead of a void.
+  // Pure crisp photorealism: zero distance fog washout (user can still pass ?fog=0.002 for debugging).
   scene.background = new THREE.Color(0x05060c);
-  scene.fog = new THREE.FogExp2(0x05060c, 0.0085);
+  scene.fog = null;
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // placeholder until the city is captured
   scene.environmentIntensity = 0.03;
@@ -1284,7 +1281,7 @@ async function main() {
         base: cityInfo.base,
         surfaces: core.info.surfaces,
         debug: params.get('nycdebug') === '1',
-        fogDensity: num('fog', potato ? 0.0045 : 0.0024),
+        fogDensity: num('fog', 0),
         farLoad: num('far', potato ? 420 : isTouch ? 560 : 1000),
         farKeep: num('farkeep', potato ? 500 : isTouch ? 660 : 1150),
         ...(potato ? { nearLoad: num('near', 300), nearKeep: num('nearkeep', 380), treeDensity: num('trees', 0.4) } : {}),
@@ -3310,7 +3307,7 @@ async function main() {
         base: cityInfo.base,
         surfaces: core.info.surfaces,
         debug: params.get('nycdebug') === '1',
-        fogDensity: num('fog', potato ? 0.0045 : 0.0024),
+        fogDensity: num('fog', 0),
         farLoad: num('far', potato ? 420 : isTouch ? 560 : 1000),
         farKeep: num('farkeep', potato ? 500 : isTouch ? 660 : 1150),
         ...(potato ? { nearLoad: num('near', 300), nearKeep: num('nearkeep', 380), treeDensity: num('trees', 0.4) } : {}),

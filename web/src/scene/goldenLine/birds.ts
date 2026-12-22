@@ -158,17 +158,14 @@ export function createGoldenBirds(scene: THREE.Scene, seed = 2718): GoldenBirdsH
   });
   material.positionNode = turned.add(iPos.xyz).add(stroke);
 
-  const atm = getGoldenAtmosphere();
   const fromAbove = varying(smoothstep(-0.05, 0.4, normalize(toBird.negate()).y), 'vOGBirdAbove');
   const plumage = varying(iDir.w, 'vOGBirdTint');
-  const hazeCol = atm ? atm.hazeColor(toBird.div(away)) : vec3(0.72, 0.68, 0.64);
-  const veil = varying(vec4(hazeCol, smoothstep(80, 450, away).mul(0.24).add(0.03)), 'vOGBirdVeil');
   const shows = varying(
     smoothstep(2.0, 4.2, across).mul(mix(float(0.84), float(0.96), smoothstep(4, 12, across))).mul(iWing.w),
     'vOGBirdShows',
   );
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const birdCol: any = mix(tone.mul(plumage).add(skyTone.mul(fromAbove)), veil.rgb, veil.a);
+  const birdCol: any = tone.mul(plumage).add(skyTone.mul(fromAbove));
   material.colorNode = vec4(birdCol, shows);
 
   const mesh = new THREE.Mesh(geometry, material);

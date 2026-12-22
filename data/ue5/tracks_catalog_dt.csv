@@ -1,4 +1,4 @@
-RowName,DisplayName,Category,Track3DPath,LengthM,ElevationReliefM,MaxBankDeg,MaxGradeDeg,AsphaltClass,DefaultWeather,DefaultTimeOfDay
+---,DisplayName,Category,Track3DPath,LengthM,ElevationReliefM,MaxBankDeg,MaxGradeDeg,AsphaltClass,DefaultWeather,DefaultTimeOfDay
 spa,Circuit de Spa-Francorchamps 3D,GP_Circuit,tracks_3d/spa.track3d.json,7000.1,90.0,4.44,10.42,SMA13_StoneMastic,Overcast,15:30
 brands_hatch,Brands Hatch GP 3D,GP_Circuit,tracks_3d/brands_hatch.track3d.json,3904.5,22.5,5.5,5.46,AC13_Dense,Cloudy,14:00
 monza,Autodromo Nazionale Monza 3D,GP_Circuit,tracks_3d/monza.track3d.json,5790.2,7.5,3.99,0.49,SMA13_StoneMastic,Clear,16:30

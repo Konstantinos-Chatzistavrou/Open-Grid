@@ -27,10 +27,10 @@ export function applyNycAtmosphere(scene: THREE.Scene, renderer?: THREE.WebGPURe
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
   const heat = q?.get('look') === 'heat';
   const potato = q?.get('quality') === 'potato' || !isWebGPU;
-  const enableFogNode = opts.enableFogNode ?? !potato;
+  const enableFogNode = opts.enableFogNode ?? false;
 
   const golden = createGoldenAtmosphere(scene, {
-    fogDensity: opts.fogDensity ?? 0.0018,
+    fogDensity: opts.fogDensity ?? 0.0,
     heat,
     enableFogNode,
   });

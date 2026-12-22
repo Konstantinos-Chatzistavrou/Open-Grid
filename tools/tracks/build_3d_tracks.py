@@ -310,7 +310,7 @@ def finalize_track3d(
     }
     out_path.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
     return {
-        "RowName": key,
+        "---": key,
         "DisplayName": name,
         "Category": category,
         "Track3DPath": f"tracks_3d/{key}.track3d.json",
@@ -417,7 +417,7 @@ def main() -> int:
 
     UE5_DT_PATH.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = [
-        "RowName", "DisplayName", "Category", "Track3DPath",
+        "---", "DisplayName", "Category", "Track3DPath",
         "LengthM", "ElevationReliefM", "MaxBankDeg", "MaxGradeDeg",
         "AsphaltClass", "DefaultWeather", "DefaultTimeOfDay",
     ]
@@ -428,7 +428,7 @@ def main() -> int:
 
     print(f"Built {len(rows)} 3D tracks -> data/tracks_3d/ and exported UE 5.8 DataTable {UE5_DT_PATH.relative_to(REPO_ROOT)}")
     for r in rows[:10]:
-        print(f"  {r['RowName']:22s} | {r['Category']:17s} | len={r['LengthM']:6.1f}m | relief={r['ElevationReliefM']:5.1f}m | bank={r['MaxBankDeg']:4.1f}deg")
+        print(f"  {r['---']:22s} | {r['Category']:17s} | len={r['LengthM']:6.1f}m | relief={r['ElevationReliefM']:5.1f}m | bank={r['MaxBankDeg']:4.1f}deg")
     print(f"  ... ({len(rows) - 10} more city 3D tracks exported)")
     return 0
 

@@ -253,10 +253,10 @@ def main() -> int:
     # Export UE 5.8 DataTable CSVs
     write_csv(
         "campaign_chapters_dt.csv",
-        ["RowName", "Act", "Order", "Title", "CityOrTrack", "Track3DId", "Discipline", "Laps", "Weather", "TimeOfDay", "RequiredChapterId", "MinRep", "BossId", "PinkSlip", "RewardCredits", "RewardRep", "Briefing"],
+        ["---", "Act", "Order", "Title", "CityOrTrack", "Track3DId", "Discipline", "Laps", "Weather", "TimeOfDay", "RequiredChapterId", "MinRep", "BossId", "PinkSlip", "RewardCredits", "RewardRep", "Briefing"],
         [
             {
-                "RowName": c["id"], "Act": c["act"], "Order": c["order"], "Title": c["title"],
+                "---": c["id"], "Act": c["act"], "Order": c["order"], "Title": c["title"],
                 "CityOrTrack": c["city_or_track"], "Track3DId": c["track3d_id"], "Discipline": c["discipline"],
                 "Laps": c["laps"], "Weather": c["weather"], "TimeOfDay": c["time_of_day"],
                 "RequiredChapterId": c["required_chapter_id"], "MinRep": c["min_rep"], "BossId": c["boss_id"],
@@ -268,10 +268,10 @@ def main() -> int:
     )
     write_csv(
         "rival_bosses_dt.csv",
-        ["RowName", "Name", "Crew", "Act", "CarId", "LiveryId", "Skill", "Aggression", "UnlockRewardCar", "RewardCredits", "RewardRep", "IntroLine", "DefeatLine"],
+        ["---", "Name", "Crew", "Act", "CarId", "LiveryId", "Skill", "Aggression", "UnlockRewardCar", "RewardCredits", "RewardRep", "IntroLine", "DefeatLine"],
         [
             {
-                "RowName": b["id"], "Name": b["name"], "Crew": b["crew"], "Act": b["act"],
+                "---": b["id"], "Name": b["name"], "Crew": b["crew"], "Act": b["act"],
                 "CarId": b["car_id"], "LiveryId": b["livery_id"], "Skill": b["skill"],
                 "Aggression": b["aggression"], "UnlockRewardCar": b["unlock_reward_car"],
                 "RewardCredits": b["reward_credits"], "RewardRep": b["reward_rep"],
@@ -282,33 +282,33 @@ def main() -> int:
     )
     write_csv(
         "dialogue_lines_dt.csv",
-        ["RowName", "Role", "Priority", "PrimaryText", "VariantCount"],
+        ["---", "Role", "Priority", "PrimaryText", "VariantCount"],
         [
-            {"RowName": d["key"], "Role": d["role"], "Priority": d["priority"], "PrimaryText": d["variants"][0], "VariantCount": len(d["variants"])}
+            {"---": d["key"], "Role": d["role"], "Priority": d["priority"], "PrimaryText": d["variants"][0], "VariantCount": len(d["variants"])}
             for d in dlg_doc["lines"]
         ],
     )
     write_csv(
         "upgrades_shop_dt.csv",
-        ["RowName", "Category", "DisplayName", "Stage", "PriceCr", "DeltaSummary"],
+        ["---", "Category", "DisplayName", "Stage", "PriceCr", "DeltaSummary"],
         [
-            {"RowName": p["id"], "Category": p["category"], "DisplayName": p["name"], "Stage": p["stage"], "PriceCr": p["price_cr"], "DeltaSummary": p["delta_summary"]}
+            {"---": p["id"], "Category": p["category"], "DisplayName": p["name"], "Stage": p["stage"], "PriceCr": p["price_cr"], "DeltaSummary": p["delta_summary"]}
             for p in parts_doc["parts"]
         ],
     )
     write_csv(
         "livery_presets_dt.csv",
-        ["RowName", "DisplayName", "Finish", "PrimaryHex", "SecondaryHex", "Metallic", "Roughness", "Clearcoat"],
+        ["---", "DisplayName", "Finish", "PrimaryHex", "SecondaryHex", "Metallic", "Roughness", "Clearcoat"],
         [
-            {"RowName": l["id"], "DisplayName": l["name"], "Finish": l["finish"], "PrimaryHex": l["primary_hex"], "SecondaryHex": l["secondary_hex"], "Metallic": l["metallic"], "Roughness": l["roughness"], "Clearcoat": l["clearcoat"]}
+            {"---": l["id"], "DisplayName": l["name"], "Finish": l["finish"], "PrimaryHex": l["primary_hex"], "SecondaryHex": l["secondary_hex"], "Metallic": l["metallic"], "Roughness": l["roughness"], "Clearcoat": l["clearcoat"]}
             for l in liv_doc["presets"]
         ],
     )
     write_csv(
         "city_districts_dt.csv",
-        ["RowName", "City", "District", "SpeedLimitKmh", "RushTraffic", "MidnightTraffic", "PoliceTier", "SpeedTrapKmh", "DriftZonePts"],
+        ["---", "City", "District", "SpeedLimitKmh", "RushTraffic", "MidnightTraffic", "PoliceTier", "SpeedTrapKmh", "DriftZonePts"],
         [
-            {"RowName": d["id"], "City": d["city"], "District": d["district"], "SpeedLimitKmh": d["speed_limit_kmh"], "RushTraffic": d["rush_hour_traffic_density"], "MidnightTraffic": d["midnight_traffic_density"], "PoliceTier": d["police_patrol_tier"], "SpeedTrapKmh": d["speed_trap_target_kmh"], "DriftZonePts": d["drift_zone_target_pts"]}
+            {"---": d["id"], "City": d["city"], "District": d["district"], "SpeedLimitKmh": d["speed_limit_kmh"], "RushTraffic": d["rush_hour_traffic_density"], "MidnightTraffic": d["midnight_traffic_density"], "PoliceTier": d["police_patrol_tier"], "SpeedTrapKmh": d["speed_trap_target_kmh"], "DriftZonePts": d["drift_zone_target_pts"]}
             for d in dist_doc["cities"]
         ],
     )

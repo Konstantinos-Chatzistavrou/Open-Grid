@@ -1,4 +1,4 @@
-RowName,Name,Crew,Act,CarId,LiveryId,Skill,Aggression,UnlockRewardCar,RewardCredits,RewardRep,IntroLine,DefeatLine
+---,Name,Crew,Act,CarId,LiveryId,Skill,Aggression,UnlockRewardCar,RewardCredits,RewardRep,IntroLine,DefeatLine
 boss_kuro,Kuro Takahashi,Wangan Ghosts,1,kaze_kurogane,midnight_purple_pearl,0.9,0.65,kaze_kurogane_re,18000,600,Everyone talks fast at Daikoku. Let's see if your chassis survives the C1 rain.,Respect. Take the keys and tell Tokyo who owns the inner loop.
 boss_vex,Vex Morales,Midtown Syndicate,1,hayate,nyc_satin_bronze,0.92,0.8,hayate,22000,700,Manhattan eats traction control for breakfast. Keep up or stay on the curb.,"Alright rookie, you earned a seat at the Midtown table."
 boss_sora,Sora Lindqvist,Bay Crest Runners,2,kaze_ryujin,bay_teal_flake,0.93,0.72,kaze_ryujin,28000,850,San Francisco hills unload your front axle at the crest. Brake late and you're airborne.,Cleanest line I've seen up Nob Hill all year.
