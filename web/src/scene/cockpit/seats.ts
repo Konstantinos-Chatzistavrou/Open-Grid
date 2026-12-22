@@ -56,8 +56,8 @@ export function seatInto(K: Kit, id: string, at: V3, s = 1) {
   const P = (x: number, y: number, z: number): V3 => [at[0] + x * s, at[1] + y * s, at[2] + z * s];
   // piping along both bolster crowns
   for (const e of [-1, 1]) { const c = e < 0 ? 1 : COLS - 2; K.add('multi', tube(rows.slice(4, M - 5).filter((_, i) => i % 2 === 0).map((r) => P(r[c][0], r[c][1] + 0.001, r[c][2])), 0.0022, 5), { fin: FIN.black }); }
-  if (p.headrest) { const top = p.st[p.st.length - 1]; for (const e of [-1, 1]) K.add('multi', tube([P(e * 0.055, top.y - 0.03, top.z - 0.02), P(e * 0.055, top.y + 0.10, top.z - 0.035)], 0.006 * s, 8), { fin: FIN.chrome });
-    const f: V3[] = [-0.125, -0.115, -0.07, 0, 0.07, 0.115, 0.125].map((x) => P(x, top.y + 0.135, top.z - 0.012 - Math.abs(x) * 0.06)); K.add('soft', sweep(f, (t) => { const k = Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(t * 2 - 1), 5))); return ring(0.044 * k * s, 0.075 * k * s, 16); }, { up: [0, 0, 1] })); }
+  if (p.headrest) { const top = p.st[p.st.length - 1]; for (const e of [-1, 1]) K.add('multi', tube([P(e * 0.055, top.y - 0.03, top.z - 0.02), P(e * 0.055, top.y + 0.07, top.z - 0.030)], 0.006 * s, 8), { fin: FIN.chrome });
+    const f: V3[] = [-0.125, -0.115, -0.07, 0, 0.07, 0.115, 0.125].map((x) => P(x, top.y + 0.088, top.z - 0.012 - Math.abs(x) * 0.06)); K.add('soft', sweep(f, (t) => { const k = Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(t * 2 - 1), 5))); return ring(0.044 * k * s, 0.075 * k * s, 16); }, { up: [0, 0, 1] })); }
   if (p.slots) for (const e of [-1, 1]) for (const [y, w, x] of [[0.525, 0.048, 0.092], [0.10, 0.05, 0.165]]) K.add('multi', rbox(w * s, 0.022 * s, 0.014 * s, 0.008), { fin: FIN.gloss, pos: P(e * x, y, -0.139 - (y + 0.03) * 0.235 + 0.012), rot: [0.23, Math.PI * 0, 0] });
   if (p.rails) { for (const e of [-1, 1]) K.add('multi', rbox(0.03 * s, 0.022 * s, 0.46 * s, 0.003), { fin: FIN.dark, pos: P(e * 0.19, -0.185, 0.12) }); K.add('multi', rbox(0.40 * s, 0.05 * s, 0.36 * s, 0.01), { fin: FIN.plastic, pos: P(0, -0.152, 0.12) }); }
 }

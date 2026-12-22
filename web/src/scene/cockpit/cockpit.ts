@@ -13,6 +13,7 @@ import { Space, buildCabin, buildCage, hips, type CabinParts, type CockpitCfg } 
 import { buildHanger, buildMirror, buildPedals, buildShifter, buildToy, type Lever, type Pedals } from './controls';
 import { Cluster, FACTORY_GAUGES, Pod, ShiftLights } from './gauges';
 import { Kit, type V3 } from './kit';
+import { doorTrim, lineShell } from './shell';
 import { CabinMaterials, installTint, type Tint } from './materials';
 import { harnessInto, seatInto } from './seats';
 import { FACTORY_WHEEL, STEERING, buildWheel, type BuiltWheel } from './steering';
@@ -51,7 +52,7 @@ export class Cockpit {
   private lever: Lever | null = null; private pedals: Pedals | null = null; private mirror: THREE.Group | null = null; private hanger: THREE.Group | null = null; private toy: ReturnType<typeof buildToy> = null; private stars: THREE.Points | null = null;
   private keys: Record<string, string> = {}; private angle = 0; private cur: Cabin = defaultCabin(); private gearAt = -1e9; private lastGear = 0; private sw = new THREE.Vector2(); private swV = new THREE.Vector2(); private bobX = 0; private bobV = 0; private leverPos = new THREE.Vector2();
   static mirrorTex = texture(new THREE.DataTexture(new Uint8Array([40, 44, 50, 255]), 1, 1)); static mirrorOn = uniform(0); private static glass: THREE.MeshBasicNodeMaterial | null = null;
-  static get mirrorGlass() { if (!this.glass) { (this.mirrorTex.value as THREE.Texture).needsUpdate = true; const m = new THREE.MeshBasicNodeMaterial({ name: 'cabin_mirror' }), p = uv(); m.colorNode = mix(vec3(0.05, 0.055, 0.065).mul(p.y.mul(0.8).add(0.4)), (this.mirrorTex.sample(vec2(float(1).sub(p.x), p.y.oneMinus())) as unknown as THREE.Node<'vec4'>).rgb.mul(0.92), this.mirrorOn); this.glass = m; } return this.glass; }
+  static get mirrorGlass() { if (!this.glass) { (this.mirrorTex.value as THREE.Texture).needsUpdate = true; const m = new THREE.MeshBasicNodeMaterial({ reflectivity: 0, name: 'cabin_mirror' }), p = uv(); m.colorNode = mix(vec3(0.05, 0.055, 0.065).mul(p.y.mul(0.8).add(0.4)), (this.mirrorTex.sample(vec2(float(1).sub(p.x), p.y.oneMinus())) as unknown as THREE.Node<'vec4'>).rgb.mul(0.92), this.mirrorOn); this.glass = m; } return this.glass; }
 
   constructor(readonly model: THREE.Object3D, readonly cfg: CockpitCfg, readonly id: string, private driver: Driver, private panels: ModularCarPanels, scale: number, private redline = 7500, private fuelMax = 40) {
     this.root.name = 'wheel_driver_cockpit'; this.space = new Space(cfg); this.eye.set(...cfg.eye); this.nav = cfg.nav; model.add(this.root);
@@ -82,7 +83,8 @@ export class Cockpit {
 
     if (this.changed('cabin', style)) {
       dispose(this.cabin); this.doorCards.forEach(dispose); this.doorCards = []; this.cabin = null; this.at = null;
-      if (style) { const K = new Kit(), D: [Kit, Kit] = [new Kit(), new Kit()]; this.at = buildCabin(K, D, S, style); this.cabin = K.build(M.slots, 'cabin'); this.root.add(this.cabin); this.freeze(this.cabin);
+      if (style) { const K = new Kit(), D: [Kit, Kit] = [new Kit(), new Kit()]; const w = this.cfg.wheel.c, inner = this.panels.whileShut(() => doorTrim(this.model, [this.panels.doorLPivot, this.panels.doorRPivot], w[2] - 1.15, w[2] + 0.62, S.floor - 0.02, this.cfg.roof));
+        this.at = buildCabin(K, D, S, style, inner); this.cabin = K.build(M.slots, 'cabin'); this.root.add(this.cabin); this.freeze(this.cabin);
         this.doorCards = D.map((k, i) => { const g = k.build(M.slots, 'door_card'), piv = i ? this.panels.doorRPivot : this.panels.doorLPivot, r = i ? this.panels.doorRRest : this.panels.doorLRest; g.position.copy(r).negate(); piv.add(g); this.freeze(g); return g; }); }
       for (const o of this.stock.interior) o.visible = !style; for (const o of this.liners) o.visible = !style;
       this.nav = this.at?.nav ?? this.cfg.nav; this.onNav?.(this.nav);
@@ -95,7 +97,7 @@ export class Cockpit {
     const wid = c.wheel === 'stock' ? FACTORY_WHEEL[this.id] ?? 'sw-gt' : c.wheel; this.wheelId = wid;
     if (this.changed('wheel', wid, c.wheelSize, c.mark, c.stitch)) {
       dispose(this.wheel?.group ?? null); dispose(this.screen?.group ?? null); this.screen = null; this.wheel = buildWheel(wid, M, c.wheelSize, c.mark, c.stitch, this.leds.mat); this.spin.add(this.wheel.group);
-      if (STEERING[wid].hub === 'race') { this.screen = new Cluster(0.092, 0.046, M, false, false); this.screen.group.position.set(0, 0.014, STEERING[wid].shape === 'gt3' ? 0.0062 : 0.0082); this.wheel.group.add(this.screen.group); this.keys.dials = ''; } this.freeze(this.wheel.group);
+      if (STEERING[wid].hub === 'race') { this.screen = new Cluster(0.092, 0.046, M, false, false); this.screen.group.position.set(0, 0.014, STEERING[wid].shape === 'gt3' ? 0.0084 : 0.0104); this.wheel.group.add(this.screen.group); this.keys.dials = ''; } this.freeze(this.wheel.group);
     }
     const gid = c.gauges === 'stock' ? FACTORY_GAUGES[this.id] ?? 'gg-sport' : c.gauges, cl = this.at?.cluster ?? this.cfg.cluster, info = { redline: this.redline, mph: this.view.mph };
     if (this.changed('dials', gid, c.gaugeColor, this.view.mph, this.redline, cl.c.join())) { face(this.cluster.group, cl.c, cl.n); this.cluster.set(gid, c.gaugeColor, info); this.screen?.set('gg-race', c.gaugeColor, info); this.freeze(this.cluster.group, this.cluster.moving()); if (this.screen) this.freeze(this.screen.group); }
@@ -104,11 +106,14 @@ export class Cockpit {
     const sh = c.shifter === 'stock' ? (style === 'race' ? 'sequential' : style === 'street' ? 'manual' : 'none') : c.shifter, hx = Math.sign(this.cfg.wheel.c[0]) || 1;
     if (this.changed('shift', sh, c.knob, c.knobColor, style)) { dispose(this.lever?.group ?? null); this.lever = buildShifter(sh, c.knob, c.knobColor, M, hx); if (this.lever) { const w = this.cfg.wheel.c, p: V3 = this.at?.shifter ?? [w[0] - hx * Math.max(0.26, Math.abs(w[0]) - 0.02), Math.max(S.floor + 0.24, w[1] - 0.30), w[2] - 0.08]; this.lever.group.position.set(...p); this.root.add(this.lever.group); this.freeze(this.lever.group, [this.lever.stick, this.lever.brake!]); } }
     if (this.changed('pedals', c.pedals, sh)) { dispose(this.pedals?.group ?? null); const p = buildPedals(c.pedals, M, ['manual', 'short', 'gated', 'sequential', 'rally'].includes(sh)); p.group.position.set(this.cfg.wheel.c[0], S.floor, Math.min(this.cfg.wheel.c[2] + 0.42, S.z[0] - 0.12)); this.root.add(p.group); this.freeze(p.group, [p.throttle, p.brake, ...(p.clutch ? [p.clutch] : [])]); this.pedals = p; }
-    if (this.changed('mirror', c.mirror, c.hanger, style)) { dispose(this.mirror); dispose(this.hanger); this.mirror = this.hanger = null; const p = this.at?.mirror ?? this.cfg.mirror ?? ([0, this.cfg.roof - 0.085, this.eye.z + 0.42] as V3), n: V3 = [(this.eye.x - p[0]) * 0.5, (this.eye.y - p[1]) * 0.5, -0.6];
+    if (this.changed('mirror', c.mirror, c.hanger, style)) { dispose(this.mirror); dispose(this.hanger); this.mirror = this.hanger = null; const p = [...(this.at?.mirror ?? this.cfg.mirror ?? [0, this.cfg.roof - 0.085, this.eye.z + 0.46])] as V3; { const z = this.eye.z + 0.46; if (p[2] < z) { p[2] = z; p[1] = Math.max(this.eye.y + 0.005, Math.min(p[1], S.top(z) - 0.075)); } } const n: V3 = [(this.eye.x - p[0]) * 0.5, (this.eye.y - p[1]) * 0.5, -0.6];
       if (c.mirror !== 'none') { this.mirror = buildMirror(c.mirror, M, Cockpit.mirrorGlass); face(this.mirror, p, n); this.root.add(this.mirror); this.freeze(this.mirror); } this.hanger = buildHanger(c.hanger, M); if (this.hanger) { this.hanger.position.set(p[0], p[1] - 0.022, p[2] + 0.018); this.hanger.rotation.order = 'XZY'; this.root.add(this.hanger); this.freeze(this.hanger, [this.hanger]); } }
     if (this.changed('toy', c.toy, style)) { dispose(this.toy?.group ?? null); this.toy = buildToy(c.toy, M); if (this.toy) { const n = this.cfg.nav, p: V3 = this.at?.toy ?? (n ? [n.c[0] - hx * 0.24, n.c[1] - 0.05, n.c[2] + 0.06] : [0, this.cfg.cluster.c[1] + 0.06, this.cfg.cluster.c[2] + 0.1]); this.toy.group.position.set(...p); this.root.add(this.toy.group); this.freeze(this.toy.group, this.toy.bob ? [this.toy.bob] : []); } }
     if (this.changed('stars', c.stars)) { if (this.stars) { this.stars.geometry.dispose(); this.stars.removeFromParent(); this.stars = null; } if (c.stars) this.stars = this.makeStars(); }
   }
+  private backs: THREE.Mesh[] = [];
+  /** once the car's meshes are final: the inside of its panels */
+  line() { this.backs = lineShell(this.model, this.mats.shell, PROP_DETAIL_LAYER); }
   /** fibre-optic points in the headliner */
   private makeStars() {
     const P: number[] = []; let s = 11; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 900 && P.length < 900; i++) { const z = this.eye.z + 0.42 - r() * 1.1, x = (r() * 2 - 1) * 0.52, y = this.space.top(z) - 0.020; if (y < this.eye.y + 0.05 || Math.abs(x) > this.space.w(z, y - 0.07) - 0.03) continue; P.push(x, y - 0.05 * Math.pow(Math.abs(x) / 0.6, 5), z); }
@@ -117,6 +122,7 @@ export class Cockpit {
 
   private hp = [new THREE.Vector3(), new THREE.Vector3()]; private rimAt = [0, 1].map(() => ({ along: new THREE.Vector3(), out: new THREE.Vector3() })); private v = new THREE.Vector3(); private kn = new THREE.Vector3();
   update(out: Float64Array, dt: number, now: number, on = true) {
+    if (this.backs.length && this.backs[0].visible !== this.view.seated) for (const b of this.backs) b.visible = this.view.seated;
     const V = this.view, info = { redline: this.redline, mph: V.mph }, st = Math.max(-1, Math.min(1, out[OUT.steer] || 0)), range = (V.range || 540) * Math.PI / 360;
     this.angle += (st * range - this.angle) * Math.min(1, dt * 30); this.spin.rotation.z = this.angle; this.col.visible = !V.seated || V.wheel; this.driver.setView(V.seated, V.arms && V.wheel);
     if (this.keys.mph !== String(V.mph)) { this.keys.mph = String(V.mph); this.apply(this.cur); }

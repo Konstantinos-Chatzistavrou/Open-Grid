@@ -167,7 +167,7 @@ export class Driver {
     const th = [[0.024, 0.018, 0.028], [0.006, 0.028, 0.044], [-0.014, 0.022, 0.054]].map(([x, y, z]) => new THREE.Vector3(x, y, z)); add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(th), 8, 0.0115, 8));
     const cuff = add(new THREE.CylinderGeometry(0.036, 0.031, 0.05, 12)); cuff.position.set(0.045, 0.022, -0.030); cuff.rotation.z = -1.1;
     if (side < 0) g.userData.mirror = true;
-    g.updateMatrixWorld(true); mergeStaticMeshes(g, []); return g;
+    g.updateMatrixWorld(true); mergeStaticMeshes(g, []); g.scale.setScalar(0.88); return g;
   }
   private t1 = new THREE.Vector3(); private t2 = new THREE.Vector3(); private t3 = new THREE.Vector3(); private el = new THREE.Vector3(); private hm = new THREE.Matrix4();
   /**

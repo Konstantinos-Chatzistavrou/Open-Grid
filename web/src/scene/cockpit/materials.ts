@@ -8,7 +8,7 @@ const rgb = (u: unknown) => u as THREE.Node<'vec3'>;
 type Tex = { map: THREE.Texture; normal: THREE.Texture; rough: number; sheen: number; metal?: number; coat?: number; size: number };
 const N = 256;
 let seed = 7;
-const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const wrap = (i: number) => ((i % N) + N) % N;
 
 function noise(cells: number) { const g = new Float32Array(cells * cells).map(rnd); return (x: number, y: number) => { const fx = (x / N) * cells, fy = (y / N) * cells, a = Math.floor(fx), b = Math.floor(fy), s = (t: number) => t * t * (3 - 2 * t), u = s(fx - a), w = s(fy - b), at = (i: number, j: number) => g[(j % cells) * cells + (i % cells)]; return at(a, b) * (1 - u) * (1 - w) + at(a + 1, b) * u * (1 - w) + at(a, b + 1) * (1 - u) * w + at(a + 1, b + 1) * u * w; }; }
@@ -21,13 +21,13 @@ function cells(n: number) {
 }
 /** height (and shade) per texel to a colour and a normal map; `size`: metres one tile covers */
 function make(h: (x: number, y: number) => number, bump: number, shade: (x: number, y: number, h: number) => [number, number, number] | number, o: { rough: number; sheen?: number; metal?: number; coat?: number; size: number }): Tex {
-  const H = new Float32Array(N * N), c = new Uint8Array(N * N * 4), n = new Uint8Array(N * N * 4);
+  const H = new Float32Array(N * N), c = new Uint8ClampedArray(N * N * 4), n = new Uint8ClampedArray(N * N * 4);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) H[y * N + x] = h(x, y);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = (y * N + x) * 4, s = shade(x, y, H[y * N + x]), [r, g, b] = typeof s === 'number' ? [s, s, s] : s; c[i] = r * 255; c[i + 1] = g * 255; c[i + 2] = b * 255; c[i + 3] = 255;
     const dx = (H[y * N + wrap(x + 1)] - H[y * N + wrap(x - 1)]) * bump, dy = (H[wrap(y + 1) * N + x] - H[wrap(y - 1) * N + x]) * bump, l = Math.hypot(dx, dy, 1); n[i] = (-dx / l * 0.5 + 0.5) * 255; n[i + 1] = (-dy / l * 0.5 + 0.5) * 255; n[i + 2] = (1 / l * 0.5 + 0.5) * 255; n[i + 3] = 255;
   }
-  const t = (d: Uint8Array, srgb: boolean) => { const k = new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, N, N, THREE.RGBAFormat); k.wrapS = k.wrapT = THREE.RepeatWrapping; k.generateMipmaps = true; k.minFilter = THREE.LinearMipmapLinearFilter; k.magFilter = THREE.LinearFilter; k.anisotropy = 4; if (srgb) k.colorSpace = THREE.SRGBColorSpace; k.needsUpdate = true; return k; };
+  const t = (d: Uint8ClampedArray, srgb: boolean) => { const k = new THREE.DataTexture(new Uint8Array(d.buffer as ArrayBuffer), N, N, THREE.RGBAFormat); k.wrapS = k.wrapT = THREE.RepeatWrapping; k.generateMipmaps = true; k.minFilter = THREE.LinearMipmapLinearFilter; k.magFilter = THREE.LinearFilter; k.anisotropy = 4; if (srgb) k.colorSpace = THREE.SRGBColorSpace; k.needsUpdate = true; return k; };
   return { map: t(c, true), normal: t(n, false), rough: o.rough, sheen: o.sheen ?? 0, metal: o.metal, coat: o.coat, size: o.size };
 }
 const tri = (t: number) => Math.abs((((t % 1) + 1) % 1) * 2 - 1);
@@ -79,6 +79,7 @@ export class CabinMaterials {
   readonly trim = new Surface('cabin_trim', 'carbon', '#ffffff');
   readonly carpet = new Surface('cabin_carpet', 'carpet', '#141416');
   readonly lining = new Surface('cabin_lining', 'suede', '#1c1c20');
+  readonly shell = new THREE.MeshStandardNodeMaterial({ name: 'cabin_shell', color: 0x16171a, roughness: 0.95, side: THREE.BackSide });
   readonly multi: THREE.MeshPhysicalNodeMaterial;
   readonly glow: THREE.MeshBasicNodeMaterial;
   readonly glowColor = uniform(new THREE.Color(0x000000));
@@ -86,7 +87,7 @@ export class CabinMaterials {
   constructor() {
     const m = new THREE.MeshPhysicalNodeMaterial({ name: 'cabin_multi', side: THREE.DoubleSide }), mr = attribute('mr', 'vec2') as unknown as THREE.Node<'vec2'>;
     m.colorNode = attribute('tone', 'vec3') as unknown as THREE.Node<'vec3'>; m.metalnessNode = mr.x; m.roughnessNode = mr.y; m.envMapIntensity = 1.15; this.multi = m;
-    this.glow = new THREE.MeshBasicNodeMaterial({ name: 'cabin_glow', toneMapped: false }); this.glow.colorNode = rgb(this.glowColor).mul(this.glowAmt);
+    this.glow = new THREE.MeshBasicNodeMaterial({ reflectivity: 0, name: 'cabin_glow', toneMapped: false }); this.glow.colorNode = rgb(this.glowColor).mul(this.glowAmt);
   }
   get slots(): Record<Slot, THREE.Material> { return { multi: this.multi, soft: this.soft.mat, soft2: this.soft2.mat, grip: this.grip.mat, trim: this.trim.mat, carpet: this.carpet.mat, glow: this.glow, lining: this.lining.mat }; }
 }

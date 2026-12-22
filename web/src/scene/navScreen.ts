@@ -62,7 +62,7 @@ export function createNavScreen(canvas: HTMLCanvasElement): NavScreen {
   tex.anisotropy = 8;
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(SW, SH),
-    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(1.35, 1.35, 1.35) }),
+    new THREE.MeshBasicMaterial({ reflectivity: 0, map: tex, toneMapped: false, color: new THREE.Color(1.35, 1.35, 1.35) }),
   );
   screen.name = 'nav_screen_glass';
   screen.position.z = 0.0088;

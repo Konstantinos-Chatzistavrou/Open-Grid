@@ -8,19 +8,23 @@ export interface Env { z: number[]; y: number[]; hw: number[][]; top: number[]; 
 export interface CockpitCfg {
   cabin: 'stock' | 'built'; wheel: { c: V3; n: V3; r: number }; eye: V3; cluster: { c: V3; n: V3; w: number; h: number }; roof: number;
   seats: string[]; nav: { c: V3; n: V3 } | null; mirror: V3 | null; env: Env;
+  /** bodywork that reaches in over the door tops at this height: covered by a padded roll whose inner edge is at x */
+  coaming?: { x: number; y: number };
 }
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
 /** smoothed look-ups into the measured cabin */
 export class Space {
-  readonly z: number[]; private hw: number[][]; private topL: number[]; readonly floor: number; readonly belt: number;
+  readonly z: number[]; private hw: number[][]; private topL: number[]; private open: boolean[]; readonly floor: number; readonly belt: number;
   constructor(readonly c: CockpitCfg) {
     const e = c.env, Z = e.z.length, Y = e.y.length; this.z = e.z;
     // open or empty cells take their neighbour's width: glass and gaps do not end the cabin
     const raw = e.hw.map((r) => { const o = [...r]; let last = 0.60; for (let j = 0; j < Y; j++) { if (o[j] > 2 || (o[j] < 0.25 && e.y[j] < c.eye[1] - 0.1)) o[j] = last; else last = o[j]; } return o; });
     const med = (a: number[]) => a.sort((p, q) => p - q)[Math.floor(a.length / 2)];
     this.hw = raw.map((r, i) => r.map((_, j) => clamp(med([-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => raw[clamp(i + a, 0, Z - 1)][clamp(j + b, 0, Y - 1)]))), 0.0, 0.85)));
-    this.topL = e.top.map((_, i) => med([-1, 0, 1].map((a) => e.top[clamp(i + a, 0, Z - 1)])));
+    // roof line; where the ray met nothing the car is open or glazed: no headliner there, and the line runs on between its neighbours
+    const T = e.top.map((t) => (t < 2 ? t : NaN)); this.open = T.map((t) => Number.isNaN(t)); const fill = T.map((t, i) => { if (!Number.isNaN(t)) return t; let a = i, b = i; while (a >= 0 && Number.isNaN(T[a])) a--; while (b < Z && Number.isNaN(T[b])) b++; return a < 0 && b >= Z ? c.roof : a < 0 ? T[b] : b >= Z ? T[a] : T[a] + (T[b] - T[a]) * ((i - a) / (b - a)); });
+    this.topL = fill.map((_, i) => med([-1, 0, 1].map((a) => fill[clamp(i + a, 0, Z - 1)])));
     const near = e.floor.filter((_, i) => Math.abs(e.z[i] - c.wheel.c[2]) < 0.8); this.floor = Math.max(0.10, med([...near])) + 0.012;
     // the beltline at the driver's shoulder: the first height at which the side is glass
     let b = c.eye[1] - 0.20; const i = this.iz(c.eye[2] + 0.15); for (let j = 0; j < Y; j++) if (e.y[j] > c.eye[1] - 0.42 && e.hw[i][j] > 2) { b = e.y[j]; break; } this.belt = clamp(b, c.eye[1] - 0.36, c.eye[1] - 0.12);
@@ -29,6 +33,8 @@ export class Space {
   private at(z: number): [number, number, number] { const Z = this.z; for (let i = 0; i < Z.length - 1; i++) if ((Z[i] - z) * (Z[i + 1] - z) <= 0) return [i, i + 1, (z - Z[i]) / (Z[i + 1] - Z[i] || 1)]; return Math.abs(z - Z[0]) < Math.abs(z - Z[Z.length - 1]) ? [0, 0, 0] : [Z.length - 1, Z.length - 1, 0]; }
   /** inner half width at a height, `m` away from the skin */
   w(z: number, y: number, m = 0.012) { const [a, b, t] = this.at(z), Y = this.c.env.y, f = clamp((y - Y[0]) / (Y[1] - Y[0]), 0, Y.length - 1.001), j = Math.floor(f), u = f - j, g = (r: number[]) => r[j] * (1 - u) + r[j + 1] * u; return Math.max(0.05, g(this.hw[a]) * (1 - t) + g(this.hw[b]) * t - m); }
+  /** a solid roof overhead here */
+  covered(z: number) { const [a, b] = this.at(z); return !this.open[a] && !this.open[b]; }
   top(z: number) { const [a, b, t] = this.at(z); return this.topL[a] * (1 - t) + this.topL[b] * t; }
 }
 
@@ -36,7 +42,7 @@ export interface CabinParts { nav: { c: V3; n: V3 }; cluster: { c: V3; n: V3 }; 
 /** where the driver's and the passenger's hips go */
 export function hips(c: CockpitCfg): V3[] { const [x, y, z] = c.wheel.c, h: V3 = [x, y - 0.375, z - 0.385]; return Math.abs(x) < 0.1 ? [h] : [h, [-x, h[1], h[2]]]; }
 
-export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' | 'gt' | 'race'): CabinParts {
+export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' | 'gt' | 'race', inner: (z: number, y: number) => number): CabinParts {
   const c = S.c, [wx, wy, wz] = c.wheel.c, race = style === 'race', gt = style === 'gt', centre = Math.abs(wx) < 0.1, hip = hips(c)[0], F = S.floor;
   const zd = wz + 0.165, yt = Math.min(wy + 0.045, c.eye[1] - 0.20), zBack = hip[2] - 0.36;
   // the dash runs forward to the windscreen: until the roof line comes down to it
@@ -92,16 +98,22 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
   else K.add('multi', rbox(0.36, 0.006, 0.34, 0.004), { fin: FIN.alu, pos: [x, F + 0.03, zFire - 0.26], rot: [-0.25, 0, 0] });
 
   // headliner and pillars: from the windscreen's top edge back to the rear glass
-  const zs: number[] = []; for (let z = wz + 0.45; z > zBack - 0.42; z -= 0.06) if (S.top(z) > c.eye[1] + 0.055) zs.push(z);
-  if (zs.length > 2) {
+  const zs: number[] = []; for (let z = wz + 0.45; z > zBack - 0.42; z -= 0.06) if (S.top(z) > c.eye[1] + 0.055) { if (S.covered(z)) zs.push(z); else if (zs.length) break; }
+  if (zs.length > 5) {
     const roofRow = (z: number) => { const y = S.top(z) - 0.012, w = Math.min(0.62, S.w(z, y - 0.07, 0.004)); return [-1, -0.92, -0.75, -0.4, 0, 0.4, 0.75, 0.92, 1].map((u) => [u * w, y - 0.05 * Math.pow(Math.abs(u), 5), z] as V3); };
     K.add(race ? 'multi' : 'lining', loft(zs.map(roofRow)), { fin: FIN.white });
     if (!race) { const h = roofRow(zs[0]), y = h[4][1]; for (const x of centre ? [0] : [wx, -wx]) K.add('lining', boxUV(rbox(0.30, 0.012, 0.115, 0.008)), { pos: [x * 0.92, y - 0.020, zs[0] - 0.085], rot: [0.06, 0, 0] }); K.add('multi', rbox(0.11, 0.018, 0.09, 0.008), { fin: FIN.plastic, pos: [0, y - 0.012, zs[0] - 0.12] }); }
   }
 
-  // door cards: follow the skin from the dash to the seat back
+  // fixed side panels: beside the feet and behind the doors
+  for (const s of [1, -1]) for (const [za, zb] of [[zFire, zd + 0.005], [zBack + 0.075, zBack - 0.34]]) { const Z = Array.from({ length: 7 }, (_, k) => za + (zb - za) * (k / 6)); K.add(race ? 'multi' : 'soft2', loft(Z.map((z) => { const t = Math.min(S.belt + 0.01, S.top(z) - 0.03); return [t, t - 0.02, (t + F) / 2, F + 0.02, F].map((y, k) => [s * Math.min(0.80, S.w(z, y, k ? 0.014 : 0.004)), y, z] as V3); })), { fin: FIN.dark }); }
+
+  if (c.coaming) for (const s of [1, -1]) { const { x, y } = c.coaming, Z = Array.from({ length: 20 }, (_, k) => zf + 0.02 + (zBack - 0.36 - zf) * (k / 19)); K.add('soft', loft(Z.map((z) => ([[0.80, y - 0.004], [x + 0.05, y + 0.004], [x + 0.018, y + 0.001], [x + 0.004, y - 0.010], [x, y - 0.026], [x + 0.001, y - 0.060], [x + 0.02, y - 0.085], [x + 0.12, y - 0.12]] as [number, number][]).map(([a, b]) => [s * a, b, z] as V3)))); }
+
+  // door cards: follow the skin, or the door's own trim where that comes further in, from the dash to the seat back
+  const soft = (z: number, y: number) => { let a = 0, n = 0; for (let i = -2; i <= 2; i++) { const v = inner(z + i * 0.05, y); if (v < 2) { a += v; n++; } } return n ? Math.min(a / n, inner(z, y) + 0.01) : 9; };
   for (const [i, s] of [1, -1].entries()) {
-    const D = doors[i], z0 = zd + 0.02, z1 = zBack + 0.06, N = 16, Z = Array.from({ length: N }, (_, k) => z0 + (z1 - z0) * (k / (N - 1))), yb = (z: number) => Math.min(S.belt, S.top(z) - 0.03) - 0.004, X = (z: number, y: number, m = 0.016) => s * Math.min(0.80, S.w(z, y, m));
+    const D = doors[i], z0 = zd + 0.02, z1 = zBack + 0.06, N = 16, Z = Array.from({ length: N }, (_, k) => z0 + (z1 - z0) * (k / (N - 1))), yb = (z: number) => Math.min(S.belt, S.top(z) - 0.03) - 0.004, X = (z: number, y: number, m = 0.016) => s * Math.max(0.42, Math.min(0.80, S.w(z, y, m), soft(z, y) - m));
     const band = (ys: (z: number) => [number, number][], slot: 'soft' | 'soft2' | 'trim' | 'carpet' | 'multi') => D.add(slot, loft(Z.map((z) => ys(z).map(([y, m]) => [X(z, y, m), y, z] as V3))), { fin: FIN.dark });
     if (race) { band((z) => [[yb(z), 0.002], [yb(z) - 0.004, 0.014], [(yb(z) + F) / 2, 0.018], [F + 0.03, 0.014]], 'trim'); D.add('multi', sweep([[X(hip[2] + 0.12, yb(hip[2]) - 0.10, 0.02), yb(hip[2]) - 0.10, hip[2] + 0.12], [X(hip[2] + 0.20, yb(hip[2]) - 0.13, 0.045), yb(hip[2]) - 0.13, hip[2] + 0.20], [X(hip[2] + 0.30, yb(hip[2]) - 0.10, 0.02), yb(hip[2]) - 0.10, hip[2] + 0.30]], () => [[-0.013, -0.001], [0.013, -0.001], [0.013, 0.001], [-0.013, 0.001]], { up: [1, 0, 0] }), { fin: FIN.red }); continue; }
     const ay = (z: number) => clamp(hip[1] + 0.175, F + 0.22, yb(z) - 0.12);

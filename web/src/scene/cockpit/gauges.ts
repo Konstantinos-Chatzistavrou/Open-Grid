@@ -53,7 +53,7 @@ function drawDial(g: CanvasRenderingContext2D, s: Style, d: Dial, max: number, r
 /** a pointer: long thin plate with a hub, glowing */
 function pointer(r: number, color: string, bright = 1.6) {
   const s = new THREE.Shape(); s.moveTo(-r * 0.16, -r * 0.022); s.lineTo(r * 0.86, -r * 0.008); s.lineTo(r * 0.86, r * 0.008); s.lineTo(-r * 0.16, r * 0.022); s.closePath();
-  const g = new THREE.Group(), n = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(bright), side: THREE.DoubleSide, toneMapped: false })), h = new THREE.Mesh(new THREE.CircleGeometry(r * 0.10, 20), new THREE.MeshBasicMaterial({ color: 0x0b0c0e }));
+  const g = new THREE.Group(), n = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({ reflectivity: 0, color: new THREE.Color(color).multiplyScalar(bright), side: THREE.DoubleSide, toneMapped: false })), h = new THREE.Mesh(new THREE.CircleGeometry(r * 0.10, 20), new THREE.MeshBasicMaterial({ reflectivity: 0, color: 0x0b0c0e }));
   h.position.z = 0.0006; g.add(n, h); return g;
 }
 
@@ -65,7 +65,7 @@ export class Cluster {
   private needles: { d: Dial; o: THREE.Object3D; v: number }[] = []; private key = ''; private last = ''; private at = 0; private style: Style = GAUGES['gg-sport']; private tint = ''; private max = 0; private vmax = 0;
   private barKind = uniform(0); private box = uniform(new THREE.Vector4()); private cellsN = uniform(40);
   constructor(readonly w: number, readonly h: number, mats: CabinMaterials, hood: boolean, frame = true) {
-    const m = new THREE.MeshBasicNodeMaterial({ name: 'gauge_face', toneMapped: false }), p = uv(), F0 = texture(this.face.t, p).rgb, L = texture(this.live.t, p), B = this.box, asp = float(w / h);
+    const m = new THREE.MeshBasicNodeMaterial({ reflectivity: 0, name: 'gauge_face', toneMapped: false }), p = uv(), F0 = texture(this.face.t, p).rgb, L = texture(this.live.t, p), B = this.box, asp = float(w / h);
     // strip: filled from the left; arc: filled clockwise from the lower left. Cells give the segmented look.
     const su = f(p.x.sub(B.x).div(B.z.sub(B.x))), sv = f(p.y.sub(B.y).div(B.w.sub(B.y))), inStrip = f(step(0, su).mul(step(su, 1)).mul(step(0, sv)).mul(step(sv, 1)).mul(smoothstep(0.08, 0.16, abs(fract(su.mul(this.cellsN)).sub(0.5)).oneMinus().sub(0.42))));
     const q = vec2(p.x.sub(B.x).mul(asp), p.y.sub(B.y)), rad = q.length(), ang = f(q.y.atan(q.x)), t = f(float(225 * D).sub(ang).mod(Math.PI * 2).div(270 * D)), inArc = f(smoothstep(B.z.sub(0.004), B.z.add(0.004), rad).mul(smoothstep(B.w.add(0.004), B.w.sub(0.004), rad)).mul(step(t, 1)));
@@ -109,7 +109,7 @@ export class Pod {
   readonly group = new THREE.Group(); private n; get needle() { return this.n; } private face = canvas(256, 256); private dark = uniform(1);
   constructor(readonly what: 'boost' | 'oil' | 'water' | 'fuel', r: number, mats: CabinMaterials, tint = '#f2f3f5') {
     const g = this.face.g, d: Dial = { x: 128 / W, y: 128 / H, r: 122 / H, what, a0: A0, a1: A1 }; g.fillStyle = '#060709'; g.fillRect(0, 0, 256, 256); drawDial(g, GAUGES['gg-sport'], d, 1, 1, tint, ''); this.face.t.needsUpdate = true;
-    const m = new THREE.MeshBasicNodeMaterial({ name: 'gauge_pod', toneMapped: false }); m.colorNode = texture(this.face.t, uv()).rgb.mul(this.dark); this.group.add(new THREE.Mesh(new THREE.CircleGeometry(r * 0.93, 32), m));
+    const m = new THREE.MeshBasicNodeMaterial({ reflectivity: 0, name: 'gauge_pod', toneMapped: false }); m.colorNode = texture(this.face.t, uv()).rgb.mul(this.dark); this.group.add(new THREE.Mesh(new THREE.CircleGeometry(r * 0.93, 32), m));
     const K = new Kit(); K.add('multi', turned([[r * 0.92, 0.002], [r * 0.95, 0.007], [r, 0.006], [r, -0.02], [r * 0.7, -0.045], [0, -0.05]], 28), { fin: FIN.black }); this.group.add(K.build(mats.slots, 'pod'));
     this.n = pointer(r * 0.92, '#ff3b22'); this.n.position.z = 0.002; this.group.add(this.n);
   }
@@ -118,7 +118,7 @@ export class Pod {
 
 /** shift lights: green, yellow, red from both ends, all blue and flashing at the limiter. One material for every strip. */
 export class ShiftLights {
-  readonly frac = uniform(0); readonly flash = uniform(0); readonly mat = new THREE.MeshBasicNodeMaterial({ name: 'shift_lights', toneMapped: false, transparent: true });
+  readonly frac = uniform(0); readonly flash = uniform(0); readonly mat = new THREE.MeshBasicNodeMaterial({ reflectivity: 0, name: 'shift_lights', toneMapped: false, transparent: true });
   constructor() {
     const n = 12, x = uv().x.mul(n), i = floor(x), q = vec2(fract(x).sub(0.5), uv().y.sub(0.5).mul(0.9)), dot = f(smoothstep(0.40, 0.30, q.length())), side = f(abs(i.sub((n - 1) / 2)).div((n - 1) / 2)), at = f(float(1).sub(side)), on = f(step(at, this.frac.mul(1.02).sub(0.02)));
     const col = mix(mix(vec3(0.05, 1.6, 0.2), vec3(1.8, 1.1, 0.05), step(0.34, at)), vec3(2.2, 0.06, 0.04), step(0.67, at)); this.mat.colorNode = mix(vec3(0.018), mix(col, vec3(0.25, 0.5, 3.2), this.flash), on); this.mat.opacityNode = dot;

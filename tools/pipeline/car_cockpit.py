@@ -179,6 +179,10 @@ def run(cid, hubs, hip):
         for o in statics():
             if o.name.lower().startswith(("interior", "seat")):
                 take(o, np.ones(len(o.data.polygons), bool), "")
+        for o in statics() if "drop" in cf else []:      # broken inner frames of the source, seen only from inside
+            d = cf["drop"]; me = o.data
+            if any(m and m.name == d["mat"] for m in me.materials):
+                c = np.array([o.matrix_world @ f.center for f in me.polygons]); its = np.array([me.materials[f.material_index].name == d["mat"] for f in me.polygons]); take(o, its & (c > np.array(d["box"][0])).all(1) & (c < np.array(d["box"][1])).all(1), "")
         for o in statics() if "deck" in cf else []:      # a body closed at the belt line under its glass: open it
             c = np.empty(len(o.data.polygons) * 3, np.float32); o.data.polygons.foreach_get("center", c); M = np.array(o.matrix_world); c = c.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
             nr = np.empty(len(c) * 3, np.float32); o.data.polygons.foreach_get("normal", nr); up = np.abs(nr.reshape(-1, 3) @ np.linalg.inv(M[:3, :3]))[:, 2]
