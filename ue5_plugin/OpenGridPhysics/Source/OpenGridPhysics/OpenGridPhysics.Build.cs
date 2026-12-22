@@ -27,7 +27,10 @@ public class OpenGridPhysics : ModuleRules
             "PhysicsCore",
             "Chaos",
             "AudioMixer",
-            "SignalProcessing"
+            "SignalProcessing",
+            "HTTP",
+            "Json",
+            "JsonUtilities"
         });
 
         PrivateDependencyModuleNames.AddRange(new string[]
