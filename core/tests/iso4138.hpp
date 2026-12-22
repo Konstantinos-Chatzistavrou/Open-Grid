@@ -97,7 +97,7 @@ struct Iso4138Result {
     double ay_max_g = 0.0;      // g, maximum sustained lateral acceleration on R = 100 m circle
 };
 
-inline Iso4138Result run_iso4138(const CarConfig& cfg) {
+inline Iso4138Result run_iso4138(const CarConfig& cfg, bool player_physics = false) {
     constexpr double kRadius = 100.0;
     constexpr double kRamp = 0.25;         // m/s^2 quasi-static speed ramp per ISO 4138
     constexpr double kSettleSec = 4.0;
@@ -105,6 +105,7 @@ inline Iso4138Result run_iso4138(const CarConfig& cfg) {
     const double L = cfg.wheelbase;
 
     auto s = test::make_sim(cfg);
+    if (player_physics) test::enable_game_models(s->vehicle);
     int cur_gear = rs::sheet::gear_for(cfg, v0);
     s->reset({}, 0.0, v0, cur_gear);
     test::SpeedController sc;
