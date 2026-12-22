@@ -1499,7 +1499,7 @@ export class CarVisual {
     // Dynamic brake light response (running tail glow -> crisp HDR crimson under braking)
     if (this.lamps) {
       const live = !this.lightsBroken, braking = live && this.dim > 0.5 ? THREE.MathUtils.clamp(out[OUT.brake] || 0, 0, 1) : 0;
-      this.lamps.tail.value = live ? (this.lightsOn ? 1.5 : 0) + (braking > 0.05 ? 2.5 + braking * 4 : 0) : 0; this.lamps.head.value = live && this.lightsOn ? 5 : 0;
+      this.lamps.tail.value = live ? (this.lightsOn ? 1.5 : 0) + (braking > 0.05 ? 2.5 + braking * 4 : 0) : 0; this.lamps.head.value = live && this.lightsOn ? 3.4 : 0;
     }
     if (this.tailMats.length && !this.lightsBroken) {
       const braking = this.dim > 0.5 && out[OUT.brake] > 0.05 ? THREE.MathUtils.clamp(out[OUT.brake], 0, 1) : 0;

@@ -44,13 +44,11 @@ export class Garage {
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = 1;
     this.scene.add(this.holder);
-    // Two real lights, for the cars only (the room is unlit/baked): a soft warm key from the doors' side for form on
-    // tyres, cabin and matte parts, and a cool rim from the back wall. The paint's highlights come from the env.
-    const key = new THREE.DirectionalLight(0xfff0de, 1.1);
+    // One real light, for the cars only (the room is unlit/baked): a soft warm key from the doors' side for form on
+    // tyres, cabin and matte parts. The paint's highlights come from the reflections below.
+    const key = new THREE.DirectionalLight(0xfff0de, 0.5);
     key.position.set(3.5, 6, 5);
-    const rim = new THREE.DirectionalLight(0xa8c8ff, 0.9);
-    rim.position.set(-4, 3.2, -6);
-    this.scene.add(key, key.target, rim, rim.target);
+    this.scene.add(key, key.target);
     // The lamps at their true brightness, seen by the reflections only: on screen the tubes clip to white, in the lacquer
     // that clipped white would be a dull grey band. Two long strips run along the car, one lies across each end.
     const strip = (x: number, y: number, z: number, w: number, l: number, hex: number, k: number) => { const b = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(hex).multiplyScalar(k), side: THREE.DoubleSide, fog: false }), p = new THREE.Mesh(new THREE.PlaneGeometry(w, l), b); p.position.set(x, y, z); p.lookAt(0, 0.6, z * 0.4); this.rig.add(p); };

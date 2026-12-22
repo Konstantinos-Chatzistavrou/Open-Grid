@@ -60,7 +60,7 @@
   "detachable": {},
   "front_lights": [],
   "rear_lights": [],
-  "lamps": {"tail": [["bar", 0.86, 0.758, 0.5, 0.675, 0.012]]},
+  "lamps": {"tail": [["bar", 0.86, 0.758, 0.5, 0.675, 0.012]], "head": [["bar", 0.49, 0.49, 0.64, 0.568, 0.008]]},
   "engine_smoke_in_model_m": [
     0,
     0.7,
