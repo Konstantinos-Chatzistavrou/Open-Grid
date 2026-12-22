@@ -143,7 +143,7 @@ export function buildCage(K: Kit, S: Space, full: boolean, color: number) {
   bar([[W, F + 0.42, zb], [-W, F + 0.42, zb]]); bar([[W * 0.96, F + 0.05, zb - 0.01], [-W * 0.6, T - 0.02, zb - 0.01]]);
   for (const s of [-1, 1]) { const ze = zb - 0.48; bar([[s * W * 0.72, T - 0.02, zb], [s * Math.min(W * 0.72, S.w(ze, S.belt - 0.1, 0.05)), Math.min(S.belt - 0.12, S.top(ze) - 0.08), ze]]); }
   if (!full) return;
-  const za = c.wheel.c[2] + 0.42; let zh = za - 0.10; while (zh > zb + 0.4 && S.top(zh) < c.eye[1] + 0.07) zh -= 0.03;
+  const za = c.wheel.c[2] + 0.42; let zh = za - 0.10, roof = 0; for (let z = zb + 0.3; z < za; z += 0.03) roof = Math.max(roof, S.top(z)); while (zh > zb + 0.4 && S.top(zh) < Math.min(c.eye[1] + 0.19, roof - 0.012)) zh -= 0.03;   // the bar over the windscreen stays above the driver's sight line
   for (const s of [-1, 1]) {
     const w = (z: number, y: number, m = 0.05) => s * Math.min(S.w(z, y, m), 0.74), Tz = (z: number) => S.top(z) - 0.055;
     bar(curve([[w(zb, T) * 0.95, T - 0.06, zb], [w((zb + zh) / 2, Tz((zb + zh) / 2), 0.05), Tz((zb + zh) / 2) - 0.03, (zb + zh) / 2], [w(zh, Tz(zh), 0.05), Tz(zh) - 0.02, zh], [w(za, S.belt, 0.045), Math.min(S.belt, S.top(za) - 0.05), za], [w(za + 0.03, F + 0.2, 0.05), F, za + 0.03]], 40)); foot([w(za + 0.03, F + 0.2, 0.05), F, za + 0.03]);

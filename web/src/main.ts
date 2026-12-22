@@ -1084,7 +1084,7 @@ async function main() {
     const inside = rig.mode === 'cockpit' && !inGarage && !photoMode.active && !replay.active && state !== 'spectate';
     seatIn(visual, rig, inside); if (visual.cockpit) { visual.cockpit.setRedline(core.info.redline); visual.cockpit.input.clutch = input.raw.clutch; visual.cockpit.input.handbrake = input.raw.handbrake; }
     const clean = inside && !cockpitView.hud; if (clean !== cleanHud) { cleanHud = clean; document.body.classList.toggle('cockpit-clean', clean); }
-    const live = inside && !!visual.cockpit && !potato; post.mirrorInCar = live; Cockpit.mirrorOn.value = live ? 1 : 0;
+    const live = inside && !!visual.cockpit && !potato && mirrorOn; post.mirrorInCar = live; Cockpit.mirrorOn.value = live ? 1 : 0;
     if (live) { const t = post.mirrorTexture; if (t !== mirrorTexSet) { mirrorTexSet = t; Cockpit.mirrorTex.value = t; } }
     return live;
   };
