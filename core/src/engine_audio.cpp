@@ -1602,7 +1602,9 @@ struct EngineAudioSynth::Impl {
         }
         prevCtrlStarter = ctrl.starterCrank;
 
-        // Automatic physics-driven BOV flutter, rare high-RPM overrun pops, and warm off-throttle burbles!
+        // Automatic physics-driven turbo BOV flutter ONLY on real high-boost lift-off.
+        // Zero fake synthetic anti-lag pops or burble crackle spam on lift/coast — let the real
+        // thermodynamic combustion solver carry natural engine overrun character cleanly.
         const bool hasTurbo = a.hasTurbo || ctrl.turboEnabled;
         if (autoPopCooldown > 0.0f) autoPopCooldown -= blockDt;
         if (autoBurbleCooldown > 0.0f) autoBurbleCooldown -= blockDt;
@@ -1611,36 +1613,13 @@ struct EngineAudioSynth::Impl {
             if (hasTurbo && prevBoost > 0.38f) {
                 triggerFlutter(prevBoost);
             }
-            // Authentic exhaust pops ONLY on sharp lift-off from genuine high-RPM WOT (never gunshot spam on every lift!)
-            const float popMinRpmFrac = (cfg.exhaustStage == ExhaustStage::RaceTitanium) ? 0.68f : 0.76f;
-            const float popMinDrop    = (cfg.exhaustStage == ExhaustStage::RaceTitanium) ? 0.45f : 0.56f;
-            if (autoPopCooldown <= 0.0f && cfg.exhaustStage != ExhaustStage::Stock &&
-                thrDrop > popMinDrop && smoothRpm > a.redlineRpm * popMinRpmFrac) {
-                const float popInt = clampf((smoothRpm / a.redlineRpm) * (cfg.exhaustStage == ExhaustStage::RaceTitanium ? 0.68f : 0.42f), 0.25f, 0.72f);
-                spawnPop(popInt);
-                autoPopCooldown = (cfg.exhaustStage == ExhaustStage::RaceTitanium ? 0.95f : 1.65f) + 0.55f * rng.next01();
-            } else if (autoBurbleCooldown <= 0.0f && cfg.exhaustStage != ExhaustStage::Stock && smoothRpm > 2400.0f) {
-                spawnBurble(cfg.exhaustStage == ExhaustStage::RaceTitanium ? 0.52f : 0.36f);
-                autoBurbleCooldown = 0.24f + 0.16f * rng.next01();
-            }
         }
-        // Warm off-throttle overrun burbles when coasting down 5000 -> 2000 RPM on Sport/RaceTitanium
-        if (cfg.exhaustStage != ExhaustStage::Stock &&
-            smoothThr < 0.08f && smoothLoad < 0.16f &&
-            smoothRpm >= 2000.0f && smoothRpm <= 5000.0f &&
-            rpmSlope < -160.0f && autoBurbleCooldown <= 0.0f) {
-            const float rpmFrac = clampf((smoothRpm - 2000.0f) / 3000.0f, 0.0f, 1.0f);
-            const float stageScale = (cfg.exhaustStage == ExhaustStage::RaceTitanium) ? 0.52f : 0.34f;
-            const float bInt = clampf((0.22f + 0.38f * rpmFrac) * stageScale * (0.75f + 0.45f * rng.next01()), 0.16f, 0.62f);
-            spawnBurble(bInt);
-            autoBurbleCooldown = (cfg.exhaustStage == ExhaustStage::RaceTitanium ? 0.15f : 0.22f) + 0.18f * rng.next01();
-        }
-        // Dramatic throttle-stab intake/exhaust bark envelope (real manifold vacuum-to-WOT pressure surge!)
+        // Subtle natural manifold vacuum-to-WOT swell (no harsh "hard pedal slam" volume spike)
         const float thrRise = std::max(0.0f, smoothThr - prevThr);
         if (thrRise > 0.04f) {
-            throttleStabEnv = std::max(throttleStabEnv, clampf(thrRise * 3.2f, 0.0f, 1.0f));
+            throttleStabEnv = std::max(throttleStabEnv, clampf(thrRise * 0.95f, 0.0f, 1.0f));
         }
-        throttleStabEnv *= std::exp(-blockDt / 0.145f);
+        throttleStabEnv *= std::exp(-blockDt / 0.16f);
         prevThr = smoothThr;
         prevBoost = smoothBoost;
 
@@ -1769,7 +1748,7 @@ struct EngineAudioSynth::Impl {
         }
 
         // Organic combustion roughness + throttle-stab dynamic punch (ZERO synthetic sine-wave oscillators!)
-        const float stabBoost = 1.0f + 0.26f * throttleStabEnv;
+        const float stabBoost = 1.0f + 0.06f * throttleStabEnv;
         const float combRoughAlpha = 1.0f - std::exp(-twoPi * 28.0f * invFs);
 
         // Valvetrain/mechanical texture idle presence boost
@@ -1878,19 +1857,12 @@ struct EngineAudioSynth::Impl {
                     const float decay = std::exp(-20.0f * p.age);
                     burbleMono += std::tanh((bandNoise + bodyPulse) * attack * decay * 1.05f) * p.intensity * 0.48f;
                 } else {
-                    // Authentic muffled tailpipe exhaust pop (band-limited 65..880 Hz chest thump + pipe resonance;
-                    // ZERO raw broadband white-noise gunshot crack!)
-                    const float u = p.age / p.duration;
-                    p.lpState += (nRaw - p.lpState) * 0.032f;       // ~245 Hz warm lowpass pressure wave
-                    p.hpState += (p.lpState - p.hpState) * 0.009f;  // ~70 Hz sub-tailpipe thump separation
-                    const float subThump = p.hpState * 5.2f * std::exp(-15.0f * p.age);
-                    const float pipeBark = (p.lpState - p.hpState) * 3.8f * std::exp(-28.0f * p.age);
-                    const float fPop = p.subFreq * (1.0f - 0.25f * u);
-                    p.phase += twoPi * fPop * invFs;
-                    if (p.phase > twoPi) p.phase -= twoPi;
-                    const float chestWave = std::sin(p.phase) * 0.55f * std::exp(-22.0f * p.age);
-                    const float attack = 1.0f - std::exp(-p.age * 380.0f);
-                    popMono += std::tanh((subThump + pipeBark + chestWave) * attack * 1.10f) * p.intensity * 0.62f;
+                    // Subtle warm low-frequency exhaust pressure wave ONLY (zero synthetic sine sweep or white-noise crack!)
+                    p.lpState += (nRaw - p.lpState) * 0.020f;       // ~155 Hz warm lowpass pressure wave
+                    p.hpState += (p.lpState - p.hpState) * 0.006f;  // ~45 Hz sub separation
+                    const float subThump = (p.lpState - p.hpState) * 2.2f * std::exp(-24.0f * p.age);
+                    const float attack = 1.0f - std::exp(-p.age * 280.0f);
+                    popMono += std::tanh(subThump * attack) * p.intensity * 0.18f;
                 }
             }
             const float totalPop = (popMono + burbleMono) * curPersp.popGain;
@@ -2090,7 +2062,7 @@ struct EngineAudioSynth::Impl {
             const float envWetR = cabinRefLpR.process(slapR + tunOutR + ovR + wetR) * curPersp.envRefGain;
 
             // Dynamic overall master presence: dramatic Forza load punch (purring cruise -> thunderous WOT bark!)
-            const float master = (0.35f + 0.46f * std::pow(loadEff, 0.85f) + 0.12f * throttleStabEnv) * (0.76f + 0.24f * rpmNorm);
+            const float master = (0.42f + 0.36f * std::pow(loadEff, 0.90f) + 0.025f * throttleStabEnv) * (0.76f + 0.24f * rpmNorm);
             float finalL = std::tanh((wideL + erL * reverbWet * curPersp.envRefGain + envWetL) * master);
             float finalR = std::tanh((wideR + erR * reverbWet * curPersp.envRefGain + envWetR) * master);
             // Never hand a non-finite sample to the host (tanh(NaN) = NaN): silence beats a speaker-damaging burst.

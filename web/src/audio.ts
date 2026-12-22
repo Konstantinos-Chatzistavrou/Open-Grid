@@ -2348,9 +2348,9 @@ export class GameAudio {
 
     // Load-responsive warm exhaust filter modulated by Camera Perspective (cockpit ~2800-4200 Hz cap) & Exhaust Stage
     const thrClamped = clamp(thr, 0, 1);
-    const baseOpen = (1450 + rpmNorm * 1450) * stage.toneScale * cam.toneScale;
-    const wotOpen = Math.pow(thrClamped, 0.85) * (6600 + rpmNorm * 4300) * stage.toneScale * cam.toneScale;
-    const decelClose = isDecel ? -280 : 0;
+    const baseOpen = (1950 + rpmNorm * 1650) * stage.toneScale * cam.toneScale;
+    const wotOpen = Math.pow(thrClamped, 1.05) * (3400 + rpmNorm * 2400) * stage.toneScale * cam.toneScale;
+    const decelClose = isDecel ? -220 : 0;
     const camCap = this.cameraPerspective === 'cockpit'
       ? 2800 + thrClamped * 900 + rpmNorm * 500
       : cam.toneCapHz;
@@ -2640,11 +2640,11 @@ export class GameAudio {
     const rpmTc = targetRpm >= this.smoothRpm ? 0.018 : 0.032;
     this.smoothRpm += (targetRpm - this.smoothRpm) * (1 - Math.exp(-dt / rpmTc));
 
-    const thrTc = rawThr >= this.smoothThr ? 0.025 : 0.095;
+    const thrTc = rawThr >= this.smoothThr ? 0.068 : 0.115;
     this.smoothThr += (rawThr - this.smoothThr) * (1 - Math.exp(-dt / thrTc));
 
-    const targetLoad = 0.16 + 0.84 * this.smoothThr;
-    const loadTc = targetLoad >= this.smoothLoad ? 0.028 : 0.085;
+    const targetLoad = 0.28 + 0.72 * this.smoothThr;
+    const loadTc = targetLoad >= this.smoothLoad ? 0.072 : 0.105;
     this.smoothLoad += (targetLoad - this.smoothLoad) * (1 - Math.exp(-dt / loadTc));
 
     const rpm = Math.max(650, this.smoothRpm);
@@ -2678,7 +2678,7 @@ export class GameAudio {
     // At 250 km/h aerodynamic wind noise swells and gently ducks the engine mix (like real high-speed cabins)
     const highSpdWind = Math.max(0, Math.min(1, (kmh - 140) / 130));
     const windDuck = 1 - highSpdWind * 0.30;
-    const master = this.muted || stalled ? 0 : (0.17 + 0.25 * load + 0.11 * rpmNorm) * windDuck * limDip;
+    const master = this.muted || stalled ? 0 : (0.24 + 0.16 * load + 0.12 * rpmNorm) * windDuck * limDip;
     const isDecel = !tcActive && rawThr < 0.1 && thr < 0.45 && rpm > 2600;
     const stemsActive = this.updateEngineStems(rpm, thr, rpmNorm, master, stemLope, tc, isDecel);
 
@@ -2948,8 +2948,10 @@ export class GameAudio {
     if (this.wasmPhysicalAudioActive) {
       return;
     }
-    const g = clamp(0.14 * (0.5 + 0.5 * inten) * stage.shiftBarkMul * cam.popMul, 0.02, 0.14);
-    this.burst(t, 0.048, 'lowpass', 190 + Math.random() * 35, 0.9, g, true);
+    // Ultra-subtle low-passed ignition-cut thump ONLY on high-RPM pulls (never loud Temu anti-lag clacks!)
+    if (inten < 0.65) return;
+    const g = clamp(0.036 * inten * stage.shiftBarkMul * cam.popMul, 0.008, 0.038);
+    this.burst(t, 0.034, 'lowpass', 155 + Math.random() * 20, 0.75, g, true);
   }
 
   /**
