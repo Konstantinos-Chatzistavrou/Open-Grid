@@ -159,7 +159,7 @@ FOpenGridUpgradePiReport UOpenGridWorldSubsystem::EvaluateUpgradeBuildFromCarFil
     const FString FullPath = ResolveDataPath(CarConfigRelativePath);
     try
     {
-        const rs::CarConfig Base = rs::CarConfig::load(TCHAR_TO_UTF8(*FullPath));
+        const rs::CarConfig Base = rs::load_car_config(TCHAR_TO_UTF8(*FullPath));
         rs::UpgradeBuild NativeBuild;
         NativeBuild.ecu_stage = std::clamp(Build.EcuStage, 0, 3);
         NativeBuild.induction = static_cast<rs::ForcedInductionKit>(std::clamp(Build.InductionKit, 0, 4));
@@ -230,7 +230,7 @@ FOpenGridCrewCallout UOpenGridWorldSubsystem::EvaluateCrewChiefSimple(float SimT
     In.boss_within_25m = bBossWithin25m;
     for (int i = 0; i < 4; ++i)
     {
-        In.vehicle.wheels[i].tyre_temp_c = static_cast<double>(MaxTyreTempC);
+        In.vehicle.wheels[i].condition.temperature_c = static_cast<double>(MaxTyreTempC);
         In.vehicle.wheels[i].brake_fluid_temp_c = static_cast<double>(BrakeFluidTempC);
     }
     const rs::CrewCallout C = CrewChief_.evaluate(In);

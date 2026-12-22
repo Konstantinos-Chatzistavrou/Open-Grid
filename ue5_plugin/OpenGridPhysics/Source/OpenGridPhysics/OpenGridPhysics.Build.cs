@@ -30,6 +30,12 @@ public class OpenGridPhysics : ModuleRules
             "SignalProcessing"
         });
 
+        PrivateDependencyModuleNames.AddRange(new string[]
+        {
+            "Slate",
+            "SlateCore"
+        });
+
         // Engine sound: rs::EngineAudioSynth (core/src/engine_audio.cpp) and the vendored engine-sim it runs on are compiled into
         // this module by RsAudioUnity.cpp, like the core by RsCoreUnity.cpp, so there is no library to build before Unreal.
         string EngineSim = Path.Combine(CoreRoot, "third_party", "engine_sim");
@@ -42,6 +48,8 @@ public class OpenGridPhysics : ModuleRules
         if (Target.Platform == UnrealTargetPlatform.Win64)
         {
             PublicSystemLibraries.Add("ws2_32.lib");   // SimHub UDP telemetry (core/src/telemetry.cpp)
+            PublicSystemLibraries.Add("dinput8.lib");  // Native 400 Hz DirectInput wheel Force Feedback
+            PublicSystemLibraries.Add("dxguid.lib");   // GUID_ConstantForce / DIJOFS_X DirectInput symbols
         }
     }
 

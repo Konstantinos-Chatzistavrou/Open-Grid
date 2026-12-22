@@ -36,6 +36,7 @@ THIRD_PARTY_INCLUDES_START
 #include "src/campaign.cpp"
 #include "src/upgrade_shop.cpp"
 #include "src/crew_chief.cpp"
+#include "src/replay.cpp"
 #include "src/cops.cpp"
 #include "src/authority.cpp"
 #include "src/gameplay.cpp"

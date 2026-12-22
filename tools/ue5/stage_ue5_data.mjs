@@ -16,11 +16,21 @@ const srcData = path.join(root, 'data');
 const dstData = path.join(root, 'ue5', 'Content', 'OpenGridData');
 const dryRun = process.argv.includes('--dry-run');
 
-// Allowlist of runtime-only paths (never includes data/validation or data/reference).
+// Allowlist of shipping runtime-only paths (strictly excludes data/validation [LGPL-3.0] and data/reference).
 const ALLOWLIST = [
   'cars',
   'tracks',
+  'tracks_3d',
   'tires',
+  'story',
+  'upgrades',
+  'dialogue',
+  'world',
+  'ai',
+  'i18n',
+  'powertrain',
+  'physics',
+  'materials',
   'rivals.json',
   'radio.json',
   'environment_presets.json',
