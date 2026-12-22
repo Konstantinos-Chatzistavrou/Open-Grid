@@ -10,6 +10,7 @@
 //    hinge axis (immune to meshopt/quantization node scale bugs) + live telescoping hydraulic struts,
 //    sculpted inner door cards, and authentic engine bay / frunk / trunk detailing.
 import * as THREE from 'three/webgpu';
+import type { HingeStyle } from '../parts/modular';
 
 export interface ModularPanelRig {
   readonly doorLPivot: THREE.Group;
@@ -21,6 +22,15 @@ export interface ModularPanelRig {
   readonly hoodBox: THREE.Box3;
   readonly trunkBox: THREE.Box3;
   readonly scissorDoors: boolean;
+  /** garage choice: how the doors open ('stock' = the car's own way) */
+  doorStyle: HingeStyle;
+  /** the door pivots' closed positions, the belt line, and the cut roof skin's extent (null: open car or glass roof) */
+  readonly doorLRest: THREE.Vector3;
+  readonly doorRRest: THREE.Vector3;
+  readonly beltY: number;
+  readonly roofBox: THREE.Box3 | null;
+  /** Run `fn` with every hinged panel shut (parts are built from the panels' closed shape), then put them back. */
+  whileShut<T>(fn: () => T): T;
   readonly midRearEngine: boolean;
   /** Calibrated max opening angle (rad) for hood & trunk (shallower on wide supercar clamshells). */
   readonly hoodMaxAngle: number;
@@ -36,7 +46,7 @@ export interface ModularPanelRig {
 const SCISSOR_RE = /valenza_sp3|valenza_fiamma|kronos|aether|basilisk|strix/i;
 const MID_REAR_RE = /falcorn_9r|falcorn_hellhound|aether|basilisk|kronos|valenza_sp3|valenza_fiamma|strix/i;
 
-const SKIP_SPLIT_NODE_RE = /^(wheel|caliper|disc|interior|seat|dash|steering|driver|helmet|shadow|blur|beam|flame|underbody|wheel_well|bumper_|wing|spoiler|splitter|diffuser|skirt|exhaust|badge_|plate|headlight|taillight|lamp|drl|lens|modular_|cabin_|tub|wiper|antenna)/i;
+const SKIP_SPLIT_NODE_RE = /^(wheel|caliper|disc|interior|seat|dash|steering|driver|helmet|shadow|blur|beam|flame|underbody|wheel_well|bumper_|wing|spoiler|splitter|diffuser|skirt|exhaust|badge_|plate|headlight|taillight|lamp|drl|lens|modular_|cabin_|tub|wiper|antenna|light_)/i;
 const SKIP_SPLIT_MAT_RE = /^(wheel|tyre|tire|rim|caliper|disc|brake|interior|seat|dash|carpet|fabric|stitch|alcantara|leather|headlight|taillight|lamp|drl|lens|light|emissive|chrome_lamp|plate|badge|exhaust|underbody|wiper)/i;
 const GLASS_RE = /glass|window|windscreen|windshield|backlight/i;
 
@@ -485,6 +495,22 @@ export function prepareModularCarPanels(
     trunkRightP,
   ];
 
+  // Bumpers and roof of a one-piece body: the fascia ahead of the front arches (behind the rear ones) up to the hood's
+  // (boot lid's) edge, and the roof skin between the screens. The hood and boot are taken first (step 5).
+  const topAt = (z: number) => { const y = centerTopY[Math.max(0, Math.min(SLICES - 1, Math.floor(((z - zMin) / bodyLen) * SLICES)))]; return Number.isFinite(y) ? y : bodyBox.min.y + bodyH * 0.6; };
+  const frontSeamZ = frontAxleZ + wheelR * 1.14, rearSeamZ = rearAxleZ - wheelR * 1.14;
+  const frontTopY = THREE.MathUtils.clamp(topAt(hoodMaxZ + 0.03), bodyBox.min.y + bodyH * 0.40, bodyBox.min.y + bodyH * 0.66);
+  const rearTopY = THREE.MathUtils.clamp(topAt(trunkMinZ - 0.02), bodyBox.min.y + bodyH * 0.40, bodyBox.min.y + bodyH * 0.72);
+  const frontPlanes: ClipPlane[] = [{ nx: 0, ny: 0, nz: 1, d: frontSeamZ }, { nx: 0, ny: -1, nz: 0, d: -frontTopY }];
+  const rearPlanes: ClipPlane[] = [{ nx: 0, ny: 0, nz: -1, d: -rearSeamZ }, { nx: 0, ny: -1, nz: 0, d: -rearTopY }];
+  let roofA = peakIdx, roofB = peakIdx;
+  while (roofA > 1 && centerTopY[roofA - 1] > peakY - 0.075) roofA--;
+  while (roofB < SLICES - 2 && centerTopY[roofB + 1] > peakY - 0.075) roofB++;
+  const roofMinZ = sliceZ(roofA), roofMaxZ = sliceZ(roofB), roofHalfW = halfW * 0.56, roofLowY = peakY - 0.17;
+  const roofPlanes: ClipPlane[] = [
+    { nx: 0, ny: 0, nz: 1, d: roofMinZ }, { nx: 0, ny: 0, nz: -1, d: -roofMaxZ }, { nx: 1, ny: 0, nz: 0, d: -roofHalfW }, { nx: -1, ny: 0, nz: 0, d: -roofHalfW }, { nx: 0, ny: 1, nz: 0, d: roofLowY },
+  ];
+
   // Door clip planes: separate beltline-capped opaque metal planes & frameless glass planes!
   const doorLMetalPlanes: ClipPlane[] = [
     { nx: 0, ny: 0, nz: 1, d: doorMinZ },
@@ -529,11 +555,42 @@ export function prepareModularCarPanels(
   const cutDoorR: SplitPiece[] = [];
   const cutHood: SplitPiece[] = [];
   const cutTrunk: SplitPiece[] = [];
+  const cutFront: SplitPiece[] = [], cutRear: SplitPiece[] = [], cutRoof: SplitPiece[] = [];
 
   const needSplitDoorL = !hasNamedDoorL;
   const needSplitDoorR = !hasNamedDoorR;
   const needSplitHood = !hasNamedHood;
   const needSplitTrunk = !hasNamedTrunk;
+  // Only the materials that make up the fascia (paint, and whatever covers >= 6 % of it) are cut: every material in a
+  // panel is one more draw call. The rest (a badge, a sensor) stays with the body.
+  const share = { front: new Map<THREE.Mesh, number>(), rear: new Map<THREE.Mesh, number>(), roof: new Map<THREE.Mesh, number>() };
+  {
+    const M = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+    for (const { mesh, isGlass } of candidateMeshes) {
+      if (isGlass) continue;
+      const p = mesh.geometry.attributes.position, ix = mesh.geometry.index, T = (ix ? ix.count : p.count) - 2;
+      M.multiplyMatrices(invModel, mesh.matrixWorld);
+      let f = 0, r = 0, t = 0;
+      for (let i = 0; i < T; i += 3) {
+        a.fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(M); b.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1).applyMatrix4(M); c.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2).applyMatrix4(M);
+        const z = (a.z + b.z + c.z) / 3, y = (a.y + b.y + c.y) / 3, x = (a.x + b.x + c.x) / 3;
+        const fr = z > frontSeamZ && y < frontTopY, re = z < rearSeamZ && y < rearTopY, ro = z > roofMinZ && z < roofMaxZ && y > roofLowY && Math.abs(x) < roofHalfW;
+        if (!fr && !re && !ro) continue;
+        n.crossVectors(b.sub(a), c.sub(a)); const A = n.length() / 2;
+        if (fr) f += A; else if (re) r += A; else if (Math.abs(n.y) > 1.5 * A) t += A;
+      }
+      if (f) share.front.set(mesh, f); if (r) share.rear.set(mesh, r); if (t) share.roof.set(mesh, t);
+    }
+  }
+  const pick = (m: Map<THREE.Mesh, number>, minArea: number) => {
+    const all = [...m.values()].reduce((x, y) => x + y, 0), paint = [...m].filter(([k]) => /^paint/i.test((k.material as THREE.Material).name)).reduce((x, [, y]) => x + y, 0);
+    if (paint < minArea) return new Set<THREE.Mesh>();
+    return new Set([...m].filter(([k, v]) => /^paint/i.test((k.material as THREE.Material).name) || v > all * 0.06).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k]) => k));
+  };
+  const none = new Set<THREE.Mesh>();
+  const inFront = model.getObjectByName('bumper_front') ? none : pick(share.front, 0.12);
+  const inRear = model.getObjectByName('bumper_rear') ? none : pick(share.rear, 0.12);
+  const inRoof = pick(share.roof, 0.30);
 
   const toModel = new THREE.Matrix4();
   const norMat = new THREE.Matrix3();
@@ -543,7 +600,7 @@ export function prepareModularCarPanels(
 
   for (const { mesh, isGlass } of candidateMeshes) {
     // If all 4 panels are already named AND this isn't glass (we still split side windows out of unified glass!), skip
-    if (!isGlass && !needSplitDoorL && !needSplitDoorR && !needSplitHood && !needSplitTrunk) continue;
+    if (!isGlass && !needSplitDoorL && !needSplitDoorR && !needSplitHood && !needSplitTrunk && !inFront.has(mesh) && !inRear.has(mesh) && !inRoof.has(mesh)) continue;
     const geo = mesh.geometry;
     const pos = geo.attributes.position;
     if (!pos || pos.count < 3) continue;
@@ -567,13 +624,23 @@ export function prepareModularCarPanels(
     const hitsTrunk = !isGlass && needSplitTrunk && mb.max.z > trunkMinZ && mb.min.z < trunkMaxZ && mb.max.y > bodyBox.min.y + bodyH * 0.40;
     const hitsDoorL = (needSplitDoorL || isGlass) && mb.max.x > halfW * 0.42 && mb.max.z > doorMinZ && mb.min.z < doorMaxZ;
     const hitsDoorR = (needSplitDoorR || isGlass) && mb.min.x < -halfW * 0.42 && mb.max.z > doorMinZ && mb.min.z < doorMaxZ;
-    if (!hitsHood && !hitsTrunk && !hitsDoorL && !hitsDoorR) continue;
+    const hitsFront = inFront.has(mesh), hitsRear = inRear.has(mesh), hitsRoof = inRoof.has(mesh);
+    if (!hitsHood && !hitsTrunk && !hitsDoorL && !hitsDoorR && !hitsFront && !hitsRear && !hitsRoof) continue;
 
     const bDoorL = makeTriBuf(hasUv, hasUv1);
     const bDoorR = makeTriBuf(hasUv, hasUv1);
     const bHood = makeTriBuf(hasUv, hasUv1);
     const bTrunk = makeTriBuf(hasUv, hasUv1);
     const bRem = makeTriBuf(hasUv, hasUv1);
+    const bFront = makeTriBuf(hasUv, hasUv1), bRear = makeTriBuf(hasUv, hasUv1), bRoof = makeTriBuf(hasUv, hasUv1);
+    /** cut one panel out; what is left of the triangle goes to the panel next to it, then to the body */
+    const routeOn = (a: ClipVert, b: ClipVert, c: ClipVert, first: ClipPlane[], out: TriBuf, next: ClipPlane[] | null, nextOut: TriBuf) => {
+      if (!next) { routeTriByPlanes(a, b, c, first, out, bRem); return; }
+      const rest = makeTriBuf(true, true);
+      routeTriByPlanes(a, b, c, first, out, rest);
+      const at = (i: number): ClipVert => ({ px: rest.pos[i * 3], py: rest.pos[i * 3 + 1], pz: rest.pos[i * 3 + 2], nx: rest.nor[i * 3], ny: rest.nor[i * 3 + 1], nz: rest.nor[i * 3 + 2], u: rest.uv[i * 2], v: rest.uv[i * 2 + 1], u1: rest.uv1[i * 2], v1: rest.uv1[i * 2 + 1] });
+      for (let i = 0; i < rest.pos.length / 3; i += 3) routeTriByPlanes(at(i), at(i + 1), at(i + 2), next, nextOut, bRem);
+    };
 
     const readVert = (vi: number, outP: THREE.Vector3, outN: THREE.Vector3): ClipVert => {
       outP.fromBufferAttribute(pos, vi).applyMatrix4(toModel);
@@ -617,15 +684,18 @@ export function prepareModularCarPanels(
 
       // 1. Hood candidate: upward-facing front upper deck within fender shoulders
       if (hitsHood && maxZ > hoodMinZ && minZ < hoodMaxZ && cy > hoodMinY && cy < beltY + 0.16 && fN.y > 0.36 && Math.abs(cx) < hoodRearHalfW + 0.12) {
-        routeTriByPlanes(v0, v1, v2, hoodPlanes, bHood, bRem);
+        routeOn(v0, v1, v2, hoodPlanes, bHood, hitsFront ? frontPlanes : null, bFront);
         continue;
       }
 
       // 2. Trunk / rear decklid candidate: upward-facing rear upper deck strictly below any high rear wing
       if (hitsTrunk && maxZ > trunkMinZ && minZ < trunkMaxZ && cy > trunkMinY && cy < trunkMaxY && fN.y > 0.30 && Math.abs(cx) < trunkFrontHalfW + 0.12) {
-        routeTriByPlanes(v0, v1, v2, trunkPlanes, bTrunk, bRem);
+        routeOn(v0, v1, v2, trunkPlanes, bTrunk, hitsRear ? rearPlanes : null, bRear);
         continue;
       }
+      if (hitsFront && maxZ > frontSeamZ && Math.min(v0.py, v1.py, v2.py) < frontTopY) { routeTriByPlanes(v0, v1, v2, frontPlanes, bFront, bRem); continue; }
+      if (hitsRear && minZ < rearSeamZ && Math.min(v0.py, v1.py, v2.py) < rearTopY) { routeTriByPlanes(v0, v1, v2, rearPlanes, bRear, bRem); continue; }
+      if (hitsRoof && fN.y > 0.55 && maxZ > roofMinZ && minZ < roofMaxZ && cy > roofLowY && Math.abs(cx) < roofHalfW + 0.15) { routeTriByPlanes(v0, v1, v2, roofPlanes, bRoof, bRem); continue; }
 
       // 3. Door L (+X) & Door R (-X) candidates:
       //    - Opaque body metal: outer side skin BELOW beltline shoulder (keeps A/B-pillars & roof rail 100% intact!)
@@ -657,7 +727,7 @@ export function prepareModularCarPanels(
       pushTri(bRem, v0, v1, v2);
     }
 
-    const extracted = bDoorL.pos.length + bDoorR.pos.length + bHood.pos.length + bTrunk.pos.length;
+    const extracted = bDoorL.pos.length + bDoorR.pos.length + bHood.pos.length + bTrunk.pos.length + bFront.pos.length + bRear.pos.length + bRoof.pos.length;
     if (extracted === 0) continue;
 
     // Replace original mesh's geometry with its clean model-space remainder (removing cut panel triangles!)
@@ -691,6 +761,7 @@ export function prepareModularCarPanels(
     pushPiece(cutDoorR, bDoorR);
     pushPiece(cutHood, bHood);
     pushPiece(cutTrunk, bTrunk);
+    pushPiece(cutFront, bFront); pushPiece(cutRear, bRear); pushPiece(cutRoof, bRoof);
   }
 
   const mergePiecesByMaterial = (list: SplitPiece[]): SplitPiece[] => {
@@ -718,6 +789,26 @@ export function prepareModularCarPanels(
   const mergedDoorR = mergePiecesByMaterial(cutDoorR);
   const mergedHood = mergePiecesByMaterial(cutHood);
   const mergedTrunk = mergePiecesByMaterial(cutTrunk);
+
+  // Bumpers and roof do not hinge: named groups in the car's own space, which the garage (custom.ts) swaps
+  const roofBox = new THREE.Box3();
+  const skins: THREE.Object3D[] = [];
+  for (const [name, list] of [['bumper_front', cutFront], ['bumper_rear', cutRear], ['roof_skin', cutRoof]] as [string, SplitPiece[]][]) {
+    const pieces = mergePiecesByMaterial(list);
+    if (!pieces.length) continue;
+    const g = new THREE.Group();
+    g.name = name;
+    pieces.forEach((p, i) => {
+      const geo = buildGeometryFromBuf(p.buf);
+      if (!geo) return;
+      const m = new THREE.Mesh(geo, p.mat);
+      m.name = `${name}_${i}`; m.castShadow = p.castShadow; m.receiveShadow = p.receiveShadow; m.renderOrder = p.renderOrder;
+      if (name === 'roof_skin') roofBox.union(geo.boundingBox!);
+      g.add(m);
+    });
+    model.add(g);
+    skins.push(g);
+  }
 
   // 6. Helper to measure a list of cut pieces' model-space bounds & hinge edge
   const measureCutPieces = (
@@ -1175,7 +1266,9 @@ export function prepareModularCarPanels(
     });
   }
 
+  const doorLRest = doorLPivot.position.clone(), doorRRest = doorRPivot.position.clone();
   const owned: THREE.Object3D[] = [
+    ...skins,
     doorLPivot,
     doorRPivot,
     hoodPivot,
@@ -1219,6 +1312,17 @@ export function prepareModularCarPanels(
     hoodBox,
     trunkBox,
     scissorDoors,
+    doorStyle: 'stock' as HingeStyle,
+    doorLRest,
+    doorRRest,
+    beltY,
+    roofBox: roofBox.isEmpty() ? null : roofBox,
+    whileShut<T>(fn: () => T): T {
+      const P = [doorLPivot, doorRPivot, hoodPivot, trunkPivot], q = P.map((p) => p.quaternion.clone()), at = P.map((p) => p.position.clone());
+      P.forEach((p) => p.quaternion.identity()); doorLPivot.position.copy(doorLRest); doorRPivot.position.copy(doorRRest);
+      P.forEach((p) => p.updateMatrix()); model.updateMatrixWorld(true);
+      try { return fn(); } finally { P.forEach((p, i) => { p.quaternion.copy(q[i]); p.position.copy(at[i]); p.updateMatrix(); }); model.updateMatrixWorld(true); }
+    },
     midRearEngine,
     hoodMaxAngle,
     trunkMaxAngle,

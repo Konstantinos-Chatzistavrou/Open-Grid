@@ -11,7 +11,7 @@
     0.914
   ],
   "cg_in_model_m": [
-    0,
+    0.0,
     0.455,
     -0.081
   ],
@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0,
+  "wheel_visual_offset_m": 0.033,
   "collision_box": {
     "size_m": [
-      2.112,
-      0.768,
-      4.562
+      2.194,
+      0.762,
+      4.942
     ],
     "centre_in_model_m": [
-      0,
-      0.595,
-      0
+      0.0,
+      0.59,
+      0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.718,
-    "note": "body 2.21 x 1.24 x 4.64 m; wheels are raycasts"
+    "end_lift_start_m": 1.858,
+    "note": "body 2.29 x 1.23 x 5.02 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.73,
-      0.57,
-      2.197
+      -0.757,
+      0.565,
+      2.353
     ],
     [
-      0.73,
-      0.57,
-      2.197
+      0.757,
+      0.565,
+      2.353
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.303,
+    0.351,
+    0.281,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -76,30 +76,31 @@
   ],
   "exhaust_nozzles": [
     {
-      "x": 0,
-      "y": 0.541,
-      "z": -2.305,
+      "x": 0.0,
+      "y": 0.602,
+      "z": -2.529,
       "r": 0.055
     },
     {
       "x": 0.126,
-      "y": 0.573,
-      "z": -2.303,
+      "y": 0.629,
+      "z": -2.527,
       "r": 0.055
     },
     {
       "x": -0.126,
-      "y": 0.573,
-      "z": -2.303,
+      "y": 0.628,
+      "z": -2.527,
       "r": 0.055
     }
   ],
   "engine_smoke_in_model_m": [
-    0,
-    0.78,
+    0.0,
+    0.758,
     -0.99
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from '2020 Koenigsegg Jesko' by Ddiaz Design (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.293, rear -1.416 (wheelbase 2.709), hub y 0.351.",
-  "lod1_model": "res://assets/cars/v5/aether_borealis_lod1.glb"
+  "notes": "Reshaped build (11.1 % outline difference, docs/car_distinctness.md) derived from '2020 Koenigsegg Jesko' by Ddiaz Design (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.293, rear -1.416 (wheelbase 2.709), hub y 0.351.",
+  "lod1_model": "res://assets/cars/v5/aether_borealis_lod1.glb",
+  "wheel_visual_offset_rear_m": 0.067
 }

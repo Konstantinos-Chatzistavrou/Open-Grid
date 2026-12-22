@@ -21,43 +21,43 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.016,
   "collision_box": {
     "size_m": [
-      1.846,
-      0.703,
-      4.002
+      1.95,
+      0.666,
+      4.265
     ],
     "centre_in_model_m": [
       0.0,
-      0.544,
+      0.54,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.51,
-    "note": "body 1.95 x 1.13 x 4.08 m; wheels are raycasts"
+    "end_lift_start_m": 1.608,
+    "note": "body 2.05 x 1.07 x 4.34 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.642,
-      0.522,
-      1.917
+      -0.676,
+      0.494,
+      2.048
     ],
     [
-      0.642,
-      0.522,
-      1.917
+      0.676,
+      0.494,
+      2.048
     ]
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.75,
-    -0.96
+    0.699,
+    -0.965
   ],
   "lod_distance_m": 32,
   "driver_seat_m": [
-    0.34,
-    0.288,
+    0.353,
+    0.272,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -73,16 +73,17 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.439,
-      "z": -1.965,
+      "y": 0.43,
+      "z": -2.097,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.439,
-      "z": -1.965,
+      "y": 0.43,
+      "z": -2.097,
       "r": 0.055
     }
   ],
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Lancia 037 Stradale 1978' by vecarz (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.167, rear -1.360 (wheelbase 2.527), hub y 0.306."
+  "notes": "Reshaped build (11.1 % outline difference, docs/car_distinctness.md) derived from 'Lancia 037 Stradale 1978' by vecarz (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.167, rear -1.360 (wheelbase 2.527), hub y 0.306.",
+  "wheel_visual_offset_rear_m": -0.022
 }

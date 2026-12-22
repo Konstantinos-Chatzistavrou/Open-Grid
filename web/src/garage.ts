@@ -100,6 +100,26 @@ export function applyMods(base: any, m: Mods): any {
 
 import { PART_METRICS } from './parts-metrics';
 
+/**
+ * Modular parts (scene/parts/modular.ts). Mass is estimated from panel area and material; downforce and drag are authored
+ * estimates of the same kind as the shells' below, not measurements. Tyres are a look: grip comes from the tyre upgrade.
+ */
+const fx = (df: number, drag: number, kg: number) => ({ df, drag, kg });
+export const MODULAR_EFFECT: Record<string, { df: number; drag: number; kg: number }> = {
+  'door-carbon': fx(0, 0, -14), 'door-gt': fx(0, 0.006, -12), 'door-race': fx(0, 0, -18), 'door-wide': fx(0, 0.008, 2.5), 'door-scoop': fx(0, 0.004, 0.8), 'door-blade': fx(0, 0.001, 1),
+  'boot-carbon': fx(0, 0, -5), 'boot-lip': fx(0.02, 0.003, 0.4), 'boot-duck': fx(0.05, 0.009, 0.9), 'boot-duck-carbon': fx(0.055, 0.010, -4), 'boot-louvre': fx(0, 0.001, -0.3),
+  'roof-carbon': fx(0, 0, -6), 'roof-bubble': fx(0, 0.002, 0.3), 'roof-scoop': fx(0, 0.010, 1.4), 'roof-rally': fx(0, 0.010, -4.6), 'roof-fins': fx(0.005, 0.002, 0.3),
+  'canard-single': fx(0.012, 0.004, 0.4), 'canard-double': fx(0.024, 0.009, 0.8), 'canard-gt': fx(0.040, 0.016, 1.4), 'canard-triple': fx(0.034, 0.014, 1.3),
+  'tip-twin': fx(0, 0, 0.9), 'tip-cannon': fx(0, 0, -1.5), 'tip-centre': fx(0, 0, -0.6), 'tip-trident': fx(0, 0, 0.5), 'tip-quad': fx(0, 0, 1.4), 'tip-side': fx(0, 0.002, -4), 'tip-sky': fx(0, 0.012, 3),
+};
+/** One line for a modular part's chip */
+export function partHint(id: string, name: string): string {
+  const e = MODULAR_EFFECT[id];
+  if (!e) return name;
+  const s = (v: number, d: number) => (v > 0 ? '+' : '') + v.toFixed(d), bits = [e.df ? s(e.df, 3) + ' m² downforce' : '', e.drag ? s(e.drag, 3) + ' drag' : '', e.kg ? s(e.kg, 1) + ' kg' : ''].filter(Boolean);
+  return `${name}: ${bits.join(' · ')}`;
+}
+
 /** Measured effect of a part (from its generated geometry), or zeros for stock/unknown ids. */
 export function partEffect(id: string): { df: number; drag: number; kg: number } {
   // fitted shells are derived from the stock bumper, so their effect is authored rather than bbox-measured
@@ -114,6 +134,7 @@ export function partEffect(id: string): { df: number; drag: number; kg: number }
   if (id === 'rear-blender') return { df: 0.03, drag: 0.01, kg: 1.9 };
   if (id === 'hood-blender') return { df: 0, drag: -0.001, kg: -0.6 };
   if (id.startsWith('hood-fit-')) return { df: 0, drag: id === 'hood-fit-carbon' ? -0.002 : 0.001, kg: id === 'hood-fit-carbon' ? -1.2 : 0.4 };
+  if (id in MODULAR_EFFECT) return MODULAR_EFFECT[id];
   return (id && PART_METRICS[id]) || { df: 0, drag: 0, kg: 0 };
 }
 

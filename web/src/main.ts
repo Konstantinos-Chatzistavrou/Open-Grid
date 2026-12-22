@@ -3919,7 +3919,9 @@ async function main() {
   let partDownX = 0, partDownY = 0;
   const partRay = new THREE.Raycaster(), partNdc = new THREE.Vector2();
   const partTab = (name: string) =>
-    /wheel|rim|tire|tyre|caliper|disc/i.test(name) ? 'wheels'
+    /exhaust/i.test(name) ? 'exhaust' : /canard/i.test(name) ? 'front' : /bumper_rear|fit_rear/i.test(name) ? 'rear'
+    : /roof/i.test(name) ? 'topside' : /trunk|boot/i.test(name) && !/wing|spoiler/i.test(name) ? 'topside' : /door/i.test(name) && !/glass|window/i.test(name) ? 'doors' : /hood/i.test(name) ? 'hood'
+    : /wheel|rim|tire|tyre|caliper|disc/i.test(name) ? 'wheels'
       : /headlight|tail|lamp|light/i.test(name) ? 'lights'
         : /glass|window|windshield|exhaust/i.test(name) ? 'glass'
           : /wing|spoiler|diffuser|splitter|skirt/i.test(name) ? 'aero'

@@ -4,6 +4,7 @@
 // and driver cockpit seat coordinates for "Get Inside Car" mode.
 import * as THREE from 'three/webgpu';
 import type { CarVisual } from '../car';
+import { poseDoor } from '../parts/modular';
 
 export type CarPartToggle = 'doorL' | 'doorR' | 'hood' | 'trunk' | 'lights';
 
@@ -114,19 +115,10 @@ export class GarageCarInteractController {
     // Model space: +X = left, +Y = up, +Z = forward.
     // Left door (+X) hinged at front A-pillar swings rear edge (-Z) OUTWARD toward +X via NEGATIVE Y rotation.
     // Right door (-X) hinged at front A-pillar swings rear edge (-Z) OUTWARD toward -X via POSITIVE Y rotation.
-    if (rig.scissorDoors) {
-      rig.doorLPivot.rotation.order = 'YXZ';
-      rig.doorLPivot.rotation.set(doorL * 0.82, -doorL * 0.28, -doorL * 0.20);
-      rig.doorRPivot.rotation.order = 'YXZ';
-      rig.doorRPivot.rotation.set(doorR * 0.82, doorR * 0.28, doorR * 0.20);
-    } else {
-      rig.doorLPivot.rotation.order = 'XYZ';
-      rig.doorLPivot.rotation.set(0, -doorL * 1.06, 0);
-      rig.doorRPivot.rotation.order = 'XYZ';
-      rig.doorRPivot.rotation.set(0, doorR * 1.06, 0);
-    }
-    rig.doorLPivot.updateMatrix();
-    rig.doorRPivot.updateMatrix();
+    // The garage can fit another hinge (parts/modular.ts poseDoor); 'stock' is the car's own: butterfly on the supercars.
+    const style = rig.doorStyle === 'stock' ? (rig.scissorDoors ? 'butterfly' : 'normal') : rig.doorStyle;
+    poseDoor(rig.doorLPivot, rig.doorLRest, rig.doorLBox, 1, style, doorL);
+    poseDoor(rig.doorRPivot, rig.doorRRest, rig.doorRBox, -1, style, doorR);
 
     // Trunk / rear decklid (-Z) hinged at front edge lifts rear lip (-Z) UPWARD via POSITIVE X rotation.
     rig.trunkPivot.rotation.set(trunk * rig.trunkMaxAngle, 0, 0);

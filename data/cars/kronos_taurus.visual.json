@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.006,
   "collision_box": {
     "size_m": [
-      2.144,
-      0.701,
-      4.872
+      2.024,
+      0.755,
+      4.757
     ],
     "centre_in_model_m": [
       0.0,
-      0.542,
+      0.584,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.832,
-    "note": "body 2.24 x 1.13 x 4.95 m; wheels are raycasts"
+    "end_lift_start_m": 1.79,
+    "note": "body 2.12 x 1.22 x 4.84 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.741,
-      0.52,
-      2.352
+      -0.701,
+      0.56,
+      2.489
     ],
     [
-      0.741,
-      0.52,
-      2.352
+      0.701,
+      0.56,
+      2.489
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.264,
+    0.325,
+    0.283,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -67,22 +67,23 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.438,
-      "z": -2.4,
+      "y": 0.45,
+      "z": -2.148,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.438,
-      "z": -2.4,
+      "y": 0.45,
+      "z": -2.148,
       "r": 0.055
     }
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.7,
+    0.723,
     -1.0
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Lamborghini Centenario LP-770 Interior SDC' by SDC PERFORMANCE\u2122\ufe0f (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.226, rear -1.447 (wheelbase 2.673), hub y 0.358."
+  "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from 'Lamborghini Centenario LP-770 Interior SDC' by SDC PERFORMANCE\u2122\ufe0f (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.226, rear -1.447 (wheelbase 2.673), hub y 0.358.",
+  "wheel_visual_offset_rear_m": -0.113
 }

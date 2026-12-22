@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.052,
   "collision_box": {
     "size_m": [
-      2.046,
-      0.727,
-      4.542
+      1.92,
+      0.779,
+      4.99
     ],
     "centre_in_model_m": [
       0.0,
-      0.563,
+      0.603,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.71,
-    "note": "body 2.15 x 1.17 x 4.62 m; wheels are raycasts"
+    "end_lift_start_m": 1.876,
+    "note": "body 2.02 x 1.26 x 5.07 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.708,
-      0.539,
-      2.188
+      -0.667,
+      0.578,
+      2.359
     ],
     [
-      0.708,
-      0.539,
-      2.188
+      0.667,
+      0.578,
+      2.359
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.3,
+    0.32,
+    0.326,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -79,22 +79,23 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.444,
-      "z": -2.234,
+      "y": 0.456,
+      "z": -2.511,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.444,
-      "z": -2.234,
+      "y": 0.456,
+      "z": -2.511,
       "r": 0.055
     }
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.78,
-    -0.96
+    0.856,
+    -0.959
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Mclaren P1 | www.vecarz.com' by vecarz (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.204, rear -1.467 (wheelbase 2.671), hub y 0.325."
+  "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from 'Mclaren P1 | www.vecarz.com' by vecarz (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.204, rear -1.467 (wheelbase 2.671), hub y 0.325.",
+  "wheel_visual_offset_rear_m": -0.103
 }

@@ -61,6 +61,8 @@ export interface CarVisualConfig extends DamageVisualConfig {
   hide_for_driver?: string[];
   /** Model track minus physics track, per side (m): the wheels sit this much further out. */
   wheel_visual_offset_m?: number;
+  /** rear axle, when it differs (a body whose rear track is not the front's) */
+  wheel_visual_offset_rear_m?: number;
   collision_box: { size_m: [number, number, number]; centre_in_model_m: [number, number, number]; end_lift_m: number; end_lift_start_m: number };
   paint_material: string;
   default_paint: [number, number, number];
@@ -753,6 +755,8 @@ export class CarVisual {
     const mats = model.userData.carMats as { paint: THREE.MeshPhysicalMaterial | null; glass: THREE.MeshPhysicalMaterial | null; carbon: THREE.MeshPhysicalMaterial | null };
     this.modularPanels = prepareModularCarPanels(model, this.wheels.map((w) => w.node), cfg.model);
     this.custom = new CarCustomizer(model, mats.paint, mats.glass, mats.carbon, this.headlights, this.wheels.map((w) => w.node), this.modularPanels);
+    this.custom.stockNozzles = () => this.detectExhaustNozzles();
+    this.custom.onTips = () => { this.flameGroup?.removeFromParent(); this.flameGroup = null; this.flameNozzles = []; };   // rebuilt at the new pipes
     this.custom.onWidebodyTrack = (m) => { this.widebodyTrackM = m; };
     this.driver = new Driver(new THREE.Vector3(...(cfg.driver_seat_m ?? [0.36, 0.25, -0.3])));
     this.driver.root.scale.setScalar(cfg.driver_scale ?? 0.93);
@@ -988,9 +992,8 @@ export class CarVisual {
 
   /** Wheel hub centres and outer tyre radii in car MODEL space (used by Dents to keep crumpled fenders out of tyres). */
   wheelWells(): { pos: THREE.Vector3; radius: number }[] {
-    const off = (this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM;
     return this.wheels.map((w) => ({
-      pos: new THREE.Vector3(w.restPos.x + Math.sign(w.restPos.x) * off, w.restPos.y, w.restPos.z),
+      pos: new THREE.Vector3(w.restPos.x + Math.sign(w.restPos.x) * this.widebodyTrackM, w.restPos.y, w.restPos.z),
       radius: w.radius,
     }));
   }
@@ -1293,7 +1296,7 @@ export class CarVisual {
       boreGeo.rotateY(Math.PI); // face backward (-Z) out of the tailpipe
       const shimmerFinGeo = new THREE.PlaneGeometry(0.11, 0.22);
 
-      const nozzles = this.detectExhaustNozzles();
+      const nozzles = this.custom.fittedNozzles ?? this.detectExhaustNozzles();
       let avgX = 0, avgZ = 0, minX = Infinity, maxX = -Infinity;
       for (const nz of nozzles) {
         const pair = new THREE.Group();
@@ -1401,7 +1404,7 @@ export class CarVisual {
     this.root.updateMatrixWorld();
     this.custom.sync(pos, quat);
     const inv = this.physInv.compose(physPos, physQuat, ONE).invert();
-    const off = (this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM;
+    const offF = (this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM, offR = (this.cfg.wheel_visual_offset_rear_m ?? this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM;
     const tNow = performance.now(), dtS = Math.min(0.05, Math.max(0.001, (tNow - this.lastUpdate) / 1000));
     const first = this.lastUpdate === 0;
     this.lastUpdate = tNow;
@@ -1420,7 +1423,7 @@ export class CarVisual {
       let centre: THREE.Vector3;
       if (outValid) {
         centre = this.tmpCentre.set(out[o], out[o + 1], out[o + 2]).applyMatrix4(inv).add(this.cg);
-        centre.x += Math.sign(centre.x || side) * off;
+        centre.x += Math.sign(centre.x || side) * (i < 2 ? offF : offR);
         // Enforce physical wheel-arch envelope around widebody-adjusted rest track so crash impulses NEVER pop wheels out
         centre.x = THREE.MathUtils.clamp(centre.x, trackTargetX - 0.06, trackTargetX + 0.06);
         centre.y = THREE.MathUtils.clamp(centre.y, w.restPos.y - 0.075, w.restPos.y + 0.062);

@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.035,
   "collision_box": {
     "size_m": [
-      2.12,
-      0.746,
-      4.476
+      1.986,
+      2.268,
+      4.753
     ],
     "centre_in_model_m": [
       0.0,
-      0.578,
+      1.756,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.686,
-    "note": "body 2.22 x 1.20 x 4.56 m; wheels are raycasts"
+    "end_lift_start_m": 1.788,
+    "note": "body 2.09 x 3.66 x 4.83 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.733,
-      0.554,
-      2.155
+      -0.688,
+      1.683,
+      2.285
     ],
     [
-      0.733,
-      0.554,
-      2.155
+      0.688,
+      1.683,
+      2.285
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.281,
+    0.323,
+    0.299,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -66,35 +66,36 @@
   "rear_lights": [],
   "exhaust_nozzles": [
     {
-      "x": -0.594,
-      "y": 0.348,
-      "z": -2.172,
+      "x": -0.557,
+      "y": 0.408,
+      "z": -2.3,
       "r": 0.055
     },
     {
-      "x": 0.615,
-      "y": 0.359,
-      "z": -2.131,
+      "x": 0.529,
+      "y": 0.412,
+      "z": -2.241,
       "r": 0.055
     },
     {
-      "x": 0.312,
-      "y": 0.514,
-      "z": -1.996,
+      "x": 0.285,
+      "y": 0.581,
+      "z": -2.044,
       "r": 0.055
     },
     {
-      "x": -0.169,
-      "y": 0.457,
-      "z": -1.871,
+      "x": 0.271,
+      "y": 0.725,
+      "z": -1.879,
       "r": 0.055
     }
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.73,
+    0.787,
     -0.93
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Lamborghini Huracan Twin Turbo [LOST]' by Black Snow (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.170, rear -1.433 (wheelbase 2.603), hub y 0.341."
+  "notes": "Reshaped build (11.1 % outline difference, docs/car_distinctness.md) derived from 'Lamborghini Huracan Twin Turbo [LOST]' by Black Snow (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.170, rear -1.433 (wheelbase 2.603), hub y 0.341.",
+  "wheel_visual_offset_rear_m": -0.018
 }

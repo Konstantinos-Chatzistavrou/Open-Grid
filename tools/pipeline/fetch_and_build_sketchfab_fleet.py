@@ -216,6 +216,25 @@ def find_gltfpack():
     return p if os.path.exists(p) else shutil.which("gltfpack")
 
 
+def glb_tris(path):
+    b = open(path, "rb").read(); j = json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])
+    return sum(j["accessors"][p["indices"]]["count"] // 3 for m in j["meshes"] for p in m["primitives"])
+
+
+def ktx_dir():
+    """KTX-Software (the `ktx` tool) from PATH, KTX_BIN, or tools/ktx/ of this repo or of the checkout this worktree belongs to"""
+    if os.environ.get("KTX_BIN"):
+        return os.environ["KTX_BIN"]
+    if shutil.which("ktx"):
+        return os.path.dirname(shutil.which("ktx"))
+    main = os.path.dirname(subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=REPO, capture_output=True, text=True).stdout.strip())
+    for root in (REPO, main):
+        hit = glob.glob(os.path.join(root, "tools", "ktx", "*", "bin", "ktx"))
+        if hit:
+            return os.path.dirname(hit[0])
+    raise RuntimeError("KTX-Software not found (https://github.com/KhronosGroup/KTX-Software); set KTX_BIN to its bin folder")
+
+
 def strip_textures(src, dst):
     """traffic cars are drawn by flat material colour only"""
     b = open(src, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n])
@@ -238,16 +257,30 @@ def strip_textures(src, dst):
 def build_variants(car_id, raw_glb):
     """the lighter copies of this car that ship (_lod1, _traffic) must show the same shape as the hero"""
     done = []
-    for suffix, args in (("lod1", ["-si", "0.4", "-kn", "-km", "-tc"]), ("traffic", ["-si", "0.045", "-sa"])):
+    for suffix, args in (("lod1", ["-si", f"{min(0.4, 31000 / max(1, glb_tris(raw_glb))):.3f}", "-kn", "-km", "-vtf"]), ("traffic", ["-si", "0.045", "-sa"])):
         out = os.path.join(OUT_GLB_DIR, f"{car_id}_{suffix}.glb")
         if not os.path.exists(out):
             continue
         src = raw_glb
         if suffix == "traffic":
             src = raw_glb.replace("_raw.glb", "_flat.glb"); strip_textures(raw_glb, src)
-        subprocess.run([find_gltfpack(), "-i", src, "-o", out, "-cc"] + args, check=True)
+        if suffix == "traffic":
+            subprocess.run([find_gltfpack(), "-i", src, "-o", out, "-cc"] + args, check=True)
+        else:                      # the npm gltfpack has no BasisU encoder: textures go through gltf-transform + KTX-Software
+            gt, t = find_gltf_transform(), [raw_glb.replace("_raw.glb", f"_l{i}.glb") for i in range(4)]
+            env = {**os.environ, "PATH": ktx_dir() + os.pathsep + os.environ["PATH"]}
+            subprocess.run([find_gltfpack(), "-i", src, "-o", t[0]] + args, check=True)
+            subprocess.run(gt + ["resize", t[0], t[1], "--width", "512", "--height", "512"], check=True)
+            subprocess.run(gt + ["etc1s", t[1], t[2]], check=True, env=env)
+            subprocess.run(gt + ["meshopt", t[2], out, "--level", "high"], check=True)
         done.append(suffix)
     return done
+
+
+def axle_offsets(phys, hubs):
+    """front and rear: model hub |x| minus half the physics track"""
+    track = [phys[k]["track_m"] for k in phys if isinstance(phys[k], dict) and "track_m" in phys[k]][:2]
+    return [round((abs(hubs[f"wheel_{a}L"][0]) + abs(hubs[f"wheel_{a}R"][0])) / 2 - t / 2, 3) for a, t in zip("FR", track)]
 
 
 def update_visual_json(car_id, meta, lic_record):
@@ -281,7 +314,9 @@ def update_visual_json(car_id, meta, lic_record):
         "rl": "wheel_RL",
         "rr": "wheel_RR",
     }
-    vis["wheel_visual_offset_m"] = 0.0
+    # the wheels are drawn at the physics track plus this: it has to end up at the model's own hubs, axle by axle
+    phys = json.load(open(os.path.join(DATA_CARS_DIR, f"{car_id}.json")))
+    vis["wheel_visual_offset_m"], vis["wheel_visual_offset_rear_m"] = axle_offsets(phys, hubs)
     for k, pts in meta.get("points_gltf", {}).items():
         vis[k] = pts[0]
     vis["notes"] = (

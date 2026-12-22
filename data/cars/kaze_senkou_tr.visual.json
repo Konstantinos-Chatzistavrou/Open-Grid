@@ -24,40 +24,40 @@
   "wheel_visual_offset_m": 0.0,
   "collision_box": {
     "size_m": [
-      2.114,
-      0.74,
-      4.488
+      2.19,
+      0.698,
+      4.837
     ],
     "centre_in_model_m": [
       0.0,
-      0.573,
+      0.54,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.69,
-    "note": "body 2.21 x 1.19 x 4.57 m; wheels are raycasts"
+    "end_lift_start_m": 1.819,
+    "note": "body 2.29 x 1.12 x 4.92 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.731,
-      0.549,
-      2.157
+      -0.756,
+      0.518,
+      2.335
     ],
     [
-      0.731,
-      0.549,
-      2.157
+      0.756,
+      0.518,
+      2.335
     ]
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.8,
-    -0.99
+    0.755,
+    -0.988
   ],
   "lod_distance_m": 32,
   "driver_seat_m": [
-    0.34,
-    0.31,
+    0.35,
+    0.288,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -73,16 +73,17 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.447,
-      "z": -2.211,
+      "y": 0.438,
+      "z": -2.382,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.447,
-      "z": -2.211,
+      "y": 0.438,
+      "z": -2.382,
       "r": 0.055
     }
   ],
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from '2022 Acura NSX Type S' by Maroi Mister Let Me Think Official 3D Studio (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.223, rear -1.406 (wheelbase 2.629), hub y 0.318."
+  "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from '2022 Acura NSX Type S' by Maroi Mister Let Me Think Official 3D Studio (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.223, rear -1.406 (wheelbase 2.629), hub y 0.318.",
+  "wheel_visual_offset_rear_m": -0.034
 }

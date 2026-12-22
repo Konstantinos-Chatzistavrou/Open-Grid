@@ -13,7 +13,7 @@
   "cg_in_model_m": [
     0.0,
     0.435,
-    0.034
+    0.033
   ],
   "wheel_nodes": {
     "fl": "wheel_FL",
@@ -21,43 +21,43 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.072,
   "collision_box": {
     "size_m": [
-      1.876,
-      0.758,
-      4.296
+      1.794,
+      0.802,
+      4.273
     ],
     "centre_in_model_m": [
       0.0,
-      0.587,
+      0.621,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.619,
-    "note": "body 1.98 x 1.22 x 4.38 m; wheels are raycasts"
+    "end_lift_start_m": 1.611,
+    "note": "body 1.89 x 1.29 x 4.35 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.652,
-      0.562,
-      2.067
+      -0.625,
+      0.595,
+      2.22
     ],
     [
-      0.652,
-      0.562,
-      2.067
+      0.625,
+      0.595,
+      2.22
     ]
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.75,
-    1.5
+    0.779,
+    1.514
   ],
   "lod_distance_m": 32,
   "driver_seat_m": [
-    0.34,
-    0.29,
+    0.319,
+    0.309,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -73,16 +73,17 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.451,
-      "z": -2.109,
+      "y": 0.461,
+      "z": -1.933,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.451,
-      "z": -2.109,
+      "y": 0.461,
+      "z": -1.933,
       "r": 0.055
     }
   ],
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from '1997 VeilSide Fortune Mazda RX-7 FD Tokyo Drift' by VTDAT23 (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.252, rear -1.144 (wheelbase 2.396), hub y 0.416."
+  "notes": "Reshaped build (11.1 % outline difference, docs/car_distinctness.md) derived from '1997 VeilSide Fortune Mazda RX-7 FD Tokyo Drift' by VTDAT23 (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.251, rear -1.145 (wheelbase 2.396), hub y 0.312.",
+  "wheel_visual_offset_rear_m": -0.035
 }

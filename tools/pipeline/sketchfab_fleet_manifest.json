@@ -1,6 +1,6 @@
 {
   "schema": "sketchfab_fleet_manifest/1",
-  "notes": "Verified CC-BY 4.0 / CC0 Sketchfab car models for replacing the 16 parametric cars with distinct GTA 6-style subtly restyled (~2.5%), de-branded, OpenGrid-badged hero GLBs. Every UID below was verified via the official public Sketchfab v3 API (license='CC Attribution' or 'CC0 Public Domain').",
+  "notes": "Verified CC-BY 4.0 / CC0 Sketchfab car models for replacing the 16 parametric cars with distinct GTA 6-style reshaped (outline at least 10 % different, measured: docs/car_distinctness.md), de-branded, OpenGrid-badged hero GLBs. Every UID below was verified via the official public Sketchfab v3 API (license='CC Attribution' or 'CC0 Public Domain').",
   "cars": [
     {
       "id": "kronos_fulmine",

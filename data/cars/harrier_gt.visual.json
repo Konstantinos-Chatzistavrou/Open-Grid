@@ -3,7 +3,7 @@
   "name": "Harrier GT",
   "physics": "cars/harrier_gt.json",
   "model": "res://assets/cars/v4/harrier_gt_hero.glb",
-  "notes": "Faithful build (2026-11-21): the source's own body, grille, lamps and aero; marks removed, our crest added (CREDITS.md). Model space +X left, +Y up, +Z forward, origin on the ground at the body length centre. Front axle z 1.387, rear -1.263 (wheelbase 2.650), hubs y 0.331, model track 1.549.",
+  "notes": "Own shape since 2026-12-22: outline 11.5 % different from the source car (measured, docs/car_distinctness.md); marks removed, our crest added (CREDITS.md). Model space +X left, +Y up, +Z forward, origin on the ground at the body length centre. Front axle z 1.387, rear -1.263 (wheelbase 2.650), hubs y 0.331, model track 1.625.",
   "cg_in_model_m": [
     0.0,
     0.51,
@@ -15,21 +15,21 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.03,
+  "wheel_visual_offset_m": 0.006,
   "collision_box": {
     "size_m": [
-      1.82,
+      1.95,
       0.72,
       4.47
     ],
     "centre_in_model_m": [
       0.0,
       0.72,
-      0.0
+      -0.12
     ],
     "end_lift_m": 0.13,
     "end_lift_start_m": 1.66,
-    "note": "body 1.87 x 1.18 x 4.52 m; flat underside, rising to each end; wheels are raycasts"
+    "note": "body 2.00 x 1.20 x 4.53 m; flat underside, rising to each end; wheels are raycasts"
   },
   "paint_material": "paint",
   "default_paint": [
@@ -39,14 +39,14 @@
   ],
   "headlights": [
     [
-      -0.62,
-      0.52,
-      1.96
+      -0.659,
+      0.541,
+      1.91
     ],
     [
-      0.62,
-      0.52,
-      1.96
+      0.659,
+      0.541,
+      1.91
     ]
   ],
   "panels": {
@@ -99,15 +99,16 @@
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.78,
-    1.66
+    0.794,
+    1.65
   ],
   "lod_model": "res://assets/cars/v3/vela_gt_traffic.glb",
   "lod_distance_m": 30,
   "driver_seat_m": [
-    0.205,
-    0.261,
+    0.206,
+    0.269,
     -0.26
   ],
-  "driver_scale": 0.95
+  "driver_scale": 0.95,
+  "wheel_visual_offset_rear_m": 0.014
 }

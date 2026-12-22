@@ -3,7 +3,7 @@
   "name": "Kestrel GT",
   "physics": "cars/kestrel_gt.json",
   "model": "res://assets/cars/v4/kestrel_gt_hero.glb",
-  "notes": "Faithful build (2026-11-21): the source's own body, grille, lamps and aero; marks removed, our crest added (CREDITS.md). Model space +X left, +Y up, +Z forward, origin on the ground at the body length centre. Front axle z 1.365, rear -1.285 (wheelbase 2.650), hubs y 0.321, model track 1.713.",
+  "notes": "Own shape since 2026-12-22: outline 11.2 % different from the source car (measured, docs/car_distinctness.md); marks removed, our crest added (CREDITS.md). Model space +X left, +Y up, +Z forward, origin on the ground at the body length centre. Front axle z 1.365, rear -1.285 (wheelbase 2.650), hubs y 0.321, model track 1.712.",
   "cg_in_model_m": [
     0.0,
     0.51,
@@ -15,21 +15,21 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": -0.051,
+  "wheel_visual_offset_m": 0.056,
   "collision_box": {
     "size_m": [
-      1.98,
+      1.99,
       0.72,
-      4.37
+      4.78
     ],
     "centre_in_model_m": [
       0.0,
       0.72,
-      0.0
+      0.085
     ],
     "end_lift_m": 0.13,
-    "end_lift_start_m": 1.61,
-    "note": "body 2.03 x 1.15 x 4.42 m; flat underside, rising to each end; wheels are raycasts"
+    "end_lift_start_m": 1.75,
+    "note": "body 2.04 x 1.03 x 4.94 m; flat underside, rising to each end; wheels are raycasts"
   },
   "paint_material": "paint",
   "default_paint": [
@@ -39,14 +39,14 @@
   ],
   "headlights": [
     [
-      -0.62,
-      0.52,
-      1.91
+      -0.587,
+      0.455,
+      2.023
     ],
     [
-      0.62,
-      0.52,
-      1.91
+      0.587,
+      0.455,
+      2.023
     ]
   ],
   "panels": {
@@ -100,15 +100,16 @@
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.78,
-    1.61
+    0.743,
+    1.634
   ],
   "lod_model": "res://assets/cars/v3/vela_gt_traffic.glb",
   "lod_distance_m": 30,
   "driver_seat_m": [
-    0.238,
-    0.222,
+    0.234,
+    0.213,
     -0.383
   ],
-  "driver_scale": 0.93
+  "driver_scale": 0.93,
+  "wheel_visual_offset_rear_m": 0.051
 }

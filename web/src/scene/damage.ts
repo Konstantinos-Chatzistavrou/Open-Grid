@@ -286,6 +286,14 @@ export class DamageVisuals {
     });
     // Shader dents on every body material (set before the first compile: no mid-race pipeline).
     // A skipped mesh sharing one of these materials has no dent matrices -> dentOn = 0.
+    // a garage part built later (custom.ts ensure) dents like the panel it replaces
+    car.custom.onPart = (g) => g.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || isSkipped(o)) return;
+      this.dents.register(m, car.model);
+      for (const mat of materialsOf(m) as unknown as { positionNode: THREE.Node; needsUpdate: boolean }[]) if (mat.positionNode !== this.dents.positionNode) { mat.positionNode = this.dents.positionNode; mat.needsUpdate = true; }
+      this.deformables.push(m);
+    });
     for (const m of this.deformables) {
       this.dents.register(m, car.model);
       for (const mat of materialsOf(m)) (mat as unknown as { positionNode: THREE.Node }).positionNode = this.dents.positionNode;

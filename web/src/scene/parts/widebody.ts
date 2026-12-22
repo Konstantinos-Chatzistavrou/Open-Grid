@@ -102,13 +102,13 @@ export class WidebodyDeformer {
   /**
    * Collect the meshes the field can reach and give them their own float position / normal attributes (a geometry shared
    * with another car of the same model must not swell with this one). Call once, after the car's draw-call merge and
-   * before the load-time warm-up. include(mesh): body, not wheels / interior / driver / wings.
+   * before the load-time warm-up (again with `root` for a part built later, while no kit is applied). include(mesh): body, not wheels / interior / driver / wings.
    */
-  prepare(model: THREE.Object3D, include: (m: THREE.Mesh) => boolean) {
+  prepare(model: THREE.Object3D, include: (m: THREE.Mesh) => boolean, root: THREE.Object3D = model) {
     model.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), box = new THREE.Box3();
     const reachX = Math.max(0.3, (this.fit.box.max.x - this.fit.box.min.x) / 2 * 0.45);   // nothing nearer the centre line moves
-    model.traverse((o) => {
+    root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || !m.geometry?.attributes.position || (m as THREE.SkinnedMesh).isSkinnedMesh || !include(m)) return;
       const toModel = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);

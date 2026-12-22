@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.028,
   "collision_box": {
     "size_m": [
-      2.042,
-      0.872,
-      4.971
+      2.12,
+      0.813,
+      4.888
     ],
     "centre_in_model_m": [
       0.0,
-      0.675,
+      0.629,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.869,
-    "note": "body 2.14 x 1.41 x 5.05 m; wheels are raycasts"
+    "end_lift_start_m": 1.838,
+    "note": "body 2.22 x 1.31 x 4.97 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.707,
-      0.647,
-      2.402
+      -0.733,
+      0.603,
+      2.525
     ],
     [
-      0.707,
-      0.647,
-      2.402
+      0.733,
+      0.603,
+      2.525
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.322,
+    0.349,
+    0.292,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -67,14 +67,14 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.477,
-      "z": -2.449,
+      "y": 0.464,
+      "z": -2.243,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.477,
-      "z": -2.449,
+      "y": 0.464,
+      "z": -2.243,
       "r": 0.055
     }
   ],
@@ -84,5 +84,6 @@
     1.61
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from '( FREE ) Dodge Challenger SRT' by SDC PERFORMANCE\u2122\ufe0f (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.551, rear -1.412 (wheelbase 2.963), hub y 0.365."
+  "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from '( FREE ) Dodge Challenger SRT' by SDC PERFORMANCE\u2122\ufe0f (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.551, rear -1.412 (wheelbase 2.963), hub y 0.371.",
+  "wheel_visual_offset_rear_m": -0.014
 }

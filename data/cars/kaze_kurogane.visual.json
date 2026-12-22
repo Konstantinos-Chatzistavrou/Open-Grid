@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": -0.039,
   "collision_box": {
     "size_m": [
-      1.93,
-      0.774,
-      4.242
+      2.028,
+      0.807,
+      4.564
     ],
     "centre_in_model_m": [
       0.0,
-      0.6,
+      0.625,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.599,
-    "note": "body 2.03 x 1.25 x 4.32 m; wheels are raycasts"
+    "end_lift_start_m": 1.718,
+    "note": "body 2.13 x 1.30 x 4.64 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.67,
-      0.575,
-      2.037
+      -0.702,
+      0.599,
+      2.166
     ],
     [
-      0.67,
-      0.575,
-      2.037
+      0.702,
+      0.599,
+      2.166
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.281,
+    0.353,
+    0.293,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -72,14 +72,14 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.455,
-      "z": -2.085,
+      "y": 0.462,
+      "z": -2.278,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.455,
-      "z": -2.085,
+      "y": 0.462,
+      "z": -2.278,
       "r": 0.055
     }
   ],
@@ -89,5 +89,6 @@
     1.42
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Mazda RX-7' by wallon (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.284, rear -1.136 (wheelbase 2.420), hub y 0.355."
+  "notes": "Reshaped build (11.2 % outline difference, docs/car_distinctness.md) derived from 'Mazda RX-7' by wallon (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.284, rear -1.136 (wheelbase 2.420), hub y 0.355.",
+  "wheel_visual_offset_rear_m": 0.038
 }

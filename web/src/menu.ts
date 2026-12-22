@@ -6,7 +6,7 @@
 //       title -> Garage (cars, paint, upgrades only) -> Main Menu, or Continue -> game modes
 import { agoText, type Identity } from './identity';
 import { PLATE_MAX, USERNAME_MAX, USERNAME_MIN, usernameError } from './username';
-import { FINISHES, LOOK_PRESETS, MODS, MOD_KEYS, SWATCHES, applyLookPreset, applyMods, bodyEffect, bodyHint, customOf, kitEffect, kitHint, modsOf, paintOf, partEffect, rimHint, saveSelection, statsOf, wingHint,
+import { FINISHES, LOOK_PRESETS, MODS, MOD_KEYS, SWATCHES, applyLookPreset, applyMods, bodyEffect, bodyHint, customOf, kitEffect, kitHint, modsOf, paintOf, partEffect, partHint, rimHint, saveSelection, statsOf, wingHint,
   type CatalogCar, type Finish, type Mode, type ModKey, type Selection } from './garage';
 import { formatLap } from './hud';
 import { FREE_ROAM_MAX_PLAYERS, RACE_MAX_PLAYERS, cleanCode, type GarageStateNetMsg, type Party, type PartyMode } from './party';
@@ -17,7 +17,7 @@ import type { Cloud, Friend, OAuthProvider, OAuthProvidersStatus, OfficialSeries
 import type { RankedResult } from './ranked';
 import { STARTER_CAR, levelOf } from './progression';
 import type { Loader } from './loading';
-import { AERO_FINISHES, DIFFUSERS, FENDERS, FRONT_BUMPERS, GLOW_COLOURS, HEAD_TINTS, HOODS, LIVERIES, PART_COLOURS, REAR_BUMPERS, RIM_FINISHES, RIMS, SKIRTS, SPLITTERS, WINGS, type Custom } from './scene/custom';
+import { AERO_FINISHES, CANARDS, DIFFUSERS, DOORS, FENDERS, FRONT_BUMPERS, GLOW_COLOURS, HEAD_TINTS, HINGES, HOODS, LIVERIES, PART_COLOURS, REAR_BUMPERS, REAR_RIMS, RIM_FINISHES, RIMS, ROOFS, SKIRTS, SPLITTERS, TIPS, TRUNKS, TYRES, WINGS, type Custom } from './scene/custom';
 import { SKINS, helmetSvg, skinOf } from './scene/driver';
 import { LANGS, getLang, setLang, t, type LangCode } from './i18n';
 import type { AccessibilitySettings, ColorblindMode, UiScale } from './accessibility';
@@ -77,6 +77,8 @@ const GTABS: { id: string; pillar: GaragePillar; label: string; cam: string }[] 
   { id: 'rear',    pillar: 'style',  label: 'Rear & Diffuser',cam: '2.92,0.12,5.2' },
   { id: 'wing',    pillar: 'style',  label: 'Rear Wing',      cam: '2.45,0.24,5.6' },
   { id: 'hood',    pillar: 'style',  label: 'Hood',           cam: '0.35,0.28,5.0' },
+  { id: 'doors',   pillar: 'style',  label: 'Doors & Hinges', cam: '1.40,0.14,5.8' },
+  { id: 'topside', pillar: 'style',  label: 'Roof & Boot Lid', cam: '2.55,0.42,6.0' },
   { id: 'bodykit', pillar: 'style',  label: 'Fenders & Skirts',cam: '1.38,0.10,5.4' },
   { id: 'wheels',  pillar: 'style',  label: 'Wheels & Brakes',cam: '1.42,0.05,4.1' },
   { id: 'lights',  pillar: 'style',  label: 'Lighting & Glow',cam: '0.35,0.10,5.6' },
@@ -1269,6 +1271,8 @@ export class Menu {
       rear:    () => this.gRear(),
       wing:    () => this.gWing(),
       hood:    () => this.gHood(),
+      doors:   () => this.gDoors(),
+      topside: () => this.gTopside(),
       bodykit: () => this.gBodykit(),
       wheels:  () => this.gWheels(),
       lights:  () => this.gLights(),
@@ -1370,7 +1374,7 @@ export class Menu {
     const d = applyMods(this.physics[sel.car] as never, modsOf(sel)) as any;
     const st = statsOf(d);
     const fx = (c: ReturnType<typeof customOf>) => {
-      const ids = [c.wing, c.splitter, c.diffuser, c.skirt, c.frontB, c.rearB, c.hood, c.fenders, c.rims];
+      const ids = [c.wing, c.splitter, c.diffuser, c.skirt, c.frontB, c.rearB, c.hood, c.fenders, c.rims, c.tyres, c.tips, c.doors, c.trunk, c.roof, c.canards];
       const parts = ids.map((id) => partEffect(id));
       return {
         df: parts.reduce((a, x) => a + x.df, 0),
@@ -1451,7 +1455,24 @@ export class Menu {
     const c = customOf(this.sel);
     const bumpers = Object.keys(FRONT_BUMPERS).filter((id) => id === 'stock' || this.fits(id));
     return `<h3>Front Bumper</h3><div class="chips">${bumpers.map((id) => this.cu('frontB', id, FRONT_BUMPERS[id], c.frontB === id, bodyHint('front', id, FRONT_BUMPERS[id]))).join('')}</div>
-      <h3>Front Splitter <small class="dim">front-end grip</small></h3><div class="chips">${Object.keys(SPLITTERS).map((k) => this.cu('splitter', k, SPLITTERS[k], c.splitter === k, kitHint('splitter', k))).join('')}</div>`;
+      <h3>Front Splitter <small class="dim">front-end grip</small></h3><div class="chips">${Object.keys(SPLITTERS).map((k) => this.cu('splitter', k, SPLITTERS[k], c.splitter === k, kitHint('splitter', k))).join('')}</div>
+      <h3>Canards <small class="dim">dive planes on the bumper corners</small></h3>${this.partChips('canards', CANARDS, c.canards)}`;
+  }
+  /** chips of a modular part: only what this car can carry (main.ts fits), each with what it does as the tooltip */
+  private partChips(k: keyof Custom, names: Record<string, string>, cur: string, free = false) {
+    const ids = Object.keys(names).filter((id) => free || id === 'stock' || this.fits(id));
+    if (ids.length < 2) return '<div class="dim small-note">This car has no separate panel here.</div>';
+    return `<div class="chips">${ids.map((id) => this.cu(k, id, names[id], cur === id, partHint(id, names[id]))).join('')}</div>`;
+  }
+  private gDoors() {
+    const c = customOf(this.sel);
+    return `<h3>Doors <small class="dim">whole skins, both sides</small></h3>${this.partChips('doors', DOORS, c.doors)}
+      <h3>Opening <small class="dim">open a door to see it</small></h3>${this.partChips('hinge', HINGES, c.hinge, true)}`;
+  }
+  private gTopside() {
+    const c = customOf(this.sel);
+    return `<h3>Roof</h3>${this.partChips('roof', ROOFS, c.roof)}
+      <h3>Boot Lid</h3>${this.partChips('trunk', TRUNKS, c.trunk)}`;
   }
   private gRear() {
     const c = customOf(this.sel);
@@ -1477,6 +1498,8 @@ export class Menu {
   private gWheels() {
     const c = customOf(this.sel);
     return `<h3>Rim Design <small class="dim">lighter = quicker launch</small></h3><div class="chips">${(Object.keys(RIMS) as string[]).map((k) => this.cu('rims', k, RIMS[k], c.rims === k, rimHint(k))).join('')}</div>
+      <h3>Rear Rims</h3><div class="chips">${Object.keys(REAR_RIMS).map((k) => this.cu('rimsR', k, REAR_RIMS[k], c.rimsR === k, k === 'same' ? 'Same design front and rear' : rimHint(k))).join('')}</div>
+      <h3>Tyres <small class="dim">look only: grip is bought in Stage Upgrades</small></h3>${this.partChips('tyres', TYRES, c.tyres, true)}
       <h3>Rim Colour</h3>${this.swatches('rimColor', c.rimColor)}
       <h3>Rim Finish</h3><div class="chips">${(Object.keys(RIM_FINISHES) as (keyof typeof RIM_FINISHES)[]).map((k) => this.cu('rimFinish', k, RIM_FINISHES[k], c.rimFinish === k)).join('')}</div>
       <h3>Brake Calipers</h3>${this.swatches('caliper', c.caliper)}`;
@@ -1489,7 +1512,8 @@ export class Menu {
   }
   private gExhaust() {
     const c = customOf(this.sel);
-    return `<h3>Exhaust Tips <small class="dim">hit 🔥 Rev above to test flames</small></h3><div class="chips">${this.cu('exhaust', 'chrome', 'Chrome', c.exhaust === 'chrome')}${this.cu('exhaust', 'black', 'Stealth Black', c.exhaust === 'black')}${this.cu('exhaust', 'titanium', 'Burnt Titanium', c.exhaust === 'titanium')}</div>
+    return `<h3>Exhaust Pipes <small class="dim">hit 🔥 Rev above to test flames</small></h3>${this.partChips('tips', TIPS, c.tips, true)}
+      <h3>Exhaust Finish</h3><div class="chips">${this.cu('exhaust', 'chrome', 'Chrome', c.exhaust === 'chrome')}${this.cu('exhaust', 'black', 'Stealth Black', c.exhaust === 'black')}${this.cu('exhaust', 'titanium', 'Burnt Titanium', c.exhaust === 'titanium')}</div>
       <h3>Window Tint</h3><div class="chips">${['Light', 'Dark', 'Limo'].map((l, i) => this.cu('tint', i, l, c.tint === i)).join('')}</div>`;
   }
   private gDriver() {

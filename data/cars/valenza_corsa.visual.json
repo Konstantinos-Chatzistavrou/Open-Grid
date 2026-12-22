@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": 0.029,
   "collision_box": {
     "size_m": [
-      2.01,
-      0.758,
-      4.642
+      2.056,
+      0.72,
+      4.643
     ],
     "centre_in_model_m": [
       0.0,
-      0.587,
+      0.557,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.747,
-    "note": "body 2.11 x 1.22 x 4.72 m; wheels are raycasts"
+    "end_lift_start_m": 1.748,
+    "note": "body 2.16 x 1.16 x 4.72 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.696,
-      0.563,
-      2.237
+      -0.711,
+      0.534,
+      2.418
     ],
     [
-      0.696,
-      0.563,
-      2.237
+      0.711,
+      0.534,
+      2.418
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.291,
+    0.35,
+    0.275,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -67,22 +67,23 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.451,
-      "z": -2.285,
+      "y": 0.443,
+      "z": -2.105,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.451,
-      "z": -2.285,
+      "y": 0.443,
+      "z": -2.105,
       "r": 0.055
     }
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.76,
-    1.53
+    0.752,
+    1.534
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Custom 2023 Ferrari 812 Competizione' by Jumping Jax (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.322, rear -1.343 (wheelbase 2.665), hub y 0.331."
+  "notes": "Reshaped build (11.1 % outline difference, docs/car_distinctness.md) derived from 'Custom 2023 Ferrari 812 Competizione' by Jumping Jax (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.322, rear -1.343 (wheelbase 2.665), hub y 0.331.",
+  "wheel_visual_offset_rear_m": -0.07
 }

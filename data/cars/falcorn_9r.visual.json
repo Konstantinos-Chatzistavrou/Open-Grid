@@ -21,37 +21,37 @@
     "rl": "wheel_RL",
     "rr": "wheel_RR"
   },
-  "wheel_visual_offset_m": 0.0,
+  "wheel_visual_offset_m": 0.007,
   "collision_box": {
     "size_m": [
-      1.888,
-      0.799,
-      4.521
+      1.954,
+      0.774,
+      4.854
     ],
     "centre_in_model_m": [
       0.0,
-      0.619,
+      0.6,
       0.0
     ],
     "end_lift_m": 0.12,
-    "end_lift_start_m": 1.702,
-    "note": "body 1.99 x 1.29 x 4.60 m; wheels are raycasts"
+    "end_lift_start_m": 1.826,
+    "note": "body 2.05 x 1.25 x 4.93 m; wheels are raycasts"
   },
   "headlights": [
     [
-      -0.656,
-      0.593,
-      2.176
+      -0.678,
+      0.575,
+      2.35
     ],
     [
-      0.656,
-      0.593,
-      2.176
+      0.678,
+      0.575,
+      2.35
     ]
   ],
   "driver_seat_m": [
-    0.34,
-    0.293,
+    0.349,
+    0.274,
     -0.22
   ],
   "driver_scale": 0.92,
@@ -67,22 +67,23 @@
   "exhaust_nozzles": [
     {
       "x": -0.28,
-      "y": 0.46,
-      "z": -2.225,
+      "y": 0.455,
+      "z": -2.384,
       "r": 0.055
     },
     {
       "x": 0.28,
-      "y": 0.46,
-      "z": -2.225,
+      "y": 0.455,
+      "z": -2.384,
       "r": 0.055
     }
   ],
   "engine_smoke_in_model_m": [
     0.0,
-    0.76,
-    -1.81
+    0.798,
+    -1.872
   ],
   "lod_distance_m": 32,
-  "notes": "GTA 6-style subtly restyled (~2.5%) build derived from 'Porsche 911 GT3' by ChevroletSS (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.232, rear -1.230 (wheelbase 2.462), hub y 0.348."
+  "notes": "Reshaped build (11.1 % outline difference, docs/car_distinctness.md) derived from 'Porsche 911 GT3' by ChevroletSS (CC-BY-4.0, CREDITS.md): OEM badges/plates stripped, 3D OpenGrid crests added, unified clearcoat paint & 4 axle-centered spinning wheels. Front axle z 1.232, rear -1.230 (wheelbase 2.462), hub y 0.348.",
+  "wheel_visual_offset_rear_m": 0.017
 }
