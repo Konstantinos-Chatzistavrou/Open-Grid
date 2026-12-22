@@ -272,6 +272,43 @@ def move_points(P, k):
     return _last[0](P, k)
 
 
+def repair_normals(o):
+    """Some sources ship broken normals on big panels (falcorn_hellhound's doors: dark streaks). A corner turned away from its own
+    face, on a face too big to be a rounded edge (over 40 degrees from 5 cm2, over 15 degrees from 30 cm2), takes the face's direction."""
+    me = o.data; F = len(me.polygons)
+    if not F:
+        return
+    tot = np.empty(F, np.int32); me.polygons.foreach_get("loop_total", tot); area = np.empty(F, np.float32); me.polygons.foreach_get("area", area)
+    g = np.empty(F * 3, np.float32); me.polygons.foreach_get("normal", g); g = np.repeat(g.reshape(-1, 3), tot, axis=0)
+    n = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get("vector", n); n = n.reshape(-1, 3)
+    area = np.repeat(area * abs(np.linalg.det(np.array(o.matrix_world)[:3, :3])) ** (2 / 3), tot); d = np.abs((g * n).sum(1))
+    bad = (d < .766) & (area > 5e-4) | (d < .966) & (area > 3e-3)
+    if bad.any():
+        n[bad] = g[bad]; me.normals_split_custom_set(n.tolist()); print(f"[reshape] {o.name}: {int(bad.sum())} broken corner normals repaired")
+
+
+def split_long_edges(o, W, longest=0.12):
+    """A big flat triangle cannot follow the field: its corners tilt and the panel gets streaks (falcorn_hellhound's doors are a few
+    half-metre triangles). Halve edges over `longest` metres; copies of an edge halve at the same point, so no gaps open.
+    Corner normals go along as a float layer (interpolated). Returns the normals in object space, or None when nothing was long."""
+    import bmesh
+    me = o.data; e = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get("vertices", e); e = e.reshape(-1, 2)
+    if not len(e) or np.linalg.norm(W[e[:, 0]] - W[e[:, 1]], axis=1).max() <= longest:
+        return None
+    n = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get("vector", n)
+    at = me.attributes.new("og_n", "FLOAT_VECTOR", "CORNER"); at.data.foreach_set("vector", n)
+    M = o.matrix_world.copy(); bm = bmesh.new(); bm.from_mesh(me)
+    for _ in range(6):
+        L = [d for d in bm.edges if (M @ d.verts[0].co - M @ d.verts[1].co).length > longest]
+        if not L:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=L, cuts=1, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    bm.to_mesh(me); bm.free(); me.update()
+    n = np.empty(len(me.loops) * 3, np.float32); me.attributes["og_n"].data.foreach_get("vector", n); me.attributes.remove(me.attributes["og_n"])
+    return n
+
+
 def reshape(cfg, hubs, mesh_objs, world_coords, reference=None):
     """reference = triangles of the untouched original (wheels included): the solve measures against it"""
     objs = [o for o in mesh_objs() if not o.name.startswith("badge_")]
@@ -294,8 +331,10 @@ def reshape(cfg, hubs, mesh_objs, world_coords, reference=None):
             break
     print(f"[reshape] outline difference {s:.1f} % (target {target}) at gain {k:.2f}; steps {[(round(a, 2), round(b, 1)) for a, b in hist]}")
     for o in body:
-        me = o.data; p = world_coords(o).astype(np.float64)
-        n = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get("vector", n); n = n.reshape(-1, 3).astype(np.float64)
+        repair_normals(o); me = o.data; n = split_long_edges(o, world_coords(o)); p = world_coords(o).astype(np.float64)
+        if n is None:
+            n = np.empty(len(me.loops) * 3, np.float32); me.corner_normals.foreach_get("vector", n)
+        n = n.reshape(-1, 3).astype(np.float64)
         vi = np.empty(len(me.loops), np.int32); me.loops.foreach_get("vertex_index", vi)
         R = np.array(o.matrix_world)[:3, :3]; n = n @ np.linalg.inv(R)          # to world (inverse transpose)
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)

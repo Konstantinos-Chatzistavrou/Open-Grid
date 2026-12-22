@@ -370,6 +370,7 @@ def group_four_spinning_wheels():
         if not round_:
             continue
         T = world_coords(max(round_, key=lambda o: (obj_bbox(o)[1] - obj_bbox(o)[0]).z)); turn = axle_turn(T)
+        T = np.concatenate([T] + [world_coords(o) for o in round_])      # a tyre can come as thin slices: all of them give its width
         mid = (T.min(0) + T.max(0)) / 2; c, s = math.cos(turn), math.sin(turn)
         R = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])      # straight ahead: the pieces are measured in the wheel's own frame
         T = (T - mid) @ R.T; half = np.abs(T).max(0); r = half[2]
