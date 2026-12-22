@@ -322,10 +322,16 @@ RS_TEST(aero) {
         auto s = test::make_sim(cfg);
         s->reset({}, 0, v, 5);
         test::SpeedController sc;
-        while (s->time < 4) { DriverInput in; in.gear = 5; sc.apply(*s, v, in); s->step(in); }
         double sum = 0;
-        for (auto& w : s->last.wheels) sum += w.load;
-        return sum - cfg.mass * kGravity;
+        int n = 0;
+        while (s->time < 4) {
+            DriverInput in; in.gear = 5; sc.apply(*s, v, in); s->step(in);
+            if (s->time >= 3.75) {
+                for (auto& w : s->last.wheels) sum += w.load;
+                ++n;
+            }
+        }
+        return (n > 0 ? sum / n : 0.0) - cfg.mass * kGravity;
     };
     const double a100 = downforce_at(27.8), a200 = downforce_at(55.6), a250 = downforce_at(69.4);
     std::printf("         downforce at 100 / 200 / 250 km/h: %.0f / %.0f / %.0f N (%.1f %% of weight at 250)\n",

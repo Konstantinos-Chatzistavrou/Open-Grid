@@ -23,9 +23,10 @@ struct StreetSurfaceSample {
     double rubber_0_to_1 = 0.0;    // 0 = green/washed asphalt, 1 = heavily rubbered-in racing line
     double marbles_0_to_1 = 0.0;   // 0 = clean, 1 = heavy off-line rubber marbles & street dust/grit
     double water_mm = 0.0;         // local standing water film depth (mm) after rain, wake drying & crown drainage
-    double dry_mu_mult = 1.0;      // grip multiplier in dry conditions (1.00 .. 1.06 with rubber, down to 0.92 on marbles)
-    double wet_mu_mult = 1.0;      // extra wet-line grip multiplier (rubbered line is slicker in wet: down to 0.91!)
+    double dry_mu_mult = 1.0;      // grip multiplier in dry conditions (1.00 .. 1.08 with rubber, down to 0.92 on marbles)
+    double wet_mu_mult = 1.0;      // extra wet-line grip multiplier (rubbered line is slicker in wet: down to 0.82 in V5!)
     double effective_mu_mult = 1.0;// combined dry/wet/marble surface grip multiplier
+    double track_temp_c = 30.0;    // C, local sunlit vs building-shadow asphalt temperature (15-20 C urban canyon delta)
 };
 
 // 2D (longitudinal station s x lateral lane) dynamic street-surface grid.
@@ -142,7 +143,25 @@ public:
         }
     }
 
-    StreetSurfaceSample sample(double s_m, double lat_m) const {
+    void set_v5_rubber_inversion(bool enabled) { v5_rubber_inversion_ = enabled; }
+    bool v5_rubber_inversion() const { return v5_rubber_inversion_; }
+
+    // Urban solar vs building-shadow asphalt surface temperature (C):
+    // open sunlit avenues gain +18 C over ambient air, while shadowed building canyons stay near ambient (+2 C),
+    // creating a realistic 15-20 C asphalt temperature swing across city blocks!
+    double solar_track_temp_c(double s_m, double lat_m, double ambient_air_c, double sun_elevation_0_to_1 = 0.85) const {
+        const double sun = clamp(sun_elevation_0_to_1, 0.0, 1.0);
+        // Deterministic periodic city-block shadow pattern (every 120 m along s, shadowed bands on one side)
+        double sb = std::fmod(std::abs(s_m), 120.0);
+        const bool in_shadow = (sb >= 45.0 && sb <= 90.0 && lat_m < 1.5);
+        const double solar_gain = in_shadow ? (2.0 * sun) : (18.5 * sun);
+        // Wet asphalt evaporatively cools toward ambient air temperature
+        const double water = water_mm_[idx(seg_of(s_m), lane_of(lat_m))];
+        const double wet_cool = clamp(water / 0.5, 0.0, 1.0);
+        return ambient_air_c + solar_gain * (1.0 - 0.72 * wet_cool);
+    }
+
+    StreetSurfaceSample sample(double s_m, double lat_m, double ambient_air_c = 25.0, double sun_elev = 0.85) const {
         const int si = seg_of(s_m);
         const int li = lane_of(lat_m);
         const std::size_t k = idx(si, li);
@@ -151,18 +170,27 @@ public:
         out.rubber_0_to_1 = rubber_[k];
         out.marbles_0_to_1 = marbles_[k];
         out.water_mm = water_mm_[k];
+        out.track_temp_c = solar_track_temp_c(s_m, lat_m, ambient_air_c, sun_elev);
 
-        // Dry rubbered-in asphalt adds up to +5.5% grip; off-line marbles/street grit cost up to -8%.
-        out.dry_mu_mult = clamp(1.0 + 0.055 * out.rubber_0_to_1 - 0.080 * out.marbles_0_to_1, 0.88, 1.06);
-
-        // Wet physics: polished/rubbered-in line loses micro-texture grip in rain (up to -9% vs clean wet asphalt),
-        // rewarding wet-weather drivers who take the grippier off-line asphalt outside the rubbered groove.
-        const double wet_blend = clamp(out.water_mm / 0.8, 0.0, 1.0);
-        out.wet_mu_mult = 1.0 - 0.090 * out.rubber_0_to_1 * wet_blend;
-
-        // Blend dry rubber bonus out smoothly as water film builds
-        const double dry_rubber_bonus = 0.055 * out.rubber_0_to_1 * (1.0 - wet_blend);
-        out.effective_mu_mult = clamp((1.0 + dry_rubber_bonus - 0.080 * out.marbles_0_to_1) * out.wet_mu_mult, 0.82, 1.06);
+        if (v5_rubber_inversion_) {
+            // V5 Rubber-Water Inversion: dry rubber adds up to +0.08; wet film >= 50 um (0.05 mm) inverts
+            // smoothly around 20..50 um down to -0.18 on polished wet rubber!
+            const double dry_bonus_max = 0.080;
+            const double wet_drop_max = 0.180;
+            out.dry_mu_mult = clamp(1.0 + dry_bonus_max * out.rubber_0_to_1 - 0.080 * out.marbles_0_to_1, 0.88, 1.08);
+            const double wet_inv = clamp((out.water_mm - 0.010) / 0.040, 0.0, 1.0); // 10..50 um smooth transition
+            const double s_inv = wet_inv * wet_inv * (3.0 - 2.0 * wet_inv);
+            out.wet_mu_mult = 1.0 - wet_drop_max * out.rubber_0_to_1 * s_inv;
+            const double dry_bonus = dry_bonus_max * out.rubber_0_to_1 * (1.0 - s_inv);
+            out.effective_mu_mult = clamp((1.0 + dry_bonus - 0.080 * out.marbles_0_to_1) * out.wet_mu_mult, 0.72, 1.08);
+        } else {
+            // Legacy baseline (bit-identical for existing tests)
+            out.dry_mu_mult = clamp(1.0 + 0.055 * out.rubber_0_to_1 - 0.080 * out.marbles_0_to_1, 0.88, 1.06);
+            const double wet_blend = clamp(out.water_mm / 0.8, 0.0, 1.0);
+            out.wet_mu_mult = 1.0 - 0.090 * out.rubber_0_to_1 * wet_blend;
+            const double dry_rubber_bonus = 0.055 * out.rubber_0_to_1 * (1.0 - wet_blend);
+            out.effective_mu_mult = clamp((1.0 + dry_rubber_bonus - 0.080 * out.marbles_0_to_1) * out.wet_mu_mult, 0.82, 1.06);
+        }
         return out;
     }
 
@@ -198,6 +226,7 @@ private:
     int n_seg_;
     double half_width_m_;
     double crown_slope_;
+    bool v5_rubber_inversion_ = false;
     std::vector<double> rubber_;
     std::vector<double> marbles_;
     std::vector<double> water_mm_;
@@ -219,10 +248,11 @@ private:
 // =============================================================================
 
 enum class IsoRoadClass {
-    ClassA_Highway = 0,     // smooth motorway / fresh tarmac (RMS ~ 1.5 mm)
-    ClassB_CityAvenue = 1,  // typical maintained city avenue (RMS ~ 3.5 mm)
-    ClassC_WornStreet = 2,  // worn/patched urban asphalt (RMS ~ 7.5 mm)
-    ClassD_BrokenCobble = 3 // rough cobblestones / heavily broken street (RMS ~ 15 mm)
+    ClassA_Highway = 0,      // smooth motorway / fresh tarmac (RMS ~ 1.5 mm)
+    ClassB_CityAvenue = 1,   // typical maintained city avenue (RMS ~ 3.5 mm)
+    ClassC_WornStreet = 2,   // worn/patched urban asphalt (RMS ~ 7.5 mm)
+    ClassD_BrokenCobble = 3, // rough cobblestones / heavily broken street (RMS ~ 15 mm)
+    ClassE_SevereRough = 4   // severely degraded urban/unpaved road (ISO 8608 Class E, RMS ~ 30 mm)
 };
 
 struct UrbanStreetConfig {
@@ -233,6 +263,9 @@ struct UrbanStreetConfig {
     bool enable_manholes = true;       // recessed cast-iron manhole covers (low wet mu + sharp -12 mm lip)
     bool enable_crosswalks = true;     // thermoplastic painted crosswalk stripes (low wet mu)
     bool enable_expansion_joints = true; // periodic bridge/concrete expansion joints every 28 m
+    bool enable_washboard_ruts = false;  // V4 intersection braking-zone washboard corrugations (0.5-1.5 m, 3-8 mm)
+    double washboard_wavelength_m = 0.95;// m, longitudinal washboard rut wavelength (0.5..1.5 m)
+    double washboard_depth_m = 0.006;    // m, peak-to-peak braking-zone washboard depth (0.003..0.008 m)
     double pothole_x_m = -1e9;         // optional deterministic street pothole center X (> -1e8 enables)
     double pothole_y_m = 0.0;          // pothole center Y (m)
     double pothole_radius_m = 0.35;    // pothole radius (m)
@@ -259,14 +292,31 @@ public:
         if (cfg_.road_class == IsoRoadClass::ClassB_CityAvenue) amp = 0.0035;
         else if (cfg_.road_class == IsoRoadClass::ClassC_WornStreet) amp = 0.0075;
         else if (cfg_.road_class == IsoRoadClass::ClassD_BrokenCobble) amp = 0.0150;
+        else if (cfg_.road_class == IsoRoadClass::ClassE_SevereRough) amp = 0.0300;
 
         const double z_iso = amp * (
-              0.46 * std::sin(0.35 * x + 0.21 * y + 0.4)
-            + 0.28 * std::sin(0.92 * x - 0.63 * y + 1.7)
-            + 0.16 * std::sin(2.41 * x + 1.37 * y + 2.9)
-            + 0.08 * std::sin(5.80 * x - 3.10 * y + 0.8)
-            + 0.04 * std::sin(13.5 * x + 7.40 * y + 4.1)
+              0.46 * rs::det::sin(0.35 * x + 0.21 * y + 0.4)
+            + 0.28 * rs::det::sin(0.92 * x - 0.63 * y + 1.7)
+            + 0.16 * rs::det::sin(2.41 * x + 1.37 * y + 2.9)
+            + 0.08 * rs::det::sin(5.80 * x - 3.10 * y + 0.8)
+            + 0.04 * rs::det::sin(13.5 * x + 7.40 * y + 4.1)
         );
+
+        // 2b. V4 Intersection braking-zone washboard ruts (0.5-1.5 m wavelength, 3-8 mm depth)
+        // Concentrates in the 14 m deceleration zone ahead of each 80 m crosswalk (x_mod in [24, 38] m)
+        // along typical wheel-track corridors (|y| around 0.85..2.55 m).
+        double z_washboard = 0.0;
+        if (cfg_.enable_washboard_ruts) {
+            double xm_blk = std::fmod(x, 80.0);
+            if (xm_blk < 0.0) xm_blk += 80.0;
+            if (xm_blk >= 24.0 && xm_blk <= 38.0) {
+                const double env_x = rs::det::sin(kPi * (xm_blk - 24.0) / 14.0);
+                const double wl = clamp(cfg_.washboard_wavelength_m, 0.5, 1.5);
+                const double depth = clamp(cfg_.washboard_depth_m, 0.003, 0.008);
+                const double track_env = 0.55 + 0.45 * rs::det::sin(kPi * clamp((std::abs(y) - 0.4) / 2.2, 0.0, 1.0));
+                z_washboard = -0.5 * depth * env_x * track_env * (1.0 - rs::det::cos(2.0 * kPi * x / wl));
+            }
+        }
 
         // 3. Periodic concrete / bridge expansion joints every 28 m (4 cm narrow trough, 7 mm deep)
         double z_joint = 0.0;
@@ -294,7 +344,7 @@ public:
             }
         }
 
-        return z_crown + z_iso + z_joint + z_manhole + z_pot;
+        return z_crown + z_iso + z_washboard + z_joint + z_manhole + z_pot;
     }
 
     bool is_on_manhole(double x, double y) const {

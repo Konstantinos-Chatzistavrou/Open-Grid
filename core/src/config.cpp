@@ -305,6 +305,7 @@ CarConfig parse_car_config(const std::string& text) {
     c.inertia_xx = num(ch, "inertia_roll_kgm2", "chassis");
     c.inertia_yy = num(ch, "inertia_pitch_kgm2", "chassis");
     c.inertia_zz = num(ch, "inertia_yaw_kgm2", "chassis");
+    c.inertia_xz = num_or(ch, "inertia_xz_kgm2", 0.0);
     c.torsional_stiffness_nm_per_deg = num_or(ch, "torsional_stiffness_nm_per_deg", 0.0);
     c.front = parse_axle(j.at("front_axle"), "front_axle");
     c.rear = parse_axle(j.at("rear_axle"), "rear_axle");
@@ -591,6 +592,125 @@ void AeroMap2D::sample(double h_f, double h_r, double& out_clf, double& out_clr,
     out_clf = bilerp(cl_front);
     out_clr = bilerp(cl_rear);
     out_cd = bilerp(cd);
+}
+
+void AeroMap4D::sample(double h_f, double h_r, double yaw, double steer,
+                       double& out_clf, double& out_clr, double& out_cd,
+                       double& out_cy, double& out_cn) const {
+    if (!valid()) {
+        out_clf = out_clr = out_cd = out_cy = out_cn = 0.0;
+        return;
+    }
+    auto locate = [](const std::vector<double>& grid, double x, std::size_t& i0, std::size_t& i1, double& t) {
+        if (x <= grid.front()) { i0 = i1 = 0; t = 0.0; return; }
+        if (x >= grid.back()) { i0 = i1 = grid.size() - 1; t = 0.0; return; }
+        for (std::size_t i = 0; i + 1 < grid.size(); ++i) {
+            if (x >= grid[i] && x <= grid[i + 1]) {
+                i0 = i; i1 = i + 1;
+                const double span = grid[i + 1] - grid[i];
+                t = span > 1e-12 ? (x - grid[i]) / span : 0.0;
+                return;
+            }
+        }
+        i0 = i1 = grid.size() - 1; t = 0.0;
+    };
+    const double ay = std::abs(yaw);
+    const double as = std::abs(steer);
+    std::size_t f0 = 0, f1 = 0, r0 = 0, r1 = 0, y0 = 0, y1 = 0, s0 = 0, s1 = 0;
+    double tf = 0.0, tr = 0.0, ty = 0.0, ts = 0.0;
+    locate(front_rh_m, h_f, f0, f1, tf);
+    locate(rear_rh_m, h_r, r0, r1, tr);
+    locate(yaw_rad, ay, y0, y1, ty);
+    locate(steer_rad, as, s0, s1, ts);
+
+    const std::size_t nr = rear_rh_m.size();
+    const std::size_t ny = yaw_rad.size();
+    const std::size_t ns = steer_rad.size();
+    auto idx = [&](std::size_t i_f, std::size_t i_r, std::size_t i_y, std::size_t i_s) {
+        return (((i_f * nr + i_r) * ny + i_y) * ns + i_s);
+    };
+    auto quadlerp = [&](const std::vector<double>& tab) {
+        double v_f[2]{};
+        const std::size_t fi[2] = {f0, f1}, ri[2] = {r0, r1}, yi[2] = {y0, y1}, si[2] = {s0, s1};
+        for (int a = 0; a < 2; ++a) {
+            double v_r[2]{};
+            for (int b = 0; b < 2; ++b) {
+                double v_y[2]{};
+                for (int c = 0; c < 2; ++c) {
+                    const double v0 = tab[idx(fi[a], ri[b], yi[c], si[0])];
+                    const double v1 = tab[idx(fi[a], ri[b], yi[c], si[1])];
+                    v_y[c] = v0 + (v1 - v0) * ts;
+                }
+                v_r[b] = v_y[0] + (v_y[1] - v_y[0]) * ty;
+            }
+            v_f[a] = v_r[0] + (v_r[1] - v_r[0]) * tr;
+        }
+        return v_f[0] + (v_f[1] - v_f[0]) * tf;
+    };
+
+    out_clf = quadlerp(cl_front);
+    out_clr = quadlerp(cl_rear);
+    out_cd = quadlerp(cd);
+    const double sgn_y = yaw >= 0.0 ? 1.0 : -1.0;
+    // Coordinate convention: aero_beta = atan2(v_air_body.y, |v_air_body.x|).
+    // When aero_beta < 0 (car sliding right, nose left of velocity): airflow pushes car left (+Y -> out_cy > 0)
+    // and positive static weathercock stability rotates nose right toward velocity (-Z -> out_cn < 0).
+    out_cy = -sgn_y * quadlerp(cy_mag);
+    out_cn = +sgn_y * quadlerp(cn_mag);
+}
+
+AeroMap4D AeroMap4D::make_drivaer_gt(double cd_base, double cl_base, double front_balance,
+                                     double static_hf, double static_hr) {
+    // DrivAerStar / WindsorML fastback/GT calibrated 4D aerodynamic polar grid:
+    //   front_rh: [0.04, 0.08, 0.12, 0.16] m, rear_rh: [0.05, 0.09, 0.13, 0.17] m,
+    //   |yaw|: [0, 5, 10, 15, 25] deg, |steer|: [0, 10, 20] deg.
+    AeroMap4D m;
+    m.front_rh_m = {0.04, 0.08, 0.12, 0.16};
+    m.rear_rh_m = {0.05, 0.09, 0.13, 0.17};
+    m.yaw_rad = {0.0, 5.0 * kPi / 180.0, 10.0 * kPi / 180.0, 15.0 * kPi / 180.0, 25.0 * kPi / 180.0};
+    m.steer_rad = {0.0, 10.0 * kPi / 180.0, 20.0 * kPi / 180.0};
+    const std::size_t n = m.front_rh_m.size() * m.rear_rh_m.size() * m.yaw_rad.size() * m.steer_rad.size();
+    m.cl_front.resize(n);
+    m.cl_rear.resize(n);
+    m.cd.resize(n);
+    m.cy_mag.resize(n);
+    m.cn_mag.resize(n);
+
+    std::size_t k = 0;
+    for (double hf : m.front_rh_m) {
+        for (double hr : m.rear_rh_m) {
+            const double dh_mean = 0.5 * ((static_hf - hf) + (static_hr - hr));
+            const double d_rake = (hr - hf) - (static_hr - static_hf);
+            // Ground effect suction increases as ride height lowers (peaking before extreme choke < 0.04 m)
+            const double ge = clamp(1.0 + 2.2 * dh_mean, 0.70, 1.42);
+            const double bal = clamp(front_balance + 1.15 * d_rake, 0.15, 0.80);
+            for (double y : m.yaw_rad) {
+                const double sy = rs::det::sin(y);
+                const double sy2 = sy * sy;
+                // DrivAerStar / WindsorML yaw polar: drag grows ~15% by 15 deg yaw, rear downforce sheds ~16% off-axis
+                const double yaw_cd = 1.0 + 2.20 * sy2;
+                const double yaw_clf = 1.0 - 0.85 * sy2;
+                const double yaw_clr = 1.0 - 2.40 * sy2;
+                const double cy_a = 2.40 * cd_base * sy * (1.0 + 0.35 * sy);
+                const double cn_v = 0.14 * cy_a; // mild stabilizing GT weathercock yaw-moment lever (m^3)
+                for (double st : m.steer_rad) {
+                    const double st2 = st * st;
+                    const double st_cd = 1.0 + 0.15 * st2;
+                    const double st_df = clamp(1.0 - 0.20 * st2, 0.85, 1.0);
+                    const double clf = cl_base * ge * bal * yaw_clf * st_df;
+                    const double clr = cl_base * ge * (1.0 - bal) * yaw_clr * st_df;
+                    const double cd_v = cd_base * yaw_cd * st_cd + 0.04 * std::max(0.0, (clf + clr) - cl_base);
+                    m.cl_front[k] = clf;
+                    m.cl_rear[k] = clr;
+                    m.cd[k] = cd_v;
+                    m.cy_mag[k] = cy_a;
+                    m.cn_mag[k] = cn_v;
+                    ++k;
+                }
+            }
+        }
+    }
+    return m;
 }
 
 void CarConfig::finalize() {

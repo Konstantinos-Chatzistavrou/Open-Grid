@@ -79,11 +79,14 @@ struct WheelContact {
     int surface = 0;        // index into CarConfig::surface_grip
     double water_depth_mm = 0.0; // mm of standing water at this specific wheel contact patch (0 = dry/damp, > 1.5 mm = puddle/flooded curb)
     std::array<double, 3> rib_contact_shares{1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0}; // 3D geometric normal load shares (Inner, Middle, Outer)
-    double enveloping_slope_tan = 0.0; // Simcenter 2606 MF-Swift 3D tandem-cam obstacle enveloping road slope tan(beta_env)
+    double enveloping_slope_tan = 0.0; // MF-Swift 3D tandem-cam obstacle enveloping road slope tan(beta_env)
+    double enveloping_curvature = 0.0; // MF-Swift tandem-cam effective road curvature kappa_env (1/m)
     ContactPatchProfile patch_profile{}; // optional 4x4 multi-point road height / kerb / partial-contact profile
     double surface_mu_mult = 1.0;        // dynamic street surface grip multiplier (rubbered dry > 1, wet rubber/marbles < 1)
     double marble_density = 0.0;         // 0..1 off-line rubber marbles & street dust/grit density at this wheel
     double track_temp_c = -999.0;        // optional per-wheel local asphalt temperature (C; <= -100 uses atmosphere_.track_surface_c)
+    int asphalt_void_class = 0;          // 0 = AC13_Dense, 1 = SMA13_StoneMastic, 2 = OGFC13_Porous
+    double soil_rut_passes = 0.0;        // Bekker-Wong multi-pass rut compaction count (0 = virgin soil)
 };
 
 struct WheelOutput {
@@ -125,6 +128,12 @@ struct WheelOutput {
     double pneumatic_trail_m = 0.0;  // m, instantaneous contact-patch pneumatic trail (collapses pre-peak before F_y saturation)
     double susp_vel_mps = 0.0;       // m/s, instantaneous suspension compression velocity (+ = bump, - = rebound) for MoTeC histograms
     double cold_micro_step_chatter = 0.0; // -1..+1 cold-tyre glass-transition stick-slip micro-step chatter
+    double soil_sinkage_m = 0.0;     // m, Bekker-Wong off-road vertical wheel sinkage (0 on rigid asphalt)
+    double soil_drag_n = 0.0;        // N, Bekker-Wong compaction + bulldozing drag on deformable soil
+    double mr_damper_scale = 1.0;    // 0.45..2.10 live MR semi-active Skyhook/Groundhook damper multiplier
+    double damper_oil_temp_c = 45.0; // C, hydraulic damper oil temperature (> 80 C viscosity fade)
+    double brake_pad_temp_c = 120.0; // C, 3-node brake pad interface temperature (6.6% friction heat partition)
+    double pad_knockback_mm = 0.0;   // mm, lateral curb/hub knock-back piston retraction (brief brake dead-travel)
 };
 
 // Chassis torsional stiffness (frame twist between front & rear strut towers), Active Torque-Vectoring E-Diff (AYC),
@@ -147,6 +156,25 @@ struct ChassisDynamicsConfig {
     double engine_braking_scale = 1.0;               // 0.4..1.6 adjustable in-car engine braking (EBR coast map)
     double throttle_map_gamma = 1.0;                 // 0.65 quali / 1.0 linear / 1.65 wet progressive pedal curve
     double brake_duct_open = 1.0;                    // 0.25..1.0 brake duct opening (closing cuts drag up to -2.4% at cost of hotter brakes)
+    // Active Four-Wheel Steering (4WS): counter-phase (< 50 km/h) for agility, in-phase (> 80 km/h) for stability
+    bool active_4ws_enabled = false;
+    double rear_steer_max_low_deg = 2.5;             // deg counter-phase max rear steer below low-speed threshold
+    double rear_steer_max_high_deg = 1.5;            // deg in-phase max rear steer above high-speed threshold
+    double rear_steer_low_speed_mps = 50.0 / 3.6;    // 50 km/h counter-phase cutoff
+    double rear_steer_high_speed_mps = 80.0 / 3.6;   // 80 km/h in-phase full authority
+    // Magnetorheological (MR) Semi-Active Skyhook/Groundhook Dampers (8-20 ms actuator lag)
+    bool mr_dampers_enabled = false;
+    double mr_tau_s = 0.014;                         // s, MR coil/fluid response time constant (0.008..0.020 s)
+    double mr_min_scale = 0.45;                      // soft isolation damper multiplier
+    double mr_max_scale = 2.10;                      // firm skyhook/groundhook control damper multiplier
+    double mr_skyhook_weight = 0.70;                 // 0..1 blend between Skyhook (body) and Groundhook (wheel-hop)
+    // PR-P4: Damper oil thermal fade + MacPherson strut lateral stiction, 2-DOF fuel slosh, & damage mass shedding
+    bool damper_thermal_fade_enabled = false;        // damper viscous heating (> 80 C oil fade) + MacPherson lateral stiction
+    bool fuel_slosh_enabled = false;                 // 2-DOF damped fuel slosh oscillator for partial tank loads (20..80%)
+    bool damage_mass_shedding_enabled = false;       // subtract shed wheels/bumpers/wings mass & inertia dynamically
+    // PR-P5: Longitudinal crank roll reaction & 3-node rotor/pad/fluid brakes + double-exp mu + curb pad knock-back
+    bool crank_roll_reaction_enabled = false;        // longitudinal engine crank inertial roll torque (-I_crank * domega/dt)
+    bool brake_3node_enabled = false;                // 93.4%/6.6% rotor/pad thermal split, double-exp mu(T) & curb knock-back
 };
 
 // Nearby traffic / rival car snapshot for 3D multi-car slipstream, side-drafting, tandem push-draft & wake buffeting.
@@ -205,6 +233,8 @@ struct VehicleOutput {
     double fuel_liters = 55.0;
     double mass_kg = 0.0;            // current total mass: spec mass minus the fuel burnt (see Vehicle::current_mass)
     Vec3 effective_inertia{};        // kg m^2 (roll Ixx, pitch Iyy, yaw Izz), scaled dynamically as fuel burns from rear tank
+    double effective_inertia_xz = 0.0; // kg m^2 off-diagonal roll-yaw product of inertia I_xz
+    Vec3 fuel_slosh_offset_m{};      // m, instantaneous 2-DOF fuel slosh mass displacement (body frame X/Y)
     double exhaust_primary_hz = 0.0; // Hz, fundamental 4-stroke exhaust firing pulse frequency (engine_rpm * cylinders / 120)
     double gear_whine_hz = 0.0;      // Hz, transmission gear-tooth meshing frequency (|input_shaft_omega| * active_drive_teeth / (2*pi))
     double turbo_surge = 0.0;        // 0..1 compressor surge flutter index when throttle closes abruptly under high boost
@@ -262,6 +292,7 @@ struct VehicleOutput {
     bool hybrid_bbw_active = false;          // true when Brake-by-Wire is actively blending regen & hydraulic brakes
     double front_adhesion_ratio = 1.0;       // min(FL, FR) brush adhesion ratio (1 = stuck .. 0 = full slide; pre-squeal scrub audio)
     double wake_asymmetry = 0.0;             // -1..+1 off-center dirty-air wake gradient (asymmetric yaw/roll pull on overtake peek)
+    double rear_steer_angle_rad = 0.0;       // rad, active 4WS rear axle steering angle (+ = left, - = right)
 };
 
 // Physical effect multipliers (filled from DamageModel each tick when damage is enabled).
@@ -292,6 +323,8 @@ struct DamageState {
 
 /** Brake pad friction factor vs disc temperature (C), 1 = the working plateau (curve in vehicle.cpp). */
 double brake_pad_mu(double disc_c, BrakeDiscType type = BrakeDiscType::CastIron);
+/** Smooth double-exponential brake pad friction curve mu_pad(T) for 3-node brake thermals (PR-P5). */
+double brake_pad_mu_double_exp(double pad_c, BrakeDiscType type = BrakeDiscType::CastIron);
 
 class Vehicle {
 public:
@@ -332,10 +365,11 @@ public:
                                                  const Vec3& ambient_wind_world_mps = {0.0, 0.0, 0.0},
                                                  double sim_time_s = 0.0);
 
-    /** Enable 15 Hz 2-DOF unsprung wheel-hop & radial tyre carcass vertical dynamics, 3-zone I/M/O tread thermals, and 4x4 contact patch grid. */
+    /** Enable 15 Hz 2-DOF unsprung wheel-hop & radial tyre carcass vertical dynamics, 3-zone I/M/O tread thermals, 4x4 patch grid, and Bekker-Wong terramechanics. */
     bool unsprung_dynamics_enabled = false;
     bool tire_zones_enabled = true;
     bool tire_patch_grid_enabled = true;
+    bool terramechanics_enabled = true;
 
     std::array<WheelRay, 4> wheel_rays(const ChassisState& s) const;
     // 3-ray fan along each wheel's steered rolling plane + circular-arc contact resolver for sharp street curbs.
@@ -423,6 +457,20 @@ private:
     double prev_steer_vel_rads_ = 0.0;      // previous tick steering wheel angular velocity (rad/s)
     double col_twist_rad_ = 0.0;            // elastic 2-DOF steering column torsional twist state (rad)
     double col_twist_vel_rads_ = 0.0;       // elastic 2-DOF steering column torsional velocity state (rad/s)
+    std::array<double, 4> mr_damper_scale_{1.0, 1.0, 1.0, 1.0}; // MR semi-active damper lag state per corner
+    double ebd_rear_scale_ = 1.0;           // EBD dynamic rear brake pressure cap (0.45..1.0)
+    double prev_ay_mps2_ = 0.0;             // smoothed chassis lateral acceleration for Lenzo DYC ESC (m/s^2)
+    double prev_yaw_rate_ = 0.0;            // previous tick yaw rate for yaw-accel derivative damping (rad/s)
+    std::array<double, 4> prev_wheel_steer_{}; // previous tick road-wheel steer angle per corner (for parking scrub)
+    std::array<double, 4> damper_oil_temp_c_{45.0, 45.0, 45.0, 45.0}; // damper oil temperature per corner (C)
+    double chassis_twist_rad_ = 0.0;        // dynamic split-inertia front-rear torsional twist state (rad)
+    double chassis_twist_vel_rads_ = 0.0;   // dynamic front-rear torsional twist rate (rad/s)
+    double slosh_x_m_ = 0.0, slosh_y_m_ = 0.0;     // 2-DOF fuel slosh displacement in tank (m)
+    double slosh_vx_mps_ = 0.0, slosh_vy_mps_ = 0.0; // 2-DOF fuel slosh velocity (m/s)
+    Vec3 prev_accel_body_{};                // previous tick body accel for fuel slosh excitation (m/s^2)
+    double launch_clutch_state_ = 0.0;      // 1 kHz smooth hydraulic launch-clutch actuator state (timestep-invariant)
+    std::array<double, 4> pad_temp_c_{120.0, 120.0, 120.0, 120.0}; // 3-node brake pad temperature per corner (C)
+    std::array<double, 4> pad_knockback_mm_{}; // mm, lateral curb/hub knock-back piston gap per corner
 
     double steer_angle(int wheel) const;
     double roll_centre(int wheel) const;      // roll centre height of the wheel's axle, m (migrates with heave)

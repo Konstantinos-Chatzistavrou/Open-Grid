@@ -185,6 +185,10 @@ struct DamageReport {
     bool trunk_unlatched = false;          // triggers when node_norm[NodeRearCenter] > 0.35
     bool front_bumper_detached = false;    // triggers when front zone > 0.62
     bool rear_bumper_detached = false;     // triggers when rear zone > 0.65
+    bool front_wing_detached = false;      // V5 aero yield/break mount: front splitter/wing snaps off (> 0.58 front zone)
+    bool rear_wing_detached = false;       // V5 aero yield/break mount: rear wing/diffuser snaps off (> 0.60 rear zone)
+    std::array<double, 4> susp_yield_bend{}; // 0..1 progressive plastic yield of suspension control arms before break
+    double shed_mass_kg = 0.0;             // kg, total physical mass shed by detached wheels, bumpers & aero mounts
     // ---- Multi-Fluid Leak Physics (Coolant, Engine Oil, Fuel)
     double radiator_leak = 0.0;            // 0..1 alias of coolant_leak (kept for backward compatibility)
     double coolant_leak = 0.0;             // 0..1 radiator/hose puncture severity
@@ -262,6 +266,7 @@ public:
     double fuel_leak_lps() const { return r_.fuel_drip_lps; }
     double grip_factor(int wheel) const;        // 1 .. 0.9 (misaligned tyre); 0.0 once the wheel is gone
     double brake_factor() const { return r_.brakes; }   // 1 .. 0 (fade, then failure)
+    double shed_mass_kg() const { return r_.shed_mass_kg; } // kg shed from detached wheels/bumpers/aero mounts
 
 private:
     struct MaterialFactors {

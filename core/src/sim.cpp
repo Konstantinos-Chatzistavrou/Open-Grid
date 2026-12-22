@@ -50,16 +50,25 @@ WheelContact LateralCurbGround::raycast(const WheelRay& ray) const {
 void RigidBody::integrate(const Vec3& f, const Vec3& tau, double dt) {
     ChassisState& s = state;
     s.velocity += f * (dt / mass);
-    // Angular: Euler's equations in body axes, where the inertia tensor is diagonal: I dw/dt = tau - w x (I w). RK4 for the
-    // gyroscopic coupling (explicit Euler injected ~1.5 % kinetic energy into a 3 s tumble at 2.7 rad/s: tests/test_reference_data.cpp),
-    // then the orientation turns by the mean body rate over the step (second order; the first-order world-frame update drifted the
-    // angular momentum by 0.9 % in the same tumble). The car's own yaw / roll coupling is tiny, so a driven car is unchanged.
+    // Angular: Euler's equations in body axes with symmetric inertia tensor (Ixx, Iyy, Izz, optional off-diagonal Ixz):
+    //   I dw/dt = tau - w x (I w),  where I = [[Ixx, 0, -Ixz], [0, Iyy, 0], [-Ixz, 0, Izz]].
+    // RK4 for gyroscopic coupling; when inertia_xz == 0, reduces bit-for-bit to the diagonal path.
     const Vec3 w0 = s.orientation.inv_rotate(s.angular_velocity);
     const Vec3 t = s.orientation.inv_rotate(tau);
+    const bool has_ixz = std::abs(inertia_xz) > 1e-12;
+    const double det_xz = has_ixz ? std::max(inertia.x * inertia.z - inertia_xz * inertia_xz, 1e-6) : 1.0;
     auto rate = [&](const Vec3& w) {
-        const Vec3 Iw{inertia.x * w.x, inertia.y * w.y, inertia.z * w.z};
+        if (!has_ixz) {
+            const Vec3 Iw{inertia.x * w.x, inertia.y * w.y, inertia.z * w.z};
+            const Vec3 g = cross(w, Iw);
+            return Vec3{(t.x - g.x) / inertia.x, (t.y - g.y) / inertia.y, (t.z - g.z) / inertia.z};
+        }
+        const Vec3 Iw{inertia.x * w.x - inertia_xz * w.z, inertia.y * w.y, -inertia_xz * w.x + inertia.z * w.z};
         const Vec3 g = cross(w, Iw);
-        return Vec3{(t.x - g.x) / inertia.x, (t.y - g.y) / inertia.y, (t.z - g.z) / inertia.z};
+        const double rx = t.x - g.x, ry = t.y - g.y, rz = t.z - g.z;
+        return Vec3{(inertia.z * rx + inertia_xz * rz) / det_xz,
+                    ry / inertia.y,
+                    (inertia_xz * rx + inertia.x * rz) / det_xz};
     };
     const Vec3 k1 = rate(w0);
     const Vec3 k2 = rate(w0 + k1 * (0.5 * dt));
@@ -78,6 +87,7 @@ Simulation::Simulation(const CarConfig& cfg, std::shared_ptr<const Ground> groun
     : vehicle(cfg), ground_(std::move(ground)) {
     body.mass = cfg.mass;
     body.inertia = {cfg.inertia_xx, cfg.inertia_yy, cfg.inertia_zz};
+    body.inertia_xz = cfg.inertia_xz;
     reset();
 }
 
@@ -112,8 +122,9 @@ void Simulation::step(const DriverInput& in) {
         for (int i = 0; i < 4; ++i) contacts[i] = ground_->raycast(rays[i]);
     }
     last = vehicle.update(body.state, contacts, dt);
-    body.mass = last.mass_kg;   // burnt fuel makes the car lighter
+    body.mass = last.mass_kg;   // burnt fuel & shed damaged parts make the car lighter
     body.inertia = last.effective_inertia;
+    body.inertia_xz = last.effective_inertia_xz;
     Vec3 gravity{0, 0, -kGravity * body.mass};
     Vec3 f = last.force + gravity;
     Vec3 v0 = body.state.velocity;

@@ -10,7 +10,7 @@ source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
 srcs=()
 for f in "$core"/src/*.cpp; do [ "$(basename "$f")" = engine_audio.cpp ] || srcs+=("$f"); done
 
-em++ -std=c++20 -O3 -flto -fexceptions \
+em++ -std=c++20 -O3 -flto -ffp-contract=off -fexceptions \
   -I"$core/include" -I"$core/third_party" \
   "${srcs[@]}" "$here/bridge.cpp" \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createRsCore -sENVIRONMENT=web,node \
