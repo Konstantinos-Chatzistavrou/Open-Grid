@@ -14,7 +14,57 @@ AIParams AIParams::for_rival_boss(double boss_skill, double boss_aggression, int
     p.headway = clamp(0.56 - 0.22 * p.aggression, 0.32, 0.56);
     p.racing_line = true;
     p.proactive_racecraft = true;
+    p.enable_frenet_planner = true;
+    p.enable_switchback = true;
     p.mistake_susceptibility = clamp(0.30 - 0.22 * (p.skill - 0.80) / 0.20, 0.06, 0.30);
+    p.braking_aggression = clamp((p.aggression - 0.5) * 0.20, -0.10, 0.12);
+    return p;
+}
+
+AIParams AIParams::for_archetype(DriverArchetype archetype, double base_skill) {
+    AIParams p;
+    p.skill = clamp(base_skill, 0.78, 0.995);
+    p.reaction_time = 0.20;
+    p.headway = 0.45;
+    p.aggression = 0.55;
+    p.racing_line = true;
+    p.proactive_racecraft = true;
+    p.enable_frenet_planner = true;
+    p.enable_switchback = true;
+    p.mistake_susceptibility = 0.20;
+    switch (archetype) {
+        case DriverArchetype::LateBraker:
+            p.braking_aggression = 0.12;
+            p.aggression = 0.82;
+            p.headway = 0.35;
+            p.tyre_preservation = 0.0;
+            break;
+        case DriverArchetype::TyreWhisperer:
+            p.braking_aggression = -0.06;
+            p.tyre_preservation = 0.85;
+            p.aggression = 0.42;
+            p.mistake_susceptibility = 0.08;
+            break;
+        case DriverArchetype::WetSpecialist:
+            p.wet_confidence = 0.14;
+            p.tyre_preservation = 0.40;
+            p.mistake_susceptibility = 0.10;
+            break;
+        case DriverArchetype::AggressiveBlocker:
+            p.aggression = 0.90;
+            p.braking_aggression = 0.07;
+            p.headway = 0.32;
+            p.mistake_susceptibility = 0.28;
+            break;
+        case DriverArchetype::PressureProne:
+            p.mistake_susceptibility = 0.85;
+            p.braking_aggression = -0.04;
+            p.aggression = 0.48;
+            break;
+        case DriverArchetype::Balanced:
+        default:
+            break;
+    }
     return p;
 }
 
@@ -24,8 +74,10 @@ AIDriver::AIDriver(const CarConfig& cfg, const Route& route, AIParams p) : cfg_(
     for (const auto& pt : cfg.engine.torque_curve) p_max = std::max(p_max, pt[1] * pt[0] * 2 * kPi / 60.0);
     p_max *= cfg.drivetrain.efficiency;
     const double mu = std::min(cfg.tire_front.mu_y, cfg.tire_rear.mu_y);
-    const double a_lat = p_.skill * 0.82 * mu * kGravity;   // street margin: kerbs and walls, not run-off
-    const double a_brake = p_.skill * 0.85 * cfg.tire_front.mu_x * kGravity;
+    const double tyre_trim = 1.0 - 0.07 * clamp(p_.tyre_preservation, 0.0, 1.0);
+    const double brake_mod = 1.0 + clamp(p_.braking_aggression, -0.15, 0.15);
+    const double a_lat = p_.skill * 0.82 * tyre_trim * mu * kGravity;   // street margin: kerbs and walls, not run-off
+    const double a_brake = p_.skill * 0.85 * brake_mod * cfg.tire_front.mu_x * kGravity;
     const auto& rs = route.samples();
     const int n = (int)rs.size();
     if (p_.racing_line) line_ = RacingLine(route);
@@ -179,7 +231,8 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
                              * wet_grip_factor(v_eval, tp.p_nominal_kpa, 0.0, ws_here.water_depth_mm,
                                                tp.tread_depth_new_mm, tp.tread_void_ratio, tp.wet_chemical_grip);
         const double eff_grip = clamp(std::min(best_grip, here_mu), 0.16, 1.05);
-        weather_speed_scale = clamp(std::sqrt(eff_grip), 0.40, 1.0);
+        const double wet_mod = 1.0 + clamp(p_.wet_confidence, -0.15, 0.15) * (1.0 - eff_grip);
+        weather_speed_scale = clamp(std::sqrt(eff_grip) * wet_mod, 0.40, 1.0);
     } else {
         wet_line_offset_m = 0.0;
     }
@@ -285,10 +338,13 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         pack_speed_scale = 0.94;
     }
 
-    // ---- AAA proactive AI racecraft: slipstream tuck, slingshot pass, defensive inside blocking, pressure lockup
+    // ---- AAA proactive AI racecraft: slipstream tuck, slingshot pass, switchback cutback, defensive inside blocking, pressure lockup
     tucking_slipstream = false;
     slingshot_passing = false;
+    executing_switchback = false;
     defending_inside = false;
+    frenet_evasion_active = false;
+    off_line_grip_scale = 1.0;
     under_pressure_lockup = false;
     double base_lat = p_.lane_offset;
     bool racecraft_lat = false;          // racecraft picked an absolute lateral position (overrides the racing line)
@@ -383,6 +439,26 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             committed_pass_ = false;                             // no room any more: fall in behind
         }
 
+        // 2b. Switchback ("Over-Under / Cutback"): when a rival defends the inside approaching a corner,
+        //     swing wide on entry and brake slightly earlier to rotate cleanly and cut underneath on exit.
+        if (p_.enable_switchback && !wreck_bypass && lead_gap > 2.5 && lead_gap < 22.0 &&
+            std::abs(corner_k) > 0.005) {
+            const double inside_sign = sign(corner_k);
+            const bool defender_on_inside = (lead_lat * inside_sign) > 0.55;
+            const double outside_room = (inside_sign > 0.0) ? here_sample.width_right : here_sample.width_left;
+            const bool outside_clear = (inside_sign > 0.0) ? !car_right : !car_left;
+            if (defender_on_inside && outside_clear && outside_room > 2.6) {
+                executing_switchback = true;
+                slingshot_passing = false;
+                tucking_slipstream = false;
+                base_lat = -inside_sign * std::min(2.6, outside_room - 1.25);
+                racecraft_lat = true;
+                avoid_ = 0.0;
+                // Brake slightly earlier to square off the corner apex for stronger exit drive
+                target = std::min(target, route_v * 0.93);
+            }
+        }
+
         // 3. Defensive Inside-Line Blocking: clear ahead, attacker < 18 m behind, corner approaching, and inside clear
         const double defend_side = sign(corner_k);
         const bool inside_clear = (defend_side > 0.0 ? !car_left : !car_right);
@@ -411,14 +487,84 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
             under_pressure_lockup = true;
         }
     }
-    target *= pack_speed_scale;
-    target_speed = target;
+    // Off-line grip budgeting: when 2-wide/3-wide pins the car off the rubbered racing line in a corner,
+    // trim speed smoothly for dirty marbles / lower grip so the car doesn't wash wide into the adjacent door.
+    if (p_.racing_line && (car_left || car_right) && std::abs(here_bounds.curvature) > 0.005) {
+        const double off_line_m = std::abs(pr.lateral - line_.lateral(pr.s));
+        if (off_line_m > 1.5) {
+            off_line_grip_scale = clamp(1.0 - 0.04 * (off_line_m - 1.5), 0.86, 1.0);
+        }
+    }
+    target *= pack_speed_scale * off_line_grip_scale;
 
-    // ---- steering: pure pursuit to a point Ld ahead on the offset centreline
+    // ---- Predictive C2 Frenet-Quintic Trajectory Lattice Planner (shared with UE 5.8 & WASM)
     double ld = clamp(3.5 + 0.4 * std::max(v, 0.0), 5.0, 30.0);   // short at low speed: less corner cutting
     RouteSample ahead = route_.at(pr.s + ld);
     if (p_.racing_line && !racecraft_lat) base_lat = line_.lateral(pr.s + ld) + wet_line_offset_m;
     else if (!racecraft_lat) base_lat += wet_line_offset_m;
+
+    if (p_.enable_frenet_planner && !others.empty()) {
+        FrenetPlanInput fin{};
+        const double phys_d_dot = clamp(dot(s.velocity, route_.left(pr.s)), -6.0, 6.0);
+        fin.d0 = pr.lateral;
+        fin.d_dot0 = phys_d_dot;
+        fin.d_ddot0 = 0.0;
+        fin.ego_v = std::max(v, 0.0);
+        const double corner_margin = 1.5 + 1.1 * clamp(std::abs(here_bounds.curvature) * 60.0, 0.0, 1.0);
+        const double safe_min = -(std::min(here_bounds.width_right, ahead.width_right) - corner_margin);
+        const double safe_max = std::min(here_bounds.width_left, ahead.width_left) - corner_margin;
+        fin.desired_lat = clamp(base_lat + avoid_, safe_min, safe_max);
+        fin.min_lat = safe_min;
+        fin.max_lat = safe_max;
+        fin.prev_side = frenet_side_;
+        fin.boldness = p_.aggression;
+        fin.wet_grip = weather_speed_scale;
+
+        for (const OtherCar& o : others) {
+            if (fin.obstacle_count >= kFrenetMaxObstacles) break;
+            if (length(o.position - s.position) > 85.0) continue;
+            const Route::Projection op = route_.project(o.position, hint_);
+            const double ds = route_.delta(pr.s, op.s);
+            if (ds < -8.0 || ds > 75.0) continue;
+            const RouteSample at_o = route_.at(op.s);
+            if (std::abs(op.lateral) > std::max(at_o.width_left, at_o.width_right) + 2.0) continue;
+            FrenetObstacle& ob = fin.obstacles[fin.obstacle_count++];
+            ob.ds = ds;
+            ob.lat = op.lateral;
+            ob.v = dot(o.velocity, route_.tangent(op.s));
+            ob.clear_lat = 0.5 * (1.9 + o.width) + 0.50;
+            ob.clear_s = 0.5 * (4.5 + o.length) + 1.2;
+            ob.is_block = (std::abs(ob.v) < 2.0);
+        }
+
+        if (fin.obstacle_count > 0) {
+            const FrenetPlanResult fres = FrenetPlanner::plan(fin, dt);
+            frenet_d_dot_ = phys_d_dot;
+            frenet_d_ddot_ = fres.next_ddot;
+            frenet_side_ = fres.chosen_side;
+            frenet_evasion_active = fres.evasion_active;
+            if (fres.evasion_active && !fres.all_blocked) {
+                const double max_lat_jump = 0.9 + 1.1 * weather_speed_scale;
+                const double bounded_step = pr.lateral + clamp(fres.target_lat - pr.lateral, -max_lat_jump, max_lat_jump);
+                base_lat = clamp(bounded_step, safe_min, safe_max);
+                avoid_ = 0.0;
+                racecraft_lat = true;
+                // Reserve friction-circle grip for mid-corner evasive lane changes (especially in wet weather)
+                if (std::abs(here_bounds.curvature) > 0.005) {
+                    target = std::min(target, speed_profile(pr.s) * weather_speed_scale * 0.84);
+                }
+            }
+            if (fres.all_blocked && fres.blocked_speed_cap < target) {
+                target = std::min(target, fres.blocked_speed_cap);
+            } else if (!fres.all_blocked && fres.evasion_active && fres.min_clearance_m > 0.35 &&
+                       p.gap > 7.0 && p.v_other < 4.5) {
+                const double wet_safe_cap = speed_profile(pr.s) * weather_speed_scale * 0.85;
+                target = std::max(target, std::min(wet_safe_cap, std::max(12.0, v * 0.82)));
+                braking_for_traffic = false;
+            }
+        }
+    }
+    target_speed = target;
     // Leave a car's width to anyone alongside (overlapping along the road): never steer into them. Applies to every
     // AI, racing or not: the car being passed holds its side of the road inside the open 360-degree corridor.
     const double base_lat_before_neighbours = base_lat;
@@ -459,6 +605,13 @@ AIOutput AIDriver::update(const ChassisState& s, const VehicleOutput& last, cons
         e_line = pr.lateral - line_.lateral(pr.s);
         delta = std::atan(cfg_.wheelbase * line_.curvature(pr.s + 0.15 * vf)) - (1.0 - slide) * psi_e
               - std::atan(1.5 * e_line / (vf + 5.0)) + 1.2 * beta * slide;
+    } else {
+        // Track curvature feed-forward + active countersteer during overtakes, Frenet evasions & wet-line shifts
+        const double ff_curv = std::atan(cfg_.wheelbase * route_.at(pr.s + 0.12 * std::max(v, 0.0)).curvature);
+        delta = 0.65 * delta + 0.35 * ff_curv;
+        if (slide > 0.0) {
+            delta = delta * (1.0 - 0.65 * slide) + 1.2 * beta * slide;
+        }
     }
     out.raw.steer = clamp(delta / lock, -1.0, 1.0);
 

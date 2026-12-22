@@ -35,7 +35,8 @@ enum class TrafficReaction : int {
     YieldingToPlayer = 2,
     PanicBraking = 3,
     YieldingToPolice = 4,
-    StoppedAtRedLight = 5
+    StoppedAtRedLight = 5,
+    YieldingIntersectionTTC = 6
 };
 
 struct TrafficCarState {
@@ -103,6 +104,7 @@ public:
     std::vector<OtherCar> as_other_cars() const;
 
     const std::vector<TrafficCarState>& cars() const noexcept { return cars_; }
+    const std::vector<double>& intersections() const noexcept { return intersection_s_; }
     const TrafficConfig& config() const noexcept { return cfg_; }
     bool is_signal_red(double route_s, double time_s) const;
 
