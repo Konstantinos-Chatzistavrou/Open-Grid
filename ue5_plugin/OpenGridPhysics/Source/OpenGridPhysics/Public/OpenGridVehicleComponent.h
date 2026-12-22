@@ -189,6 +189,30 @@ struct OPENGRIDPHYSICS_API FOpenGridWheelState
 
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
     float PadKnockbackMm = 0.0f;
+
+    /** 4-node 0.5 mm brake rotor rubbing surface skin flash temperature (C) & transient late-stint glazing (0..1). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BrakeSkinTempC = 45.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BrakeGlazeFactor = 0.0f;
+
+    /** 5th tire thermal node: explicit wheel rim barrel temperature (C, brake -> rim -> cavity air pressure soak). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float RimTempC = 35.0f;
+
+    /** MF-Swift 6-DOF rigid-ring belt states (70-90 Hz ABS chatter, curb impact ringing, lateral carcass lag & yaw twist). */
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BeltTorsionDeg = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BeltLateralCm = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BeltYawDeg = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Wheels")
+    float BeltVerticalCm = 0.0f;
 };
 
 /**
@@ -589,6 +613,22 @@ public:
     /** Put radial tire vertical stiffness k_t in series with suspension springs & ARBs (Milliken Ch. 16; 0.92x Chrono roll match). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
     bool bEnableSeriesTireCompliance = true;
+
+    /** MF-Swift 6-DOF rigid-ring steel belt dynamics (~70-90 Hz ABS chatter, curb ringing & lateral carcass compliance). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableRigidRing6DOF = true;
+
+    /** 5th tire thermal node: physical brake rotor -> wheel rim -> inner cavity air thermal soak (+1.5-3 PSI mid-stint). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableRimThermalNode = true;
+
+    /** 4-node brake thermal network: 0.5 mm rubbing skin (~150 ms flash) + rotor core + pad + caliper fluid + glazing. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableBrake4NodeSkin = true;
+
+    /** Configure calibrated Direct-Drive wheelbase FFB preset (8 Nm entry DD, 15 Nm mid DD, 25 Nm pro Simucube/DD2). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|FFB")
+    void ApplyDirectDrivePreset(float WheelbasePeakNm);
 
     /** Read the current car spec as a 1:1 real-unit Engineering Setup struct for UMG garage tuning screens. */
     UFUNCTION(BlueprintPure, Category="OpenGrid|Setup")

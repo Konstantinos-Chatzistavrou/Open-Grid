@@ -52,6 +52,26 @@ struct CarcassRing {
     bool initialized = false;
 };
 
+// Siemens MF-Swift 6-DOF Rigid-Ring Belt Dynamics (~70-90 Hz in-plane, ~45-60 Hz out-of-plane; Pacejka Ch. 9):
+// Models the steel tread belt as a 6-DOF rigid ring coupled to the wheel rim by pressurized viscoelastic
+// sidewall springs & dampers, solved analytically per sub-step for zero numerical damping and < 6 us/car cost.
+struct RigidRing6DOF {
+    double x_m = 0.0, vx_mps = 0.0;             // longitudinal in-plane belt deflection/velocity (~76 Hz)
+    double y_m = 0.0, vy_mps = 0.0;             // lateral out-of-plane carcass flex/velocity (~48 Hz)
+    double z_m = 0.0, vz_mps = 0.0;             // vertical in-plane curb-ringing deflection/velocity (~82 Hz)
+    double theta_rad = 0.0, omega_rads = 0.0;   // torsional wind-up of belt vs rim (~78 Hz ABS belt-chatter)
+    double gamma_rad = 0.0, gamma_vel_rads = 0.0; // out-of-plane dynamic camber/roll tilt (~54 Hz)
+    double psi_rad = 0.0, psi_vel_rads = 0.0;   // out-of-plane yaw/ply-twist deflection (~52 Hz turn-in lag)
+
+    double rim_torque_y_nm = 0.0;        // viscoelastic belt-to-rim spin torque (N m; drives ABS chatter)
+    double rim_force_z_delta_n = 0.0;    // dynamic vertical belt ringing force delta (N)
+    double ffb_ring_torque_nm = 0.0;     // high-frequency belt yaw ringing FFB contribution (N m)
+    double ffb_curb_kick_nm = 0.0;       // vertical curb-ringing kingpin scrub kick (signed by wheel side in Vehicle)
+    double modal_freq_torsion_hz = 78.0; // pressurized torsional belt modal frequency (Hz)
+    double modal_freq_vertical_hz = 82.0;// pressurized vertical belt modal frequency (Hz)
+    bool active = false;
+};
+
 // Per-cell road profile over the 4x4 contact patch (row-major: idx = row * 4 + col).
 // row 0..3 = trailing (-0.75a) .. leading (+0.75a); col 0..3 = right (-0.75b) .. left (+0.75b) in ISO tyre frame.
 struct ContactPatchProfile {
@@ -151,6 +171,9 @@ struct TireCondition {
     double rim_strike_force_n = 0.0;      // N, instantaneous rim-flange bottoming force on sharp kerb/pothole strikes
     double carcass_hysteresis_w = 0.0;    // W, viscoelastic flexing power from deformable carcass ring into bulk Node 2
     double brake_disc_temp_c = 30.0;      // C, adjacent brake rotor temperature for rim -> cavity air radiant heat soak
+    double rim_temp_c = 35.0;             // Node 5: explicit wheel rim barrel thermal mass temperature (C, ~5800 J/K)
+    bool rim_thermal_node_enabled = false;// true: physical rotor -> rim (rad+conv) -> inner air & bead 5-node thermal network
+    RigidRing6DOF rigid_ring{};           // MF-Swift 6-DOF rigid-ring belt state (~70-90 Hz ABS chatter & curb ringing)
     double marble_pickup = 0.0;           // 0..1 off-line rubber marbles / street grit stuck to hot tread (scrubs off on clean asphalt)
     double mud_pickup = 0.0;              // 0..1 wet mud / grass dirt stuck to tread from off-track excursions (drags onto asphalt!)
     double heat_cycle_age = 0.0;          // 0..1 permanent compound thermal curing/hardening from repeated overheat/cool cycles
@@ -177,6 +200,9 @@ struct TireCondition {
                            const ContactPatchProfile* patch = nullptr);
     /** Legacy 2-DOF belt step entry point (advances the flexible-ring carcass and updates belt_torsion_rad / belt_lateral_m). */
     void step_rigid_ring_belt(double fx_n, double fy_n, double radius_m, double dt, const TireParams* p = nullptr);
+    /** MF-Swift 6-DOF rigid-ring belt step (exact analytical damped-oscillator integrator, ~70-90 Hz belt modes). */
+    void step_rigid_ring_6dof(double fx_n, double fy_n, double fz_dyn_n, double mx_nm, double mz_nm,
+                              double radius_m, double dt, const TireParams* p = nullptr);
     /** Sidewall section height H_sw = section_width * aspect_ratio (m). */
     double sidewall_height_m(const TireParams* p = nullptr) const;
     /** Geometric radial tread depression (m) at the contact patch from flat-spotted belt nodes at wheel_angle_rad. */

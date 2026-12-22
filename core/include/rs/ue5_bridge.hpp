@@ -561,6 +561,14 @@ struct UeWheelState {
     float damper_oil_temp_c = 45.0f;
     float brake_pad_temp_c = 120.0f;
     float pad_knockback_mm = 0.0f;
+    // F1/DiL tier pack: 4-node brake skin/glaze, 5th tire rim thermal node & MF-Swift 6-DOF rigid-ring belt
+    float brake_skin_temp_c = 45.0f;
+    float brake_glaze_factor = 0.0f;
+    float rim_temp_c = 35.0f;
+    float belt_torsion_deg = 0.0f;
+    float belt_lateral_cm = 0.0f;
+    float belt_yaw_deg = 0.0f;
+    float belt_vertical_cm = 0.0f;
 };
 
 struct UeCrushMorphWeights {
@@ -657,6 +665,13 @@ inline UeWheelState make_ue_wheel_state(const WheelOutput& w, double tire_radius
     st.damper_oil_temp_c = static_cast<float>(w.damper_oil_temp_c);
     st.brake_pad_temp_c = static_cast<float>(w.brake_pad_temp_c);
     st.pad_knockback_mm = static_cast<float>(w.pad_knockback_mm);
+    st.brake_skin_temp_c = static_cast<float>(w.brake_skin_temp_c);
+    st.brake_glaze_factor = static_cast<float>(w.brake_glaze_factor);
+    st.rim_temp_c = static_cast<float>(w.rim_temp_c);
+    st.belt_torsion_deg = static_cast<float>(w.belt_torsion_rad * kRadToDeg);
+    st.belt_lateral_cm = static_cast<float>(w.belt_lateral_m * kMetersToCm);
+    st.belt_yaw_deg = static_cast<float>(w.belt_yaw_rad * kRadToDeg);
+    st.belt_vertical_cm = static_cast<float>(w.belt_vertical_m * kMetersToCm);
     return st;
 }
 
