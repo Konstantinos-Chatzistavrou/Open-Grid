@@ -614,6 +614,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
     bool bEnableSeriesTireCompliance = true;
 
+    /** Unified Modal Flexible Ring (6-DOF + ovalization + standing wave) + 64-bin (5.625 deg) circular tread buffer. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
+    bool bEnableUnifiedModalBelt = true;
+
     /** MF-Swift 6-DOF rigid-ring steel belt dynamics (~70-90 Hz ABS chatter, curb ringing & lateral carcass compliance). */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Physics")
     bool bEnableRigidRing6DOF = true;

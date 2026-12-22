@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
+<rect width="100%" height="100%" fill="#0f131a"/>
+<text x="450.0" y="30" fill="#eef3ff" font-family="sans-serif" font-size="18" font-weight="bold" text-anchor="middle">Open-Grid Tornado GT3 — Milliken Moment Method (55 m/s Aero)</text>
+<rect x="78" y="54" width="786" height="504" fill="#151b24" stroke="#2a3444" stroke-width="1.2"/>
+<line x1="78" y1="306.0" x2="864" y2="306.0" stroke="#7c8da6" stroke-width="1.4" stroke-dasharray="5,4"/>
+<line x1="471.0" y1="54" x2="471.0" y2="558" stroke="#7c8da6" stroke-width="1.4" stroke-dasharray="5,4"/>
+<path d="M135.2,296.9 L128.5,304.5 L124.2,309.8 L123.2,311.5 L124.1,310.9 L126.1,309.1 L135.2,300.2 L168.2,267.5 L250.8,190.8" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M127.0,299.7 L120.4,307.3 L120.1,308.5 L126.5,302.8 L132.7,296.8 L141.8,287.9 L168.3,262.2 L228.7,206.4 L332.7,118.8" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M131.3,308.9 L126.6,314.4 L134.8,308.0 L151.5,292.6 L164.3,280.7 L180.2,266.2 L219.1,230.4 L293.9,164.7 L391.0,86.9" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M159.6,332.3 L161.1,331.8 L183.4,312.6 L213.9,286.1 L233.4,269.1 L255.9,250.0 L307.8,207.5 L390.8,143.7 L468.2,90.4" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M204.6,367.1 L216.8,359.4 L258.1,328.9 L302.7,296.2 L329.5,277.0 L358.5,256.5 L419.4,215.1 L500.7,162.8 L556.7,129.8" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M283.3,421.1 L315.0,403.1 L379.9,363.0 L439.1,326.0 L471.0,306.0 L502.9,286.0 L562.1,249.0 L627.0,208.9 L658.7,190.9" fill="none" stroke="#38bdf8" stroke-width="2.0" opacity="0.9"/>
+<path d="M385.3,482.2 L441.3,449.2 L522.7,396.9 L583.5,355.5 L612.5,335.0 L639.3,315.8 L683.9,283.1 L725.2,252.6 L737.4,244.9" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M473.8,521.6 L551.2,468.3 L634.2,404.5 L686.1,362.0 L708.6,342.9 L728.1,325.9 L758.6,299.4 L780.9,280.2 L782.4,279.7" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M551.0,525.1 L648.1,447.3 L722.9,381.6 L761.8,345.8 L777.7,331.3 L790.5,319.4 L807.2,304.0 L815.4,297.6 L810.7,303.1" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M609.3,493.2 L713.3,405.6 L773.7,349.8 L800.2,324.1 L809.3,315.2 L815.5,309.2 L821.9,303.5 L821.6,304.7 L815.0,312.3" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M691.2,421.2 L773.8,344.5 L806.8,311.8 L815.9,302.9 L817.9,301.1 L818.8,300.5 L817.8,302.2 L813.5,307.5 L806.8,315.1" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M135.2,296.9 L127.0,299.7 L131.3,308.9 L159.6,332.3 L204.6,367.1 L283.3,421.1 L385.3,482.2 L473.8,521.6 L551.0,525.1 L609.3,493.2 L691.2,421.2" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M128.5,304.5 L120.4,307.3 L126.6,314.4 L161.1,331.8 L216.8,359.4 L315.0,403.1 L441.3,449.2 L551.2,468.3 L648.1,447.3 L713.3,405.6 L773.8,344.5" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M124.2,309.8 L120.1,308.5 L134.8,308.0 L183.4,312.6 L258.1,328.9 L379.9,363.0 L522.7,396.9 L634.2,404.5 L722.9,381.6 L773.7,349.8 L806.8,311.8" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M123.2,311.5 L126.5,302.8 L151.5,292.6 L213.9,286.1 L302.7,296.2 L439.1,326.0 L583.5,355.5 L686.1,362.0 L761.8,345.8 L800.2,324.1 L815.9,302.9" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M124.1,310.9 L132.7,296.8 L164.3,280.7 L233.4,269.1 L329.5,277.0 L471.0,306.0 L612.5,335.0 L708.6,342.9 L777.7,331.3 L809.3,315.2 L817.9,301.1" fill="none" stroke="#f59e0b" stroke-width="2.0" opacity="0.85"/>
+<path d="M126.1,309.1 L141.8,287.9 L180.2,266.2 L255.9,250.0 L358.5,256.5 L502.9,286.0 L639.3,315.8 L728.1,325.9 L790.5,319.4 L815.5,309.2 L818.8,300.5" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M135.2,300.2 L168.3,262.2 L219.1,230.4 L307.8,207.5 L419.4,215.1 L562.1,249.0 L683.9,283.1 L758.6,299.4 L807.2,304.0 L821.9,303.5 L817.8,302.2" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M168.2,267.5 L228.7,206.4 L293.9,164.7 L390.8,143.7 L500.7,162.8 L627.0,208.9 L725.2,252.6 L780.9,280.2 L815.4,297.6 L821.6,304.7 L813.5,307.5" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M250.8,190.8 L332.7,118.8 L391.0,86.9 L468.2,90.4 L556.7,129.8 L658.7,190.9 L737.4,244.9 L782.4,279.7 L810.7,303.1 L815.0,312.3 L806.8,315.1" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<text x="450.0" y="602" fill="#cbd5e1" font-family="sans-serif" font-size="14" text-anchor="middle">Lateral Acceleration Ay (g)  [±2.58 g]</text>
+<text x="24" y="310.0" fill="#cbd5e1" font-family="sans-serif" font-size="14" text-anchor="middle" transform="rotate(-90 24 310.0)">Normalized Yaw Moment C_N = Nz / (W·L)  [±1.170]</text>
+<text x="90" y="76" fill="#38bdf8" font-family="sans-serif" font-size="12">Blue: constant body slip β</text>
+<text x="90" y="94" fill="#f59e0b" font-family="sans-serif" font-size="12">Amber: constant steer δ   |   Dashed horizontal: C_N = 0 trim locus</text>
+</svg>

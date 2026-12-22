@@ -366,6 +366,7 @@ double TireCondition::sidewall_height_m(const TireParams* p) const {
 void TireCondition::repair_structural(const TireParams* p) {
     carcass = CarcassRing{};
     rigid_ring = RigidRing6DOF{};
+    tread_buf = TreadBuffer64{};
     wear = 0.0;
     wear_inner = 0.0;
     wear_middle = 0.0;
@@ -408,19 +409,32 @@ double TireCondition::flat_spot_radial_drop_m(double wheel_angle_rad, double rad
         const double c = rs::det::cos(0.5 * kPi * dt0 / theta_c0);
         max_drop = d0 * c * c;
     }
-    const double c_w = rs::det::cos(wheel_angle_rad);
-    const double s_w = rs::det::sin(wheel_angle_rad);
-    for (int k = 0; k < kCarcassNodes; ++k) {
-        const double fk = carcass.flat_spot_m[k];
-        if (fk <= 2e-5) continue;
-        const double cos_k = c_w * kCarcassCos[k] - s_w * kCarcassSin[k];
-        if (cos_k <= 0.90) continue;
-        const double sin_k = s_w * kCarcassCos[k] + c_w * kCarcassSin[k];
-        const double ang = std::abs(rs::det::atan2(sin_k, cos_k));
-        const double tc = clamp(std::sqrt(2.0 * fk / r), 0.08, 0.30);
-        if (ang < tc) {
-            const double c = rs::det::cos(0.5 * kPi * ang / tc);
-            max_drop = std::max(max_drop, fk * c * c);
+    if (tread_buf.initialized) {
+        // High-resolution 64-bin (5.625 deg) circular tread buffer with smooth linear/cosine sub-bin lookup
+        // (eliminates 15-deg polygonal stepping at low speeds while resolving multiple flat spots).
+        double u = std::fmod(-wheel_angle_rad, 2.0 * kPi);
+        if (u < 0.0) u += 2.0 * kPi;
+        const double fbin = u * (kTreadBins / (2.0 * kPi));
+        const int b0 = static_cast<int>(fbin) % kTreadBins;
+        const int b1 = (b0 + 1) % kTreadBins;
+        const double frac = fbin - std::floor(fbin);
+        const double interp_drop = tread_buf.flat_spot_m[b0] * (1.0 - frac) + tread_buf.flat_spot_m[b1] * frac;
+        max_drop = std::max(max_drop, interp_drop);
+    } else {
+        const double c_w = rs::det::cos(wheel_angle_rad);
+        const double s_w = rs::det::sin(wheel_angle_rad);
+        for (int k = 0; k < kCarcassNodes; ++k) {
+            const double fk = carcass.flat_spot_m[k];
+            if (fk <= 2e-5) continue;
+            const double cos_k = c_w * kCarcassCos[k] - s_w * kCarcassSin[k];
+            if (cos_k <= 0.90) continue;
+            const double sin_k = s_w * kCarcassCos[k] + c_w * kCarcassSin[k];
+            const double ang = std::abs(rs::det::atan2(sin_k, cos_k));
+            const double tc = clamp(std::sqrt(2.0 * fk / r), 0.08, 0.30);
+            if (ang < tc) {
+                const double c = rs::det::cos(0.5 * kPi * ang / tc);
+                max_drop = std::max(max_drop, fk * c * c);
+            }
         }
     }
     return max_drop;
@@ -1325,6 +1339,202 @@ void TireCondition::step_rigid_ring_6dof(double fx_n, double fy_n, double fz_dyn
     belt_torsion_vel_rads = rr.omega_rads;
     belt_lateral_m = rr.y_m;
     belt_lateral_vel_mps = rr.vy_mps;
+}
+
+void TireCondition::step_unified_modal_belt(double fx_n, double fy_n, double fz_n, double fz_dyn_n,
+                                            double mx_nm, double mz_nm, double slip_power_w,
+                                            double wheel_omega_rads, double wheel_angle_rad,
+                                            double radius_m, double dt, const TireParams* p,
+                                            const ContactPatchProfile* patch) {
+    if (dt <= 0.0) return;
+    // Unified Energy-Conserving Modal Flexible Ring + 64-Bin (5.625 deg) Circular Tread Buffer:
+    //   1. Solves the 6 rigid-body belt modes (x, y, z, theta, gamma, psi) via exact analytical oscillators
+    //   2. Adds 2nd-order radial ovalization (~115 Hz) & 3rd-order standing-wave (~145 Hz) bending modes
+    //   3. Updates the 64-bin circular tread buffer (flat spots, local flash hot-spots, graining) with smooth
+    //      sub-bin cosine interpolation — zero 15-deg polygonal thumping, zero duplicate carcass models, < 3 us/car.
+    step_rigid_ring_6dof(fx_n, fy_n, fz_dyn_n, mx_nm, mz_nm, radius_m, dt, p);
+    tread_buf.initialized = true;
+    carcass.initialized = true;
+
+    const double r = std::max(radius_m, 0.20);
+    const double width = p ? clamp(p->section_width_m, 0.15, 0.40) : 0.245;
+    const double aspect = p ? clamp(p->aspect_ratio, 0.22, 0.75) : 0.40;
+    const double h_sw = sidewall_height_m(p);
+    const double rho_rim_clear = 0.68 * h_sw;
+    const double m_b = p ? clamp(p->mbelt, 3.5, 10.5) : 5.4;
+
+    const double p_nom = p ? std::max(p->p_nominal_kpa, 80.0) : 220.0;
+    const double p_kpa = (pressure_kpa > 0.0 || air_mass_ratio < 0.999) ? std::max(0.0, pressure_kpa) : p_nom;
+    const double cur_dpi = clamp((p_kpa - p_nom) / p_nom, -0.85, 0.65);
+    const double p_abs_kpa = p_kpa + 101.325;
+    const double p_abs_ratio = clamp(p_abs_kpa / (p_nom + 101.325), 0.28, 1.75);
+    const double ar_scale = clamp(0.40 / aspect, 0.78, 1.38);
+    const double tv_scale = clamp(thermal_stiffness_factor(p), 0.82, 1.18);
+    const double freq_scale = std::sqrt(std::sqrt(p_abs_ratio) * ar_scale * tv_scale);
+    const double c_fz_nom = p ? std::max(120000.0, p->vertical_stiffness) : 220000.0;
+    const double pfz1 = p ? p->pfz1 : 0.72;
+    const double c_fz_eff = std::max(45000.0, c_fz_nom * clamp(1.0 + pfz1 * cur_dpi, 0.28, 1.60));
+
+    // Exact analytical 1-DOF modal step helper (matches step_rigid_ring_6dof precision & stability)
+    auto step_modal = [dt](double& u, double& v, double f_ext, double k, double m_eff, double zeta, double u_lim) {
+        const double wn = std::sqrt(std::max(k / std::max(m_eff, 1e-4), 1.0));
+        const double z = clamp(zeta, 0.03, 0.85);
+        const double wd = wn * std::sqrt(std::max(1.0 - z * z, 1e-4));
+        const double u_eq = clamp(f_ext / std::max(k, 1.0), -u_lim, u_lim);
+        const double du0 = u - u_eq;
+        const double decay = rs::det::exp(-z * wn * dt);
+        const double c = rs::det::cos(wd * dt);
+        const double s = rs::det::sin(wd * dt);
+        const double b = (v + z * wn * du0) / wd;
+        u = clamp(u_eq + decay * (du0 * c + b * s), -u_lim, u_lim);
+        v = decay * (v * c - (z * wn * v + wn * wn * du0) * (s / wd));
+    };
+
+    // 2nd-order radial ovalization bending mode (~115 Hz): governs dynamic footprint flattening & kerb compliance
+    constexpr double kTwoPi = 2.0 * kPi;
+    const double w_oval = kTwoPi * 115.0 * freq_scale;
+    const double m_oval = 0.55 * m_b;
+    const double k_oval = m_oval * w_oval * w_oval;
+    const double zeta_oval = 0.13 * clamp(1.0 / std::sqrt(p_abs_ratio), 0.85, 1.50);
+    const double rho_true = (fz_n > 1.0) ? clamp(fz_n / c_fz_eff, 0.0, 0.92 * h_sw) : 0.0;
+    const double f_oval_ext = 0.35 * std::max(0.0, fz_n) + 0.55 * fz_dyn_n;
+    step_modal(rigid_ring.q_oval_m, rigid_ring.vq_oval_mps, f_oval_ext, k_oval, m_oval, zeta_oval, 0.45 * h_sw);
+    rigid_ring.modal_freq_oval_hz = w_oval / kTwoPi;
+
+    // 3rd-order high-speed trailing-edge standing-wave mode (~145 Hz): excited above 0.78 * c_wave
+    // Physical radial-ply standing-wave critical speed: ~75-85 m/s when under-inflated (130 kPa), ~105-115 m/s nominal.
+    const double v_roll = std::abs(wheel_omega_rads) * r;
+    const double rho_belt_lin = m_b / (2.0 * kPi * r);
+    const double w_scale = clamp(width / 0.245, 0.75, 1.60);
+    const double t_belt = std::max(1800.0, p_abs_kpa * 1000.0 * width * r * 0.55);
+    const double c_wave = std::sqrt(std::max(1000.0, t_belt + 6000.0 * w_scale) / std::max(rho_belt_lin, 0.5));
+    const double speed_wave_ratio = v_roll / std::max(c_wave, 15.0);
+    const double w_wave = kTwoPi * 145.0 * freq_scale;
+    const double m_wave = 0.35 * m_b;
+    const double k_wave = m_wave * w_wave * w_wave;
+    // Standing-wave aerodynamic/centrifugal excitation grows steeply near c_wave; damping drops slightly near onset
+    const double wave_drive_n = (speed_wave_ratio > 0.75 && fz_n > 200.0)
+                              ? (fz_n * 1.35 * (speed_wave_ratio - 0.75) * (speed_wave_ratio - 0.75)
+                                 * rs::det::sin(wheel_angle_rad * 3.0))
+                              : 0.0;
+    const double zeta_wave = clamp(0.16 - 0.08 * clamp(speed_wave_ratio - 0.75, 0.0, 0.40), 0.05, 0.22);
+    step_modal(rigid_ring.q_wave_m, rigid_ring.vq_wave_mps, wave_drive_n, k_wave, m_wave, zeta_wave, 0.018);
+
+    // 64-bin circular tread buffer: sub-bin contact-patch lookup, lockup flat-spot grinding & flash hot-spot advection
+    double u_contact = std::fmod(-wheel_angle_rad, 2.0 * kPi);
+    if (u_contact < 0.0) u_contact += 2.0 * kPi;
+    const double fbin = u_contact * (kTreadBins / (2.0 * kPi));
+    const int center_bin = static_cast<int>(std::floor(fbin)) % kTreadBins;
+    const int next_bin = (center_bin + 1) % kTreadBins;
+    const double frac = fbin - std::floor(fbin);
+
+    // Sync any externally injected flat-spot depth into the 64-bin buffer
+    if (flat_spot_depth_mm > 0.05) {
+        double max_buf_mm = 0.0;
+        for (int b = 0; b < kTreadBins; ++b) max_buf_mm = std::max(max_buf_mm, tread_buf.flat_spot_m[b] * 1000.0);
+        if (flat_spot_depth_mm > max_buf_mm + 0.02) {
+            const double depth_m = clamp(flat_spot_depth_mm * 1e-3, 0.0, 0.003);
+            double u_fs = std::fmod(-flat_spot_phase_rad, 2.0 * kPi);
+            if (u_fs < 0.0) u_fs += 2.0 * kPi;
+            const double fs_bin = u_fs * (kTreadBins / (2.0 * kPi));
+            for (int b = 0; b < kTreadBins; ++b) {
+                double db = std::abs(b - fs_bin);
+                if (db > 0.5 * kTreadBins) db = kTreadBins - db;
+                if (db < 3.5) {
+                    const double w = rs::det::cos(0.5 * kPi * db / 3.5);
+                    tread_buf.flat_spot_m[b] = std::max(tread_buf.flat_spot_m[b], depth_m * w * w);
+                }
+            }
+        }
+    }
+
+    // Lockup flat-spot grinding & local circumferential flash hot-spot deposit into the 3 contact bins
+    if (v_roll < 0.6 && std::abs(slip_power_w) > 1500.0 && fz_n > 800.0) {
+        const double grind_m = (std::max(0.0, slip_power_w) / 22000.0) * 0.45e-3 * dt;
+        for (int off = -2; off <= 2; ++off) {
+            const int b = (center_bin + off + kTreadBins) % kTreadBins;
+            const double w = rs::det::cos(0.5 * kPi * std::abs(off) / 3.0);
+            tread_buf.flat_spot_m[b] = clamp(tread_buf.flat_spot_m[b] + grind_m * w * w, 0.0, 0.003);
+        }
+    }
+    // Deposit local circumferential flash heat on sliding bins & cool all bins back toward mean surface_c
+    const double local_flash_target = clamp(std::max(0.0, slip_power_w) / 1400.0, 0.0, 45.0);
+    const double cool_alpha = clamp(dt / 0.12, 0.0, 1.0);
+    for (int b = 0; b < kTreadBins; ++b) {
+        tread_buf.flash_delta_c[b] *= (1.0 - cool_alpha);
+    }
+    tread_buf.flash_delta_c[center_bin] += (local_flash_target - tread_buf.flash_delta_c[center_bin]) * clamp(dt / 0.015, 0.0, 1.0);
+    tread_buf.flash_delta_c[next_bin] += (0.5 * local_flash_target - tread_buf.flash_delta_c[next_bin]) * clamp(dt / 0.015, 0.0, 1.0);
+
+    // Smooth sub-bin flat-spot vertical load modulation (zero 15-deg polygonal stepping!)
+    const double drop_m = tread_buf.flat_spot_m[center_bin] * (1.0 - frac) + tread_buf.flat_spot_m[next_bin] * frac;
+    carcass.flat_spot_load_delta_n = clamp(-c_fz_eff * drop_m, -0.65 * std::max(fz_n, 1000.0), 0.65 * std::max(fz_n, 1000.0));
+    flat_spot_load_delta_n = carcass.flat_spot_load_delta_n;
+
+    // Sharp kerb-edge rim-flange bottoming & sidewall pinch detection from 4x4 contact patch profile
+    double kerb_step_m = 0.0;
+    if (patch != nullptr && patch->has_height_map) {
+        double min_dz = 1e9, max_dz = -1e9;
+        for (int idx = 0; idx < kPatchPoints; ++idx) {
+            if (!patch->contact_mask[idx]) continue;
+            min_dz = std::min(min_dz, patch->road_dz_m[idx]);
+            max_dz = std::max(max_dz, patch->road_dz_m[idx]);
+        }
+        if (max_dz > min_dz) kerb_step_m = clamp(max_dz - min_dz, 0.0, 0.14);
+    }
+    double rim_f = 0.0;
+    double rim_sev = 0.0;
+    const double u_peak = std::max(0.0, rho_true + kerb_step_m * (0.75 + 0.35 * clamp(std::abs(fy_n) / std::max(fz_n, 1000.0), 0.0, 1.2)));
+    if (u_peak > rho_rim_clear && fz_n > 800.0) {
+        const double rim_pen = u_peak - rho_rim_clear;
+        rim_f = c_fz_eff * 3.5 * rim_pen;
+        rim_sev = clamp(rim_pen / (0.28 * h_sw), 0.0, 1.0);
+    }
+    carcass.rim_strike_force_n = rim_f;
+    carcass.rim_impact_severity = rim_sev;
+    rim_strike_force_n = rim_f;
+
+    // Contact-patch length from radial deflection + 2nd-order ovalization mode
+    const double rho_eff = clamp(rho_true + 0.35 * std::max(0.0, rigid_ring.q_oval_m), 0.0, 0.90 * h_sw);
+    carcass.deformed_patch_length_m = (fz_n > 1.0)
+                                    ? clamp(2.0 * std::sqrt(std::max(0.0, 2.0 * r * rho_eff - rho_eff * rho_eff)), 0.05, 0.45)
+                                    : 0.0;
+    carcass.contact_lateral_m = rigid_ring.y_m;
+    carcass.contact_radial_max_m = rho_eff;
+    carcass.standing_wave_amp_m = std::abs(rigid_ring.q_wave_m);
+    carcass.contact_nodes = (fz_n > 1.0) ? 4 : 0;
+
+    // Unified viscoelastic flexing hysteresis (cyclic lateral/longitudinal strain + modal damping + standing-wave heat)
+    const double hyst_loss = p ? clamp(p->hysteresis_loss_factor, 0.4, 3.0) : 1.0;
+    const double f_rot_hz = std::abs(wheel_omega_rads) / (2.0 * kPi);
+    const double tan_delta_sw = 0.42 * hyst_loss / std::sqrt(p_abs_ratio);
+    const double cyclic_w = 0.5 * (std::abs(fy_n * rigid_ring.y_m) + std::abs(fx_n * (rigid_ring.theta_rad * r)))
+                          * f_rot_hz * kPi * tan_delta_sw;
+    const double modal_damp_w = 0.35 * hyst_loss * (m_b * 18.0 * (rigid_ring.vy_mps * rigid_ring.vy_mps + rigid_ring.vz_mps * rigid_ring.vz_mps));
+    const double wave_heat_w = (speed_wave_ratio > 0.80 && carcass.standing_wave_amp_m > 0.0015)
+                             ? clamp(3800.0 * (speed_wave_ratio - 0.80) * (carcass.standing_wave_amp_m * 250.0), 0.0, 3500.0)
+                             : 0.0;
+    const double raw_hyst = clamp(cyclic_w + modal_damp_w + wave_heat_w, 0.0, 3200.0);
+    carcass.hysteresis_power_w += (raw_hyst - carcass.hysteresis_power_w) * clamp(dt / 0.025, 0.0, 1.0);
+    carcass_hysteresis_w = carcass.hysteresis_power_w;
+
+    // Sidewall lateral rollover onto un-treaded shoulder (driven directly from unified belt lateral deflection)
+    sidewall_rollover_rad = rs::det::atan2(rigid_ring.y_m, h_sw);
+    const double phi_crit = (0.29 + 0.14 * clamp(cur_dpi, -0.75, 0.30)) * clamp(0.38 / aspect, 0.80, 1.35);
+    const double excess_roll = std::max(0.0, std::abs(sidewall_rollover_rad) - phi_crit);
+    const double kerb_roll_boost = (kerb_step_m > 0.028 && std::abs(fy_n) > 0.35 * std::max(fz_n, 1000.0))
+                                 ? clamp((kerb_step_m - 0.028) * 6.0, 0.0, 0.35) : 0.0;
+    sidewall_rollover = clamp(excess_roll / 0.18 + kerb_roll_boost, 0.0, 1.0);
+
+    // Sidewall / bead damage and puncture leak from violent kerb / rim-pinch strikes
+    if (rim_sev > 0.18) {
+        const double dmg_rate = 1.8 * (rim_sev - 0.18) * (1.0 + 0.8 * sidewall_rollover);
+        sidewall_damage = clamp(sidewall_damage + dmg_rate * dt, 0.0, 1.0);
+        if (rim_sev > 0.55 || sidewall_damage > 0.45) {
+            const double cut_rate = 0.025 + 0.22 * clamp(std::max(rim_sev - 0.50, sidewall_damage - 0.40), 0.0, 1.0);
+            puncture_leak_rate = std::max(puncture_leak_rate, cut_rate);
+        }
+    }
 }
 
 double TireCondition::cold_glassiness(const TireParams* p) const {

@@ -25,7 +25,8 @@ namespace rs {
 constexpr int kPatchRows = 4;    // longitudinal stations along contact length 2a (0 = trailing -x .. 3 = leading +x)
 constexpr int kPatchCols = 4;    // lateral stations across tread width 2b (0 = right -y .. 3 = left +y, ISO 8855)
 constexpr int kPatchPoints = kPatchRows * kPatchCols;
-constexpr int kCarcassNodes = 24; // circumferential flexible-ring carcass belt nodes (every 15 deg around the tyre)
+constexpr int kCarcassNodes = 24; // legacy circumferential flexible-ring carcass nodes (every 15 deg)
+constexpr int kTreadBins = 64;    // high-resolution Eulerian/circular tread buffer (every 5.625 deg; zero polygonal thump)
 
 // Real-time 24-node circumferential deformable flexible-ring carcass (Gipser FTire / Gong / Pacejka Ch. 9 elastic ring
 // on pressurized viscoelastic sidewall foundation). Each node rotates with the wheel material so flat spots, local belt
@@ -69,7 +70,21 @@ struct RigidRing6DOF {
     double ffb_curb_kick_nm = 0.0;       // vertical curb-ringing kingpin scrub kick (signed by wheel side in Vehicle)
     double modal_freq_torsion_hz = 78.0; // pressurized torsional belt modal frequency (Hz)
     double modal_freq_vertical_hz = 82.0;// pressurized vertical belt modal frequency (Hz)
+    // Higher-order flexible-ring modal coordinates (2nd-order radial ovalization & 3rd-order standing-wave bending)
+    double q_oval_m = 0.0, vq_oval_mps = 0.0; // ~115 Hz 2nd-order belt ovalization mode (footprint flattening & kerb compliance)
+    double q_wave_m = 0.0, vq_wave_mps = 0.0; // ~145 Hz 3rd-order trailing-edge standing-wave bending mode
+    double modal_freq_oval_hz = 115.0;        // pressurized 2nd-order ovalization natural frequency (Hz)
     bool active = false;
+};
+
+// 64-bin (5.625 deg/bin) circumferential tread state buffer paired with the unified Modal Flexible Ring.
+// Eliminates 15-deg polygonal discretization at low speeds while resolving multi-flat-spots, circumferential
+// hot-spot flash temperature, local graining, and kerb rim-pinch clearance at 2.67x finer angular resolution.
+struct TreadBuffer64 {
+    std::array<double, kTreadBins> flat_spot_m{};    // local flat-spot radial depth per 5.625 deg bin (0..0.003 m)
+    std::array<double, kTreadBins> flash_delta_c{};  // local circumferential tread hot-spot delta above surface_c (C)
+    std::array<double, kTreadBins> local_graining{}; // per-bin tread surface tearing/graining (0..1)
+    bool initialized = false;
 };
 
 // Per-cell road profile over the 4x4 contact patch (row-major: idx = row * 4 + col).
@@ -173,7 +188,8 @@ struct TireCondition {
     double brake_disc_temp_c = 30.0;      // C, adjacent brake rotor temperature for rim -> cavity air radiant heat soak
     double rim_temp_c = 35.0;             // Node 5: explicit wheel rim barrel thermal mass temperature (C, ~5800 J/K)
     bool rim_thermal_node_enabled = false;// true: physical rotor -> rim (rad+conv) -> inner air & bead 5-node thermal network
-    RigidRing6DOF rigid_ring{};           // MF-Swift 6-DOF rigid-ring belt state (~70-90 Hz ABS chatter & curb ringing)
+    RigidRing6DOF rigid_ring{};           // MF-Swift 6-DOF + modal ovalization/standing-wave flexible ring belt
+    TreadBuffer64 tread_buf{};            // 64-bin (5.625 deg) circular tread buffer (flat spots, flash hot-spots, graining)
     double marble_pickup = 0.0;           // 0..1 off-line rubber marbles / street grit stuck to hot tread (scrubs off on clean asphalt)
     double mud_pickup = 0.0;              // 0..1 wet mud / grass dirt stuck to tread from off-track excursions (drags onto asphalt!)
     double heat_cycle_age = 0.0;          // 0..1 permanent compound thermal curing/hardening from repeated overheat/cool cycles
@@ -203,6 +219,12 @@ struct TireCondition {
     /** MF-Swift 6-DOF rigid-ring belt step (exact analytical damped-oscillator integrator, ~70-90 Hz belt modes). */
     void step_rigid_ring_6dof(double fx_n, double fy_n, double fz_dyn_n, double mx_nm, double mz_nm,
                               double radius_m, double dt, const TireParams* p = nullptr);
+    /** Unified Modal Flexible Ring (6-DOF + 2nd ovalization + 3rd standing-wave) + 64-bin circular tread buffer.
+     *  Replaces parallel 24-node + 6-DOF execution with a single energy-conserving structural belt chain. */
+    void step_unified_modal_belt(double fx_n, double fy_n, double fz_n, double fz_dyn_n, double mx_nm, double mz_nm,
+                                 double slip_power_w, double wheel_omega_rads, double wheel_angle_rad,
+                                 double radius_m, double dt, const TireParams* p = nullptr,
+                                 const ContactPatchProfile* patch = nullptr);
     /** Sidewall section height H_sw = section_width * aspect_ratio (m). */
     double sidewall_height_m(const TireParams* p = nullptr) const;
     /** Geometric radial tread depression (m) at the contact patch from flat-spotted belt nodes at wheel_angle_rad. */

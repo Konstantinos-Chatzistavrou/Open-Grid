@@ -194,6 +194,7 @@ void UOpenGridVehicleComponent::ApplyFeatureFlags()
     Vehicle_->chassis_dynamics().mr_dampers_enabled = bEnableMrDampers;
     Vehicle_->chassis_dynamics().series_tire_compliance_enabled = bEnableSeriesTireCompliance;
     Vehicle_->chassis_dynamics().rigid_ring_6dof_enabled = bEnableRigidRing6DOF;
+    Vehicle_->chassis_dynamics().unified_modal_belt_enabled = bEnableUnifiedModalBelt;
     Vehicle_->chassis_dynamics().rim_thermal_node_enabled = bEnableRimThermalNode;
     Vehicle_->chassis_dynamics().brake_4node_skin_enabled = bEnableBrake4NodeSkin;
     Vehicle_->assists().esc_lenzo_dyc = true;
