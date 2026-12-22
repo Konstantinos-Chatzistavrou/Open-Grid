@@ -14,7 +14,7 @@ import { buildHanger, buildMirror, buildPedals, buildShifter, buildToy, type Lev
 import { Cluster, FACTORY_GAUGES, Pod, ShiftLights } from './gauges';
 import { Kit, type V3 } from './kit';
 import { doorTrim, lineShell } from './shell';
-import { CabinMaterials, installTint, type Tint } from './materials';
+import { CabinMaterials, cabinFill, installTint, type Tint } from './materials';
 import { harnessInto, seatInto } from './seats';
 import { FACTORY_WHEEL, STEERING, buildWheel, type BuiltWheel } from './steering';
 
@@ -36,6 +36,7 @@ const dispose = (o: THREE.Object3D | null) => { if (!o) return; o.removeFromPare
 /** a frame looking along +z = n, upright */
 function face(o: THREE.Object3D, at: V3, n: V3) { const z = new THREE.Vector3(...n).normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x); o.position.set(...at); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); }
 
+const NIGHT_FILL = new THREE.Color(0.105, 0.098, 0.094);
 export class Cockpit {
   readonly root = new THREE.Group();
   readonly mats = new CabinMaterials();
@@ -140,6 +141,7 @@ export class Cockpit {
     if (this.backs.length && this.backs[0].visible !== this.view.seated) for (const b of this.backs) b.visible = this.view.seated;
     const V = this.view, info = { redline: this.redline, mph: V.mph }, st = Math.max(-1, Math.min(1, out[OUT.steer] || 0)), range = (V.range || 540) * Math.PI / 360;
     this.angle += (st * range - this.angle) * Math.min(1, dt * 30); this.spin.rotation.z = this.angle; this.col.visible = !V.seated || V.wheel; this.driver.setView(V.seated, V.arms && V.wheel);
+    if (V.seated) { const f = cabinFill.value; if (on) f.set(this.cur.ambient || '#000000').multiplyScalar(0.10).add(NIGHT_FILL); else f.setRGB(0, 0, 0); }
     if (this.keys.mph !== String(V.mph)) { this.keys.mph = String(V.mph); this.apply(this.cur); }
     this.fuelMax = Math.max(this.fuelMax, out[OUT.fuelLiters] || 0); this.cluster.update(out, info, now, on, V.seated, this.fuelMax); this.screen?.update(out, info, now, on, V.seated && V.wheel, this.fuelMax); this.leds.update(out, this.redline, now, on); if (V.seated) for (const p of this.pods) p.update(out, on, this.fuelMax);
     if (this.pedals) { const p = this.pedals; p.throttle.rotation.x = 0.28 * (out[OUT.throttle] || 0); p.brake.rotation.x = -0.16 * (out[OUT.brake] || 0); if (p.clutch) p.clutch.rotation.x = -0.30 * this.input.clutch; }

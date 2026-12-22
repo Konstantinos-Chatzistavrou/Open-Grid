@@ -9,6 +9,7 @@ import { Fn, abs, dot, float, mix, normalMap, normalView, normalize, positionLoc
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { pubUrl } from '../assetBase';
 import { loadGLTF, loadKTX2 } from './loaders';
+import { filled } from './cockpit/materials';
 import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
 
 /** a colour uniform as an rgb node (the typings keep 'color' and 'vec3' apart; the shader does not) */
@@ -104,6 +105,7 @@ export class Driver {
     const glove = new THREE.MeshStandardNodeMaterial({ name: 'driver_gloves', metalness: 0, envMapIntensity: 0.9 }), G = U.mul(11), sc = N4(texture(t.suedeC, G)); glove.colorNode = rgb(u.gloves).mul(sc.x.mul(1.35)).mul(fres.pow(2.5).mul(0.7).add(0.95)); glove.roughnessNode = float(0.9); glove.normalNode = normalMap(texture(t.suedeN, G) as unknown as THREE.Node<'vec3'>, vec3(1.3, 1.3, 1).xy as never) as unknown as THREE.Node<'vec3'>;
     const knitM = new THREE.MeshStandardNodeMaterial({ name: 'driver_knit', roughness: 0.95 }), kc = N4(texture(t.clothC, U.mul(24))); knitM.colorNode = vec3(0.020, 0.021, 0.024).mul(kc.x.mul(1.6)).mul(fres.pow(2).mul(1.4).add(1)); knitM.normalNode = normalMap(texture(t.clothN, U.mul(24)) as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
     const boots = new THREE.MeshStandardNodeMaterial({ name: 'driver_boots', roughness: 0.75 }), bc = N4(texture(t.suedeC, U.mul(9))); boots.colorNode = mix(rgb(u.gloves), vec3(0.02, 0.02, 0.022), 0.6).mul(bc.x.mul(1.4)); boots.normalNode = normalMap(texture(t.suedeN, U.mul(9)) as unknown as THREE.Node<'vec3'>) as unknown as THREE.Node<'vec3'>;
+    for (const m of [suit, glove, knitM, boots]) m.emissiveNode = filled(m.colorNode);
     const helmet = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.32, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.2, name: 'driver_helmet' });
     helmet.colorNode = Fn(() => {
       const p = positionLocal, ax = abs(p.x), is = (k: number) => float(1).sub(smoothstep(0.4, 0.6, abs(u.design.sub(k)))), ln = (d: THREE.Node<'float'>, w: number) => float(1).sub(smoothstep(w - 0.0008, w + 0.0008, abs(d)));

@@ -137,8 +137,8 @@ export function buildCabin(K: Kit, doors: [Kit, Kit], S: Space, style: 'street' 
   }
   if (!race) K.add('glow', tube(across(25).map((u) => { const z = zd + 0.013 - 0.05 * u * u; return [u * (S.w(zd, yt - 0.045) - 0.01), yt - 0.0405 - 0.006 * Math.pow(Math.abs(u), 6), z] as V3; }), 0.0016, 5));
 
-  const look = (p: V3): V3 => { const v = new THREE.Vector3(c.eye[0] - p[0], c.eye[1] - p[1], c.eye[2] - p[2]).normalize(); return [v.x, v.y, v.z]; }, cl: V3 = [wx, yt + 0.052, zd + 0.040], nv: V3 = [centre ? 0.34 : 0, yt + 0.085, zd + 0.075];
-  return { nav: { c: nv, n: look([0, nv[1], nv[2]]) }, cluster: { c: cl, n: look(cl) }, shifter: [centre ? 0.27 : 0, centre ? F + 0.26 : shY, shZ], toy: [-wx * 0.75 || 0.3, yt + 0.004, zd + 0.13], pods: [], mirror: [0, S.top(zs[0] ?? wz + 0.3) - 0.075, (zs[0] ?? wz + 0.3) - 0.04] };
+  const look = (p: V3): V3 => { const v = new THREE.Vector3(c.eye[0] - p[0], c.eye[1] - p[1], c.eye[2] - p[2]).normalize(); return [v.x, v.y, v.z]; }, up = (z: number, h: number) => Math.min(c.eye[1] - 0.10, Math.max(yt, over(z)) + h), cl: V3 = [wx, up(zd + 0.05, 0.050), zd + 0.040], nv: V3 = [centre ? 0.34 : 0, up(zd + 0.13, 0.078), zd + 0.075];
+  return { nav: { c: nv, n: look([0, nv[1], nv[2]]) }, cluster: { c: cl, n: look(cl) }, shifter: [centre ? 0.27 : 0, centre ? F + 0.26 : shY, shZ], toy: [-wx * 0.75 || 0.3, Math.max(yt, over(zd + 0.13)) + 0.004, zd + 0.13], pods: [], mirror: [0, S.top(zs[0] ?? wz + 0.3) - 0.075, (zs[0] ?? wz + 0.3) - 0.04] };
 }
 
 /** bent steel tube hoops inside the shell, with feet and gussets */

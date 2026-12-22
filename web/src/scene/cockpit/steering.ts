@@ -133,9 +133,11 @@ export function buildWheel(id: string, mats: CabinMaterials, scale = 1, mark = '
   if (led && ledMat) { leds = new THREE.Mesh(new THREE.PlaneGeometry(led.w, led.h), ledMat); leds.position.set(...led.pos); leds.name = 'wheel_driver_steer_leds'; group.add(leds); }
   return { group, r: p.r * scale, dish: p.dish * scale, leds, grips: grips.map((g) => g.map((c) => c * scale) as V3) };
 }
-/** two chevrons: the maker-neutral crest every wheel carries */
+/** the ISO horn sign on the horn button: no maker's mark, and not close to one */
 function crest(K: Kit, r: number, z: number) {
-  for (const y of [0.28, -0.22]) { const S = new THREE.Shape(); S.moveTo(-0.62 * r, (y - 0.3) * r); S.lineTo(0, (y + 0.32) * r); S.lineTo(0.62 * r, (y - 0.3) * r); S.lineTo(0.62 * r, (y - 0.02) * r); S.lineTo(0, (y + 0.62) * r); S.lineTo(-0.62 * r, (y - 0.02) * r); S.closePath(); K.add('multi', plate(S, 0.0008, 0.0002, 2), { fin: FIN.chrome, pos: [0, -0.12 * r, z + 0.0006] }); }
+  const put = (S: THREE.Shape) => K.add('multi', plate(S, 0.0008, 0.0002, 6), { fin: FIN.chrome, pos: [0, 0, z + 0.0006] });
+  const bell = new THREE.Shape(); bell.moveTo(-0.66 * r, 0.34 * r); bell.lineTo(-0.66 * r, -0.34 * r); bell.quadraticCurveTo(-0.44 * r, -0.10 * r, -0.10 * r, -0.075 * r); bell.lineTo(0.62 * r, -0.075 * r); bell.lineTo(0.62 * r, 0.075 * r); bell.lineTo(-0.10 * r, 0.075 * r); bell.quadraticCurveTo(-0.44 * r, 0.10 * r, -0.66 * r, 0.34 * r); put(bell);
+  const coil = new THREE.Shape(); coil.absellipse(0.20 * r, 0, 0.30 * r, 0.27 * r, 0, Math.PI * 2, false, 0); const hole = new THREE.Path(); hole.absellipse(0.20 * r, 0, 0.20 * r, 0.17 * r, 0, Math.PI * 2, true, 0); coil.holes.push(hole); put(coil);
 }
 function raceFace(K: Kit, btn: (x: number, y: number, z: number, i: number, r?: number) => void, dial: (x: number, y: number, z: number, i: number) => void, z: number, n: number) {
   K.add('multi', rbox(0.100, 0.054, 0.004, 0.005), { fin: FIN.gloss, pos: [0, 0.014, z + 0.001] });                 // the screen's frame (gauges.ts lights it)
