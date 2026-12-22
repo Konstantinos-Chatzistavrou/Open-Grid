@@ -1,0 +1,28 @@
+RowName,DisplayName,Category,Track3DPath,LengthM,ElevationReliefM,MaxBankDeg,MaxGradeDeg,AsphaltClass,DefaultWeather,DefaultTimeOfDay
+spa,Circuit de Spa-Francorchamps 3D,GP_Circuit,tracks_3d/spa.track3d.json,7000.1,90.0,4.44,10.42,SMA13_StoneMastic,Overcast,15:30
+brands_hatch,Brands Hatch GP 3D,GP_Circuit,tracks_3d/brands_hatch.track3d.json,3904.5,22.5,5.5,5.46,AC13_Dense,Cloudy,14:00
+monza,Autodromo Nazionale Monza 3D,GP_Circuit,tracks_3d/monza.track3d.json,5790.2,7.5,3.99,0.49,SMA13_StoneMastic,Clear,16:30
+silverstone,Silverstone GP 3D,GP_Circuit,tracks_3d/silverstone.track3d.json,5886.8,10.0,3.2,0.6,SMA13_StoneMastic,LightRain,13:30
+suzuka,Suzuka International Racing Course 3D,GP_Circuit,tracks_3d/suzuka.track3d.json,5802.9,26.5,4.15,2.48,OGFC13_Porous,GoldenHour,17:15
+laguna_corkscrew,Monterey Corkscrew Raceway 3D,Elevation_Circuit,tracks_3d/laguna_corkscrew.track3d.json,3080.3,55.0,5.2,22.86,AC13_Dense,GoldenHour,17:45
+mount_panorama,Mount Panorama Ridge 3D,Elevation_Circuit,tracks_3d/mount_panorama.track3d.json,5105.0,174.0,5.86,67.62,AC13_Dense,Clear,11:00
+hakone_touge,Hakone Midnight Mountain Pass 3D,Mountain_Touge,tracks_3d/hakone_touge.track3d.json,4465.2,145.0,4.99,58.85,OGFC13_Porous,NightMist,01:30
+city_amsterdam,Amsterdam Street Circuit 3D,World_City_Street,tracks_3d/city_amsterdam.track3d.json,14306.5,0.0,2.6,0.0,AC13_Dense,LightRain,21:00
+city_barcelona,Barcelona Street Circuit 3D,World_City_Street,tracks_3d/city_barcelona.track3d.json,4992.8,22.3,2.6,17.52,SMA13_StoneMastic,GoldenHour,18:30
+city_berlin,Berlin Street Circuit 3D,World_City_Street,tracks_3d/city_berlin.track3d.json,3573.9,0.0,2.6,0.0,SMA13_StoneMastic,Overcast,20:00
+city_chicago,Chicago Street Circuit 3D,World_City_Street,tracks_3d/city_chicago.track3d.json,3709.4,0.0,2.6,0.0,AC13_Dense,NightWet,22:15
+city_city,Old Harbour District loop 3D,World_City_Street,tracks_3d/city_city.track3d.json,1197.0,9.3,2.6,3.11,AC13_Dense,NightWet,22:00
+city_crete,Imbros Gorge Mountain Pass 3D,World_City_Street,tracks_3d/city_crete.track3d.json,22026.0,758.2,2.6,11.24,AC13_Dense,Clear,16:45
+city_lisbon,Lisbon Street Circuit 3D,World_City_Street,tracks_3d/city_lisbon.track3d.json,7422.3,37.9,2.6,64.0,AC13_Dense,GoldenHour,19:00
+city_london,London Street Circuit 3D,World_City_Street,tracks_3d/city_london.track3d.json,6582.2,21.7,2.6,37.39,SMA13_StoneMastic,LightRain,21:30
+city_losangeles,Los Angeles Street Circuit 3D,World_City_Street,tracks_3d/city_losangeles.track3d.json,5135.8,48.8,2.6,11.75,AC13_Dense,Sunset,18:45
+city_madrid,Madrid Street Circuit 3D,World_City_Street,tracks_3d/city_madrid.track3d.json,7180.7,53.2,2.6,21.14,SMA13_StoneMastic,Clear,17:30
+city_melbourne,Melbourne Street Circuit 3D,World_City_Street,tracks_3d/city_melbourne.track3d.json,5034.5,24.6,2.6,22.29,SMA13_StoneMastic,Clear,16:00
+city_miami,Miami Street Circuit 3D,World_City_Street,tracks_3d/city_miami.track3d.json,6942.1,0.0,2.6,0.0,OGFC13_Porous,NightNeon,23:00
+city_nyc,Midtown Manhattan Circuit 3D,World_City_Street,tracks_3d/city_nyc.track3d.json,3045.7,0.0,2.6,0.0,AC13_Dense,NightWet,22:45
+city_paris,Paris Street Circuit 3D,World_City_Street,tracks_3d/city_paris.track3d.json,4994.9,39.8,2.6,11.58,AC13_Dense,NightWet,22:00
+city_sanfrancisco,San Francisco Street Circuit 3D,World_City_Street,tracks_3d/city_sanfrancisco.track3d.json,6088.7,84.2,2.6,46.36,AC13_Dense,GoldenHour,18:15
+city_seoul,Seoul Street Circuit 3D,World_City_Street,tracks_3d/city_seoul.track3d.json,7464.5,37.5,2.6,39.7,OGFC13_Porous,NightNeon,23:15
+city_singapore,Singapore Street Circuit 3D,World_City_Street,tracks_3d/city_singapore.track3d.json,7161.0,0.0,2.6,0.0,OGFC13_Porous,NightRain,22:30
+city_tokyo,Tokyo Street Circuit 3D,World_City_Street,tracks_3d/city_tokyo.track3d.json,3169.4,22.0,2.6,11.09,OGFC13_Porous,NightRain,23:30
+city_toronto,Toronto Street Circuit 3D,World_City_Street,tracks_3d/city_toronto.track3d.json,5003.7,13.9,2.6,2.58,AC13_Dense,Overcast,20:30
