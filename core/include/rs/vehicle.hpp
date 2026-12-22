@@ -184,8 +184,9 @@ struct ChassisDynamicsConfig {
     bool brake_3node_enabled = false;                // 93.4%/6.6% rotor/pad thermal split, double-exp mu(T) & curb knock-back
     // Series tire+spring vertical ride & roll compliance (k_ride = k_s*k_t/(k_s+k_t), Milliken Ch. 16; opt-in, enabled in UE 5.8)
     bool series_tire_compliance_enabled = false;     // puts radial tire vertical stiffness k_t in series with spring & ARB
-    // F1/DiL Tier Pack (opt-in for legacy test parity; all 3 enabled by default in UE 5.8):
+    // F1/DiL Tier Pack (opt-in for legacy test parity; all enabled by default in UE 5.8):
     bool rigid_ring_6dof_enabled = false;            // MF-Swift 6-DOF rigid-ring belt (~70-90 Hz ABS chatter, curb ringing, turn-in lag)
+    bool unified_modal_belt_enabled = false;         // Unified Modal Flexible Ring (6-DOF + ovalization + standing wave) + 64-bin tread buffer
     bool rim_thermal_node_enabled = false;           // 5th tire thermal node: physical rotor -> wheel rim -> inner cavity air soak
     bool brake_4node_skin_enabled = false;           // 4-node brake: 0.5 mm rubbing skin (~150 ms flash) + core + pad + fluid + glazing
 };
