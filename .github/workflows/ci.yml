@@ -93,6 +93,8 @@ jobs:
         run: node tools/validate_mod.mjs --dir data/cars
       - name: Licence ledgers (kit and car assets) and the CREDITS.md "Kit assets" section
         run: node tools/assets/check_licences.mjs
+      - name: Car files (data complete, light models the size of the car)
+        run: node tools/assets/check_car_files.mjs
       - name: Physics reference data (powertrain, aero, CG/inertia) and track sanity
         run: |
           node tools/physics/check_powertrain.mjs
