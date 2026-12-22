@@ -216,6 +216,64 @@ struct OPENGRIDPHYSICS_API FOpenGridWheelState
 };
 
 /**
+ * PR-P22: Physics-driven UE 5.8 cockpit visual immersion state feeding cockpit camera micro-shake,
+ * OpenGridWindshieldRain.ush, OpenGridWetRoadPuddles.ush, minimal motorsport dash UI, and MetaSounds.
+ */
+USTRUCT(BlueprintType)
+struct OPENGRIDPHYSICS_API FOpenGridCockpitVisualState
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    FVector ShakeOffsetCm = FVector::ZeroVector;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float ShakePitchDeg = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float ShakeRollDeg = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float RainIntensityNorm = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float WindshieldRainFlow = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float WiperPhase = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float WiperPeriodS = 1.6f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    bool bWipersActive = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float RoadWetnessRutMask = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float RainGlassAudioGain = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float WiperWetAudioGain = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float WiperSqueakAudioGain = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    int32 DashGear = 1;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float DashSpeedKph = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float DashWaterTempC = 88.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    float DashShiftLight = 0.0f;
+};
+
+/**
  * V5 1:1 Real-Unit Engineering Garage Setup exposed directly to UE 5.8 UMG/Blueprint tuning screens.
  */
 USTRUCT(BlueprintType)
@@ -1209,6 +1267,9 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="OpenGrid|Damage")
     bool bRearBumperDetached = false;
 
+    UPROPERTY(BlueprintReadOnly, Category="OpenGrid|CockpitVisuals")
+    FOpenGridCockpitVisualState CockpitVisuals;
+
     UPROPERTY(BlueprintAssignable, Category="OpenGrid|Audio")
     FOnBlowOffValveVent OnBlowOffValveVent;
 
@@ -1312,6 +1373,8 @@ private:
     bool bPrevScrape_ = false;
     int32 PrevMissedShifts_ = 0;
     double PrevDamageEnergyKj_ = 0.0;
+    double LastCockpitVisualTimeS_ = 0.0;
+    rs::ue5::CockpitImmersionIntegrator CockpitImmersion_;
     std::vector<rs::AeroTrafficCar> ManualAeroTraffic_;
     static TArray<TWeakObjectPtr<UOpenGridVehicleComponent>> ActiveVehicles_;
 };
