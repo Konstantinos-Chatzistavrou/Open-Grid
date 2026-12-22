@@ -20,6 +20,7 @@
 #include <vector>
 #include "rs/config.hpp"
 #include "rs/controls.hpp"
+#include "rs/frenet_planner.hpp"
 #include "rs/route.hpp"
 #include "rs/racing_line.hpp"
 #include "rs/vehicle.hpp"
@@ -34,6 +35,15 @@ struct OtherCar {
     double length = 4.5, width = 1.9;
 };
 
+enum class DriverArchetype : int {
+    Balanced = 0,
+    LateBraker = 1,
+    TyreWhisperer = 2,
+    WetSpecialist = 3,
+    AggressiveBlocker = 4,
+    PressureProne = 5
+};
+
 struct AIParams {
     double skill = 0.95;           // fraction of the car's grip/braking the AI dares to use
     double reaction_time = 0.4;    // s, delay before it perceives what the car ahead does
@@ -41,11 +51,19 @@ struct AIParams {
     double lane_offset = 0.0;      // m, preferred lateral position (+ = left of centreline)
     double aggression = 0.5;       // 0..1: how late it brakes for traffic, how hard it swerves
     bool racing_line = false;      // races: follow the minimum-curvature line (rs/racing_line.hpp) and take its speeds
-    bool proactive_racecraft = false;       // enables slipstream tuck, slingshot pass, defensive inside blocking, and pressure mistakes
+    bool proactive_racecraft = false;       // enables slipstream tuck, slingshot pass, switchback, defensive blocking & pressure
     double mistake_susceptibility = 0.25;   // 0..1: how easily tailgating pressure causes a late-braking overshoot
+    // PR-P25: Driver DNA & Predictive Frenet Lattice Planner
+    double braking_aggression = 0.0;        // -0.15..+0.15: early cautious vs late threshold braker
+    double tyre_preservation = 0.0;         // 0..1: trims peak slip budget to save tyres on long stints
+    double wet_confidence = 0.0;            // -0.15..+0.15: wet-weather pace confidence modifier
+    bool enable_frenet_planner = false;     // predictive C2 quintic trajectory lattice around moving traffic/rivals/wrecks
+    bool enable_switchback = true;          // over-under cutback maneuver when rival defends inside into a corner
 
     /// Build calibrated zero-rubber-band AIParams for one of OpenGrid's 12 Story Campaign Rival Bosses.
     static AIParams for_rival_boss(double boss_skill, double boss_aggression, int act);
+    /// Build distinct zero-rubber-band driver personality archetype (all with predictive Frenet planning enabled).
+    static AIParams for_archetype(DriverArchetype archetype, double base_skill = 0.95);
 };
 
 struct AIOutput {
@@ -64,7 +82,10 @@ public:
     bool braking_for_traffic = false, recovering = false;
     bool tucking_slipstream = false;
     bool slingshot_passing = false;
+    bool executing_switchback = false;
     bool defending_inside = false;
+    bool frenet_evasion_active = false;
+    double off_line_grip_scale = 1.0;
     double pressure_level = 0.0;
     bool under_pressure_lockup = false;
     bool driving_wet_line = false;         // true when AI shifts off slippery wet rubber onto higher-grip wet line
@@ -93,6 +114,9 @@ private:
     double time_ = 0, stuck_t_ = 0, reverse_t_ = 0, avoid_ = 0, grip_cd_ = 0;
     double a_other_ = 0;                 // estimated deceleration of the car ahead (perceived)
     double prev_seen_t_ = -1, prev_seen_v_ = 0;
+    double frenet_d_dot_ = 0.0;
+    double frenet_d_ddot_ = 0.0;
+    double frenet_side_ = 0.0;
     std::deque<Seen> seen_;
 };
 
