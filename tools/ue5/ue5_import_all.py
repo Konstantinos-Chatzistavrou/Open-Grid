@@ -1285,11 +1285,270 @@ def step_import_audio(repo_root: str, force_reimport: bool) -> Dict[str, int]:
 
 
 # ---------------------------------------------------------------------------
-# Step 8: Save all newly imported packages cleanly
+# Step 8: Auto-generate UE 5.8 Master Materials (Car Paint, Wet Asphalt, Glass, Carbon, Headlight)
+#         & per-car Paint MaterialInstanceConstants from car_catalog_dt.csv
+# ---------------------------------------------------------------------------
+
+def _hex_to_linear_color(hex_str: str) -> Any:
+    s = (hex_str or "#c0160f").strip().lstrip("#")
+    if len(s) != 6:
+        s = "c0160f"
+    r = (int(s[0:2], 16) / 255.0) ** 2.2
+    g = (int(s[2:4], 16) / 255.0) ** 2.2
+    b = (int(s[4:6], 16) / 255.0) ** 2.2
+    return unreal.LinearColor(r, g, b, 1.0)
+
+
+def _create_master_material(
+    mat_dir: str,
+    mat_name: str,
+    setup_fn: Any,
+    force_reimport: bool,
+) -> Optional[str]:
+    asset_path = f"{mat_dir}/{mat_name}"
+    if not force_reimport and _asset_exists(asset_path):
+        return asset_path
+    _ensure_directory(mat_dir)
+    try:
+        asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+        factory = unreal.MaterialFactoryNew()
+        mat = asset_tools.create_asset(mat_name, mat_dir, unreal.Material, factory)
+        if mat is None:
+            return None
+        setup_fn(mat)
+        unreal.MaterialEditingLibrary.recompile_material(mat)
+        return asset_path
+    except Exception as exc:
+        _warn(f"Could not create master material {asset_path}: {exc}")
+        return None
+
+
+def step_generate_materials(repo_root: str, only_cars: Optional[List[str]], force_reimport: bool) -> Dict[str, int]:
+    """Generate Substrate/ClearCoat Master Materials and per-car Paint MaterialInstanceConstants."""
+    mat_dir = f"{CONTENT_ROOT}/Materials"
+    _ensure_directory(mat_dir)
+    mel = unreal.MaterialEditingLibrary
+    stats = {"masters": 0, "instances": 0}
+
+    def _build_car_paint(mat: Any) -> None:
+        # Dual-layer Clear Coat automotive metallic paint (auto-promotes to UE 5.8 Substrate slab when r.Substrate=True)
+        sm = _enum_attr(getattr(unreal, "MaterialShadingModel", None), "MSM_CLEAR_COAT", "CLEAR_COAT")
+        if sm is not None:
+            _set_prop_any(mat, ("shading_model",), sm)
+        base_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -420, -180)
+        base_col.set_editor_property("parameter_name", "BaseColor")
+        base_col.set_editor_property("default_value", unreal.LinearColor(0.62, 0.015, 0.01, 1.0))
+        mel.connect_material_property(base_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+        metallic = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 40)
+        metallic.set_editor_property("parameter_name", "Metallic")
+        metallic.set_editor_property("default_value", 0.82)
+        mel.connect_material_property(metallic, "", unreal.MaterialProperty.MP_METALLIC)
+
+        rough = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 140)
+        rough.set_editor_property("parameter_name", "Roughness")
+        rough.set_editor_property("default_value", 0.14)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+        cc = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 240)
+        cc.set_editor_property("parameter_name", "ClearCoat")
+        cc.set_editor_property("default_value", 1.0)
+        if hasattr(unreal.MaterialProperty, "MP_CUSTOM_DATA0"):
+            mel.connect_material_property(cc, "", unreal.MaterialProperty.MP_CUSTOM_DATA0)
+
+        cc_r = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 340)
+        cc_r.set_editor_property("parameter_name", "ClearCoatRoughness")
+        cc_r.set_editor_property("default_value", 0.03)
+        if hasattr(unreal.MaterialProperty, "MP_CUSTOM_DATA1"):
+            mel.connect_material_property(cc_r, "", unreal.MaterialProperty.MP_CUSTOM_DATA1)
+
+    def _build_wet_road(mat: Any) -> None:
+        base_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -420, -140)
+        base_col.set_editor_property("parameter_name", "AsphaltTint")
+        base_col.set_editor_property("default_value", unreal.LinearColor(0.035, 0.038, 0.042, 1.0))
+        mel.connect_material_property(base_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+        wet = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 120)
+        wet.set_editor_property("parameter_name", "RoadWetness")
+        wet.set_editor_property("default_value", 0.35)
+        lerp_r = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -320, 120)
+        lerp_r.set_editor_property("const_a", 0.78)
+        lerp_r.set_editor_property("const_b", 0.05)
+        mel.connect_material_expressions(wet, "", lerp_r, "Alpha")
+        mel.connect_material_property(lerp_r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    def _build_glass(mat: Any) -> None:
+        bm = _enum_attr(getattr(unreal, "BlendMode", None), "BLEND_TRANSLUCENT", "TRANSLUCENT")
+        if bm is not None:
+            _set_prop_any(mat, ("blend_mode",), bm)
+        tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -420, -120)
+        tint.set_editor_property("parameter_name", "GlassTint")
+        tint.set_editor_property("default_value", unreal.LinearColor(0.02, 0.03, 0.04, 1.0))
+        mel.connect_material_property(tint, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        rough = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 40)
+        rough.set_editor_property("parameter_name", "Roughness")
+        rough.set_editor_property("default_value", 0.02)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        opac = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 140)
+        opac.set_editor_property("parameter_name", "Opacity")
+        opac.set_editor_property("default_value", 0.72)
+        mel.connect_material_property(opac, "", unreal.MaterialProperty.MP_OPACITY)
+
+    def _build_emissive(mat: Any) -> None:
+        col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -460, -80)
+        col.set_editor_property("parameter_name", "EmissiveColor")
+        col.set_editor_property("default_value", unreal.LinearColor(1.0, 0.94, 0.85, 1.0))
+        mult = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -220, -40)
+        pwr = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -460, 80)
+        pwr.set_editor_property("parameter_name", "EmissiveNits")
+        pwr.set_editor_property("default_value", 18.0)
+        mel.connect_material_expressions(col, "", mult, "A")
+        mel.connect_material_expressions(pwr, "", mult, "B")
+        mel.connect_material_property(mult, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    def _build_carbon(mat: Any) -> None:
+        base_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -420, -120)
+        base_col.set_editor_property("parameter_name", "CarbonTint")
+        base_col.set_editor_property("default_value", unreal.LinearColor(0.025, 0.027, 0.030, 1.0))
+        mel.connect_material_property(base_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        rough = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 60)
+        rough.set_editor_property("parameter_name", "Roughness")
+        rough.set_editor_property("default_value", 0.18)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    paint_master = _create_master_material(mat_dir, "M_OG_CarPaint", _build_car_paint, force_reimport)
+    for m_name, fn in [
+        ("M_OG_Road_WetAsphalt", _build_wet_road),
+        ("M_OG_Glass_Laminated", _build_glass),
+        ("M_OG_Headlight_Emissive", _build_emissive),
+        ("M_OG_CarbonFiber", _build_carbon),
+    ]:
+        if _create_master_material(mat_dir, m_name, fn, force_reimport):
+            stats["masters"] += 1
+    if paint_master:
+        stats["masters"] += 1
+
+    # Generate per-car MaterialInstanceConstants with exact PaintHex from data/ue5/car_catalog_dt.csv
+    csv_path = os.path.join(repo_root, "data", "ue5", "car_catalog_dt.csv")
+    if paint_master and os.path.isfile(csv_path):
+        import csv
+        parent_mat = unreal.EditorAssetLibrary.load_asset(paint_master)
+        asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+        mic_factory = unreal.MaterialInstanceConstantFactoryNew()
+        mi_dir = f"{mat_dir}/CarPaints"
+        _ensure_directory(mi_dir)
+        with open(csv_path, encoding="utf-8", newline="") as cf:
+            for row in csv.DictReader(cf):
+                cid = (row.get("Name") or "").strip()
+                if not cid or (only_cars and cid not in only_cars):
+                    continue
+                mi_name = f"MI_Paint_{_sanitize_asset_name(cid)}"
+                mi_path = f"{mi_dir}/{mi_name}"
+                if not force_reimport and _asset_exists(mi_path):
+                    continue
+                try:
+                    mi = asset_tools.create_asset(mi_name, mi_dir, unreal.MaterialInstanceConstant, mic_factory)
+                    if mi is not None and parent_mat is not None:
+                        mel.set_material_instance_parent(mi, parent_mat)
+                        mel.set_material_instance_vector_parameter_value(
+                            mi, "BaseColor", _hex_to_linear_color(row.get("PaintHex", "#c0160f"))
+                        )
+                        stats["instances"] += 1
+                except Exception as exc:
+                    _warn(f"Could not create paint MIC {mi_path}: {exc}")
+
+    _log(f"Step 8/10 done: Master Materials={stats['masters']}, Car Paint MICs={stats['instances']}.")
+    return stats
+
+
+# ---------------------------------------------------------------------------
+# Step 9: Auto-generate drivable BP_Car_<id> Blueprints (children of AOpenGridCarPawn)
+# ---------------------------------------------------------------------------
+
+def step_generate_car_blueprints(repo_root: str, only_cars: Optional[List[str]], force_reimport: bool) -> Dict[str, int]:
+    """Create ready-to-drive BP_Car_<id> Blueprint assets pre-wired with meshes & car JSON path."""
+    bp_dir = f"{CONTENT_ROOT}/Blueprints/Cars"
+    _ensure_directory(bp_dir)
+    stats = {"created": 0, "skipped": 0}
+
+    parent_cls = unreal.load_class(None, "/Script/OpenGrid.OpenGridCarPawn")
+    if parent_cls is None:
+        _warn("Step 9/10: /Script/OpenGrid.OpenGridCarPawn class not loaded yet (compile OpenGrid module first); skipping BP generation.")
+        return stats
+
+    cars_dir = os.path.join(repo_root, "data", "cars")
+    car_ids = sorted(
+        os.path.splitext(f)[0]
+        for f in os.listdir(cars_dir)
+        if f.endswith(".json") and not f.endswith(".visual.json") and f != "catalog.json"
+    )
+    if only_cars:
+        car_ids = [c for c in car_ids if c in only_cars]
+
+    asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+    for cid in car_ids:
+        bp_name = f"BP_Car_{_sanitize_asset_name(cid)}"
+        bp_path = f"{bp_dir}/{bp_name}"
+        if not force_reimport and _asset_exists(bp_path):
+            stats["skipped"] += 1
+            continue
+        try:
+            factory = unreal.BlueprintFactory()
+            factory.set_editor_property("parent_class", parent_cls)
+            bp = asset_tools.create_asset(bp_name, bp_dir, unreal.Blueprint, factory)
+            if bp is None:
+                continue
+            gen_cls = bp.generated_class() if hasattr(bp, "generated_class") else unreal.load_class(None, f"{bp_path}.{bp_name}_C")
+            cdo = unreal.get_default_object(gen_cls) if gen_cls is not None else None
+            if cdo is not None:
+                # Wire car physics spec path on UOpenGridVehicleComponent
+                try:
+                    veh = cdo.get_editor_property("vehicle")
+                    if veh is not None:
+                        veh.set_editor_property("car_config_relative_path", f"cars/{cid}.json")
+                except Exception:
+                    pass
+                # Wire imported body, deformable body, stock wing, wheels & calipers
+                car_root = f"{CARS_CONTENT_ROOT}/{cid}"
+                for cand in (f"{car_root}/nanite_hero", f"{car_root}/body"):
+                    if _asset_exists(cand):
+                        mesh = unreal.EditorAssetLibrary.load_asset(cand)
+                        if isinstance(mesh, unreal.StaticMesh):
+                            _set_prop_any(cdo, ("body_mesh_asset",), mesh)
+                            break
+                        if isinstance(mesh, unreal.SkeletalMesh):
+                            _set_prop_any(cdo, ("deformable_body_mesh_asset",), mesh)
+                if _asset_exists(f"{car_root}/stock_wing"):
+                    _set_prop_any(cdo, ("stock_wing_mesh_asset",), unreal.EditorAssetLibrary.load_asset(f"{car_root}/stock_wing"))
+                wheels = []
+                calipers = []
+                for w in WHEELS:
+                    w_path = f"{car_root}/wheel_{w}"
+                    c_path = f"{car_root}/caliper_{w}"
+                    wheels.append(unreal.EditorAssetLibrary.load_asset(w_path) if _asset_exists(w_path) else None)
+                    calipers.append(unreal.EditorAssetLibrary.load_asset(c_path) if _asset_exists(c_path) else None)
+                if any(wheels):
+                    _set_prop_any(cdo, ("wheel_meshes",), wheels)
+                if any(calipers):
+                    _set_prop_any(cdo, ("caliper_meshes",), calipers)
+            try:
+                unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+            except Exception:
+                pass
+            stats["created"] += 1
+        except Exception as exc:
+            _warn(f"Could not generate car Blueprint {bp_path}: {exc}")
+
+    _log(f"Step 9/10 done: Car Blueprints created={stats['created']}, skipped={stats['skipped']}.")
+    return stats
+
+
+# ---------------------------------------------------------------------------
+# Step 10: Save all newly imported packages cleanly
 # ---------------------------------------------------------------------------
 
 def step_save_all(save_level: bool) -> None:
-    _log(f"Step 8/8: Saving dirty packages under {CONTENT_ROOT}...")
+    _log(f"Step 10/10: Saving dirty packages under {CONTENT_ROOT}...")
     try:
         unreal.EditorAssetLibrary.save_directory(
             CONTENT_ROOT,
@@ -1311,7 +1570,7 @@ def step_save_all(save_level: bool) -> None:
             except Exception:
                 pass
 
-    _log("Step 7/7 done: All packages saved.")
+    _log("Step 10/10 done: All packages saved.")
 
 
 # ---------------------------------------------------------------------------
@@ -1331,7 +1590,7 @@ def main() -> None:
     _log("=" * 76)
     _log("OpenGrid UE 5.8 One-Click Auto-Importer starting")
     _log(f"  Repo root:         {repo_root}")
-    _log(f"  OG_ONLY_CAR:       {only_cars or 'ALL (24 cars)'}")
+    _log(f"  OG_ONLY_CAR:       {only_cars or 'ALL (25 cars)'}")
     _log(f"  OG_CITY:           {only_cities or 'ALL exported cities'}")
     _log(f"  OG_SKIP_KIT:       {skip_kit}")
     _log(f"  OG_USE_NANITE:     {use_nanite}")
@@ -1345,6 +1604,8 @@ def main() -> None:
     ppv_ok = step_configure_postprocess(repo_root, lut_asset_path)
     city_stats = step_import_cities(repo_root, only_cities, force_reimport)
     audio_stats = step_import_audio(repo_root, force_reimport)
+    mat_stats = step_generate_materials(repo_root, only_cars, force_reimport)
+    bp_stats = step_generate_car_blueprints(repo_root, only_cars, force_reimport)
     step_save_all(save_level=ppv_ok)
 
     elapsed = time.time() - t0
@@ -1357,7 +1618,9 @@ def main() -> None:
         f"DataTables={sum(1 for v in dt_stats.values() if v)}/2 | "
         f"PPV_TokyoNight={'OK' if ppv_ok else 'DEFERRED'} | "
         f"Cities={city_stats['cities']} | "
-        f"Audio={audio_stats['imported']} new ({audio_stats['skipped']} existing)"
+        f"Audio={audio_stats['imported']} new ({audio_stats['skipped']} existing) | "
+        f"Materials={mat_stats['masters']} masters + {mat_stats['instances']} paint MICs | "
+        f"CarBPs={bp_stats['created']} new ({bp_stats['skipped']} existing)"
     )
     _log("=" * 76)
 

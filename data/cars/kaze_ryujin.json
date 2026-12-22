@@ -10,6 +10,7 @@
     "inertia_roll_kgm2": 527,
     "inertia_pitch_kgm2": 1864,
     "inertia_yaw_kgm2": 2086,
+    "inertia_xz_kgm2": 67,
     "torsional_stiffness_nm_per_deg": 22000
   },
   "front_axle": {
@@ -161,7 +162,7 @@
       "E": 0.46403,
       "pEx2": 0.25022,
       "pEx3": 0.067842,
-      "pEx4": -0.000037604,
+      "pEx4": -3.7604e-05,
       "slip_stiffness_per_load": 24.129,
       "pKx2": 0.48896,
       "pKx3": 0.21253,
@@ -276,7 +277,7 @@
       "E": 0.46403,
       "pEx2": 0.25022,
       "pEx3": 0.067842,
-      "pEx4": -0.000037604,
+      "pEx4": -3.7604e-05,
       "slip_stiffness_per_load": 24.699,
       "pKx2": 0.48896,
       "pKx3": 0.21253,

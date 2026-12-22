@@ -857,8 +857,18 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     for (int w = 0; w < 4; ++w) {
         if (!touching[w]) continue;
         const AxleParams& ax = cfg_.axle(w);
+        const TireParams& tp_s = cfg_.tire(w);
+        const double w_dpi_s = tire_condition_[w].dpi(tp_s);
+        const double k_t_eff = std::max(60000.0, tp_s.vertical_stiffness * clamp(1.0 + tp_s.pfz1 * w_dpi_s, 0.30, 1.60));
         double k = ax.spring_rate * damage_.suspension_stiffness[w];
-        double f = k * comp[w];
+        const double c0 = cfg_.wheels[w].static_compression;
+        double k_ride = k;
+        if (chassis_dyn_.series_tire_compliance_enabled) {
+            // Milliken Ch. 16 wheel-to-ground ride rate: suspension spring in series with radial tire vertical stiffness k_t.
+            // Evaluated about static_compression c0 so static ride height and corner weights are preserved identically.
+            k_ride = (k * k_t_eff) / (k + k_t_eff);
+        }
+        double f = k * c0 + k_ride * (comp[w] - c0);
         if (ax.spring_progressive_rate > 0.0) {
             const double dz_prog = comp[w] - cfg_.wheels[w].static_compression;
             f += ax.spring_progressive_rate * damage_.suspension_stiffness[w] * dz_prog * std::abs(dz_prog);
@@ -973,7 +983,15 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             const double k_arb_deg = (ax.anti_roll_rate * ax.track * ax.track) * (kPi / 180.0);
             arb_eff = k_ch / (k_ch + k_arb_deg);
         }
-        f += ax.anti_roll_rate * arb_eff * (comp[w] - other_comp);
+        double k_arb_wheel = ax.anti_roll_rate * arb_eff;
+        if (chassis_dyn_.series_tire_compliance_enabled) {
+            // Roll stiffness of (spring + 2*ARB) acts in series with the tire vertical spring k_t below the hub:
+            //   k_roll_eff = (k + 2*k_arb) * k_t / (k + 2*k_arb + k_t),  k_arb_eff = 0.5 * (k_roll_eff - k_ride).
+            const double k_roll_susp = k + 2.0 * k_arb_wheel;
+            const double k_roll_eff = (k_roll_susp * k_t_eff) / (k_roll_susp + k_t_eff);
+            k_arb_wheel = 0.5 * std::max(0.0, k_roll_eff - k_ride);
+        }
+        f += k_arb_wheel * (comp[w] - other_comp);
         // Anti-dive / anti-squat / anti-lift: the links' side-view geometry carries part of the longitudinal load
         // transfer straight into the body (F = anti * Fx * h_cg / L along body up), so the springs see less of it and
         // the body pitches less; the wheel's load is unchanged in the steady state. Front: braking (Fx < 0) pushes up
@@ -983,9 +1001,6 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         f += anti * hl;
         susp_force[w] = std::max(0.0, f);               // a spring can push, not pull the ground
         // Flat-spot geometric radial excitation & rim-flange kerb bottoming impact (ALL 4 wheels):
-        const TireParams& tp_s = cfg_.tire(w);
-        const double w_dpi_s = tire_condition_[w].dpi(tp_s);
-        const double k_t_eff = std::max(60000.0, tp_s.vertical_stiffness * clamp(1.0 + tp_s.pfz1 * w_dpi_s, 0.30, 1.60));
         const bool has_flat = tire_condition_[w].flat_spot_depth_mm > 0.05;
         const double wheel_w_s = drivetrain_.wheel_omega[w];
         const double speed_flat_scale = clamp((std::abs(wheel_w_s) * tp_s.radius - 1.5) / 14.0, 0.0, 1.0);

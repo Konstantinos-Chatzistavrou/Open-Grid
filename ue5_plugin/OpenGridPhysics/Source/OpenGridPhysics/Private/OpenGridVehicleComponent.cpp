@@ -172,9 +172,10 @@ bool UOpenGridVehicleComponent::LoadCar()
 
 void UOpenGridVehicleComponent::ApplyFeatureFlags()
 {
-    // Exactly the web build's set (web/wasm/bridge.cpp rs_create): keep the two identical so they feel the same.
+    // Superset of web build flags + PR-P2..P7 high-order physics (400 Hz Chaos Async Physics).
     Vehicle_->unsprung_dynamics_enabled = true;
     Vehicle_->tire_zones_enabled = true;
+    Vehicle_->terramechanics_enabled = true;
     Vehicle_->aero_wake().yaw_aero_enabled = true;
     Vehicle_->chassis_dynamics().chassis_flex_enabled = true;
     Vehicle_->chassis_dynamics().active_yaw_control_enabled = true;
@@ -184,8 +185,20 @@ void UOpenGridVehicleComponent::ApplyFeatureFlags()
     Vehicle_->chassis_dynamics().progressive_bump_stops_enabled = true;
     Vehicle_->chassis_dynamics().kingpin_3d_ffb_enabled = true;
     Vehicle_->chassis_dynamics().elastic_column_enabled = true;
+    Vehicle_->chassis_dynamics().damper_thermal_fade_enabled = bEnableDamperThermalFade;
+    Vehicle_->chassis_dynamics().fuel_slosh_enabled = bEnableFuelSlosh;
+    Vehicle_->chassis_dynamics().damage_mass_shedding_enabled = true;
+    Vehicle_->chassis_dynamics().crank_roll_reaction_enabled = true;
+    Vehicle_->chassis_dynamics().brake_3node_enabled = true;
+    Vehicle_->chassis_dynamics().active_4ws_enabled = bEnableActive4WS;
+    Vehicle_->chassis_dynamics().mr_dampers_enabled = bEnableMrDampers;
+    Vehicle_->chassis_dynamics().series_tire_compliance_enabled = bEnableSeriesTireCompliance;
+    Vehicle_->assists().esc_lenzo_dyc = true;
+    Vehicle_->assists().ebd = true;
     Vehicle_->engine_systems().torsional_compliance_enabled = true;
     Vehicle_->engine_systems().dog_box_flat_shift_cut = true;
+    Vehicle_->engine_systems().mvem_plenum_enabled = true;
+    Vehicle_->engine_systems().turbo_ode_enabled = (TurboStage > 0);
     // A car whose file does not name its gearbox gets the manual synchromesh box, exactly as in the browser build (web/wasm/bridge.cpp
     // rs_create). The core's own default is the sequential dog-box, so without this the two builds shifted differently.
     if (Config_.drivetrain.transmission.empty())
@@ -199,11 +212,18 @@ void UOpenGridVehicleComponent::ApplyFeatureFlags()
 
 void UOpenGridVehicleComponent::CreateVehicle()
 {
+    if (bEnable4DAeroMap && !Config_.aero.map_4d.valid())
+    {
+        Config_.aero.map_4d = rs::AeroMap4D::make_drivaer_gt(
+            Config_.aero.drag_area, Config_.aero.lift_area, Config_.aero.front_balance,
+            Config_.aero.static_ride_height_front_m, Config_.aero.static_ride_height_rear_m);
+    }
     Vehicle_ = MakeUnique<rs::Vehicle>(Config_);
     ApplyFeatureFlags();
     Controls_ = MakeUnique<rs::Controls>(Vehicle_->config());   // Controls keeps a reference: use the vehicle's copy
     Controls_->settings.auto_clutch = true;
     Bridge_ = MakeUnique<rs::ue5::AsyncVehicleBridge>(*Vehicle_, *Controls_);
+    Bridge_->street_surface().set_v5_rubber_inversion(bEnableV5RubberInversion);
     PrevRecord_ = rs::rt::StepRecord{};
     LastRecord_ = rs::rt::StepRecord{};
     bHavePrevRecord_ = false;
@@ -219,23 +239,131 @@ void UOpenGridVehicleComponent::QuiesceAsyncPhysics()
     }
 }
 
-void UOpenGridVehicleComponent::ApplyMass(UPrimitiveComponent* Body, double MassKg)
+void UOpenGridVehicleComponent::ApplyMass(UPrimitiveComponent* Body, double MassKg, const rs::Vec3* EffectiveInertia)
 {
     FBodyInstance* BI = Body->GetBodyInstance();
     if (!BI) return;
     BI->SetMassOverride(static_cast<float>(MassKg), true);
     BI->InertiaTensorScale = FVector::OneVector;
     BI->UpdateMassProperties();
-    // Scale the shape's own inertia to the spec's (roll / pitch / yaw about X / Y / Z, the same axes in both frames).
-    // Inertia stays the spec's as fuel burns (the tank sits near the CG), as in the web build.
+    // Scale the shape's own inertia to the live chassis inertia (dynamically updated as fuel burns or panels detach).
     const FVector Current = BI->GetBodyInertiaTensor();   // kg cm^2
-    const FVector Wanted = FVector(Config_.inertia_xx, Config_.inertia_yy, Config_.inertia_zz) * 1.0e4;
+    const rs::Vec3 Inert = (EffectiveInertia && EffectiveInertia->x > 1.0 && EffectiveInertia->y > 1.0 && EffectiveInertia->z > 1.0)
+                               ? *EffectiveInertia
+                               : rs::Vec3{Config_.inertia_xx, Config_.inertia_yy, Config_.inertia_zz};
+    const FVector Wanted = FVector(Inert.x, Inert.y, Inert.z) * 1.0e4;
     if (Current.X > 0.0 && Current.Y > 0.0 && Current.Z > 0.0)
     {
         BI->InertiaTensorScale = FVector(Wanted.X / Current.X, Wanted.Y / Current.Y, Wanted.Z / Current.Z);
         BI->UpdateMassProperties();
     }
     AppliedMassKg_ = MassKg;
+}
+
+namespace
+{
+rs::EngineeringSetup ToCoreSetup(const FOpenGridEngineeringSetup& S)
+{
+    rs::EngineeringSetup Out;
+    Out.spring_rate_n_per_mm = {S.FrontSpringNPerMm, S.RearSpringNPerMm};
+    Out.arb_rate_n_per_mm = {S.FrontArbNPerMm, S.RearArbNPerMm};
+    Out.damper_bump_clicks = {S.FrontBumpClicks, S.RearBumpClicks};
+    Out.damper_rebound_clicks = {S.FrontReboundClicks, S.RearReboundClicks};
+    Out.camber_deg = {S.FrontCamberDeg, S.RearCamberDeg};
+    Out.toe_mm = {S.FrontToeMm, S.RearToeMm};
+    Out.cold_pressure_kpa = {S.FrontColdPressureKpa, S.FrontColdPressureKpa, S.RearColdPressureKpa, S.RearColdPressureKpa};
+    Out.ride_height_trim_mm = {S.RideHeightTrimMm.X, S.RideHeightTrimMm.Y, S.RideHeightTrimMm.Z, S.RideHeightTrimMm.W};
+    Out.brake_bias_pct = S.BrakeBiasPct;
+    const FTCHARToUTF8 DiffUtf8(*S.RearDiffType);
+    Out.rear_diff_type = std::string(DiffUtf8.Get(), DiffUtf8.Length());
+    Out.diff_preload_nm = S.DiffPreloadNm;
+    Out.diff_power_ramp = S.DiffPowerRamp;
+    Out.diff_coast_ramp = S.DiffCoastRamp;
+    Out.diff_tbr = S.DiffTbr;
+    Out.diff_viscous_nms = S.DiffViscousNms;
+    Out.wing_angle_deg = S.WingAngleDeg;
+    Out.final_drive = S.FinalDrive;
+    Out.fuel_liters = S.FuelLiters;
+    return Out;
+}
+
+FOpenGridStaticEquilibrium FromCoreEquilibrium(const rs::StaticEquilibriumResult& R)
+{
+    FOpenGridStaticEquilibrium Out;
+    Out.bConverged = R.converged;
+    Out.TotalMassKg = static_cast<float>(R.total_mass_kg);
+    Out.CornerWeightKg = FVector4(R.corner_weight_kg[0], R.corner_weight_kg[1], R.corner_weight_kg[2], R.corner_weight_kg[3]);
+    Out.RideHeightMm = FVector4(R.ride_height_mm[0], R.ride_height_mm[1], R.ride_height_mm[2], R.ride_height_mm[3]);
+    Out.FrontWeightPct = static_cast<float>(R.front_weight_pct);
+    Out.LeftWeightPct = static_cast<float>(R.left_weight_pct);
+    Out.CrossWeightPct = static_cast<float>(R.cross_weight_pct);
+    Out.FrontRideHeightMm = static_cast<float>(R.front_ride_height_mm);
+    Out.RearRideHeightMm = static_cast<float>(R.rear_ride_height_mm);
+    Out.RakeMm = static_cast<float>(R.rake_mm);
+    return Out;
+}
+}  // namespace
+
+FOpenGridEngineeringSetup UOpenGridVehicleComponent::GetCurrentEngineeringSetup() const
+{
+    const rs::EngineeringSetup C = rs::engineering_setup_from_config(Config_);
+    FOpenGridEngineeringSetup Out;
+    Out.FrontSpringNPerMm = static_cast<float>(C.spring_rate_n_per_mm[0]);
+    Out.RearSpringNPerMm = static_cast<float>(C.spring_rate_n_per_mm[1]);
+    Out.FrontArbNPerMm = static_cast<float>(C.arb_rate_n_per_mm[0]);
+    Out.RearArbNPerMm = static_cast<float>(C.arb_rate_n_per_mm[1]);
+    Out.FrontBumpClicks = C.damper_bump_clicks[0];
+    Out.RearBumpClicks = C.damper_bump_clicks[1];
+    Out.FrontReboundClicks = C.damper_rebound_clicks[0];
+    Out.RearReboundClicks = C.damper_rebound_clicks[1];
+    Out.FrontCamberDeg = static_cast<float>(C.camber_deg[0]);
+    Out.RearCamberDeg = static_cast<float>(C.camber_deg[1]);
+    Out.FrontToeMm = static_cast<float>(C.toe_mm[0]);
+    Out.RearToeMm = static_cast<float>(C.toe_mm[1]);
+    Out.FrontColdPressureKpa = static_cast<float>(C.cold_pressure_kpa[0]);
+    Out.RearColdPressureKpa = static_cast<float>(C.cold_pressure_kpa[2]);
+    Out.RideHeightTrimMm = FVector4(C.ride_height_trim_mm[0], C.ride_height_trim_mm[1], C.ride_height_trim_mm[2], C.ride_height_trim_mm[3]);
+    Out.BrakeBiasPct = static_cast<float>(C.brake_bias_pct);
+    Out.RearDiffType = UTF8_TO_TCHAR(C.rear_diff_type.c_str());
+    Out.DiffPreloadNm = static_cast<float>(C.diff_preload_nm);
+    Out.DiffPowerRamp = static_cast<float>(C.diff_power_ramp);
+    Out.DiffCoastRamp = static_cast<float>(C.diff_coast_ramp);
+    Out.DiffTbr = static_cast<float>(C.diff_tbr);
+    Out.DiffViscousNms = static_cast<float>(C.diff_viscous_nms);
+    Out.WingAngleDeg = static_cast<float>(C.wing_angle_deg);
+    Out.FinalDrive = static_cast<float>(C.final_drive);
+    Out.FuelLiters = static_cast<float>(Vehicle_.IsValid() ? Vehicle_->engine_systems().fuel_liters : C.fuel_liters);
+    return Out;
+}
+
+FOpenGridStaticEquilibrium UOpenGridVehicleComponent::PreviewStaticEquilibrium(const FOpenGridEngineeringSetup& Setup) const
+{
+    const rs::EngineeringSetup C = ToCoreSetup(Setup);
+    return FromCoreEquilibrium(rs::solve_static_equilibrium(Config_, &C));
+}
+
+FOpenGridStaticEquilibrium UOpenGridVehicleComponent::ApplyEngineeringSetup(const FOpenGridEngineeringSetup& Setup)
+{
+    const rs::EngineeringSetup C = ToCoreSetup(Setup);
+    const FOpenGridStaticEquilibrium Eq = FromCoreEquilibrium(rs::solve_static_equilibrium(Config_, &C));
+    QuiesceAsyncPhysics();
+    Config_ = rs::apply_engineering_setup(Config_, C);
+    CreateVehicle();
+    if (Vehicle_.IsValid())
+    {
+        const double Tank = Vehicle_->engine_systems().fuel_capacity_liters;
+        Vehicle_->engine_systems().fuel_liters = rs::clamp(C.fuel_liters, 2.0, Tank);
+    }
+    if (UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(GetOwner() ? GetOwner()->GetRootComponent() : nullptr))
+    {
+        if (bApplyMassFromSpec && Vehicle_.IsValid())
+        {
+            const rs::Vec3 In = Vehicle_->current_inertia();
+            ApplyMass(Body, Vehicle_->current_mass(), &In);
+        }
+    }
+    bAsyncRun_.store(true, std::memory_order_release);
+    return Eq;
 }
 
 void UOpenGridVehicleComponent::BeginPlay()
@@ -766,10 +894,10 @@ void UOpenGridVehicleComponent::TickComponent(float DeltaTime, ELevelTick TickTy
         DriverVisibilityMeters = static_cast<float>(WeatherSub->CoreWeather().sample_driver_visibility_m(EyePos, FwdDir));
     }
     PublishOutputs(LastRecord_.out, LastRecord_.spin, &RenderChassis);
-    // Burnt fuel makes the car lighter: refresh the body every 0.25 kg (game thread; rare, so cheap).
+    // Burnt fuel or shed crash parts make the car lighter: refresh Chaos body mass & dynamic inertia every 0.25 kg.
     if (bApplyMassFromSpec && LastRecord_.out.mass_kg > 0.0 && FMath::Abs(LastRecord_.out.mass_kg - AppliedMassKg_) > 0.25)
     {
-        ApplyMass(Body, LastRecord_.out.mass_kg);
+        ApplyMass(Body, LastRecord_.out.mass_kg, &LastRecord_.out.effective_inertia);
     }
 
     const rs::TelemetrySample Sample = rs::make_telemetry_sample(LastRecord_.out, LastRecord_.chassis, LastRecord_.input, Config_, ElapsedTimeS_);
@@ -854,6 +982,16 @@ void UOpenGridVehicleComponent::PublishOutputs(const rs::VehicleOutput& Out, con
     HybridDeployKw = static_cast<float>(Out.hybrid_deploy_kw);
     HybridRegenKw = static_cast<float>(Out.hybrid_regen_kw);
     bHybridBbwActive = Out.hybrid_bbw_active;
+    if (Vehicle_.IsValid())
+    {
+        const rs::EngineSystemState& ES = Vehicle_->engine_systems();
+        HybridPackVoltageV = static_cast<float>(ES.hybrid_pack_voltage_v);
+        HybridVoltageSagV = static_cast<float>(ES.hybrid_voltage_sag_v);
+        HybridInverterTempC = static_cast<float>(ES.hybrid_inverter_temp_c);
+        HybridInverterDerate = static_cast<float>(ES.hybrid_inverter_derate);
+        bHybridAbsRegenCut = ES.hybrid_abs_regen_cut;
+    }
+    RearSteerAngleDeg = static_cast<float>(Out.rear_steer_angle_rad * (180.0 / rs::kPi));
     FrontAdhesionRatio = static_cast<float>(Out.front_adhesion_ratio);
     WakeAsymmetry = static_cast<float>(Out.wake_asymmetry);
 
@@ -916,6 +1054,15 @@ void UOpenGridVehicleComponent::PublishOutputs(const rs::VehicleOutput& Out, con
         Dst.CarcassHysteresisW = WS.carcass_hysteresis_w;
         Dst.AdhesionRatio = WS.adhesion_ratio;
         Dst.PneumaticTrailCm = WS.pneumatic_trail_cm;
+        Dst.InnerTempC = WS.inner_temp_c;
+        Dst.MiddleTempC = WS.middle_temp_c;
+        Dst.OuterTempC = WS.outer_temp_c;
+        Dst.SoilSinkageCm = WS.soil_sinkage_cm;
+        Dst.SoilDragN = WS.soil_drag_n;
+        Dst.MrDamperScale = WS.mr_damper_scale;
+        Dst.DamperOilTempC = WS.damper_oil_temp_c;
+        Dst.BrakePadTempC = WS.brake_pad_temp_c;
+        Dst.PadKnockbackMm = WS.pad_knockback_mm;
 
         WheelCentresWorld[w] = Dst.WorldCenterCm;
         WheelSteerRad[w] = Dst.SteerAngleRad;

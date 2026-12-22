@@ -11,6 +11,7 @@
 //   - Axial vectors (omega, torque):           (-x,  y, -z) * scale
 //   - Orientation quaternion (w, x, y, z):     ( w, -x,  y, -z)  (exact M * R_rs * M conjugation)
 #pragma once
+#include "rs/det_math.hpp"
 #include "rs/ffb_stream.hpp"
 #include "rs/math.hpp"
 #include "rs/street_surface.hpp"
@@ -350,13 +351,16 @@ public:
                 contacts[w].surface_mu_mult = ss.effective_mu_mult;
                 contacts[w].marble_density = ss.marbles_0_to_1;
                 contacts[w].water_depth_mm = std::max(contacts[w].water_depth_mm, ss.water_mm);
+                if (contacts[w].track_temp_c <= -100.0) {
+                    contacts[w].track_temp_c = ss.track_temp_c;
+                }
                 rubber_sum += ss.rubber_0_to_1;
                 marbles_sum += ss.marbles_0_to_1;
                 ++asphalt_hits;
             }
         }
         if (st.street_micro_roughness_enabled) {
-            const int rc = std::max(0, std::min(3, st.street_road_class));
+            const int rc = std::max(0, std::min(4, st.street_road_class));
             street_micro_.config().road_class = static_cast<IsoRoadClass>(rc);
             street_micro_.config().base_water_mm = std::max(0.0, vehicle_->road_water_mm);
             for (int w = 0; w < 4; ++w) {
@@ -390,7 +394,7 @@ public:
             for (int w = 0; w < 4; ++w) {
                 if (!contacts[w].hit || contacts[w].surface != asphalt_idx || !out.wheels[w].contact) continue;
                 const double slip_p = std::abs(out.wheels[w].fx * out.wheels[w].slip_ratio * std::max(v_car, 1.0))
-                                    + std::abs(out.wheels[w].fy * std::sin(out.wheels[w].slip_angle) * std::max(v_car, 1.0));
+                                    + std::abs(out.wheels[w].fy * rs::det::sin(out.wheels[w].slip_angle) * std::max(v_car, 1.0));
                 street_evo_.deposit_wheel_world(contacts[w].point.x, contacts[w].point.y,
                                                 slip_p, v_car, out.wheels[w].load, dt);
             }
@@ -547,6 +551,16 @@ struct UeWheelState {
     float carcass_hysteresis_w = 0.0f;
     float adhesion_ratio = 1.0f;
     float pneumatic_trail_cm = 0.0f;
+    // PR-P2..P5 per-wheel thermal ribs, terramechanics, MR dampers & 3-node brake telemetry:
+    float inner_temp_c = 80.0f;
+    float middle_temp_c = 80.0f;
+    float outer_temp_c = 80.0f;
+    float soil_sinkage_cm = 0.0f;
+    float soil_drag_n = 0.0f;
+    float mr_damper_scale = 1.0f;
+    float damper_oil_temp_c = 45.0f;
+    float brake_pad_temp_c = 120.0f;
+    float pad_knockback_mm = 0.0f;
 };
 
 struct UeCrushMorphWeights {
@@ -634,6 +648,15 @@ inline UeWheelState make_ue_wheel_state(const WheelOutput& w, double tire_radius
     st.carcass_hysteresis_w = static_cast<float>(w.carcass_hysteresis_w);
     st.adhesion_ratio = static_cast<float>(w.adhesion_ratio);
     st.pneumatic_trail_cm = static_cast<float>(w.pneumatic_trail_m * kMetersToCm);
+    st.inner_temp_c = static_cast<float>(w.condition.inner_c);
+    st.middle_temp_c = static_cast<float>(w.condition.middle_c);
+    st.outer_temp_c = static_cast<float>(w.condition.outer_c);
+    st.soil_sinkage_cm = static_cast<float>(w.soil_sinkage_m * kMetersToCm);
+    st.soil_drag_n = static_cast<float>(w.soil_drag_n);
+    st.mr_damper_scale = static_cast<float>(w.mr_damper_scale);
+    st.damper_oil_temp_c = static_cast<float>(w.damper_oil_temp_c);
+    st.brake_pad_temp_c = static_cast<float>(w.brake_pad_temp_c);
+    st.pad_knockback_mm = static_cast<float>(w.pad_knockback_mm);
     return st;
 }
 
