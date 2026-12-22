@@ -1460,11 +1460,33 @@ void TireCondition::step_unified_modal_belt(double fx_n, double fy_n, double fz_
     // Deposit local circumferential flash heat on sliding bins & cool all bins back toward mean surface_c
     const double local_flash_target = clamp(std::max(0.0, slip_power_w) / 1400.0, 0.0, 45.0);
     const double cool_alpha = clamp(dt / 0.12, 0.0, 1.0);
+    const double scrub_alpha = (v_roll > 1.0) ? (1.0 - rs::det::exp(-(v_roll * dt) / 90.0)) : 0.0;
     for (int b = 0; b < kTreadBins; ++b) {
         tread_buf.flash_delta_c[b] *= (1.0 - cool_alpha);
+        if (scrub_alpha > 0.0 && tread_buf.local_marbles[b] > 0.0) {
+            tread_buf.local_marbles[b] *= (1.0 - scrub_alpha);
+        }
     }
     tread_buf.flash_delta_c[center_bin] += (local_flash_target - tread_buf.flash_delta_c[center_bin]) * clamp(dt / 0.015, 0.0, 1.0);
     tread_buf.flash_delta_c[next_bin] += (0.5 * local_flash_target - tread_buf.flash_delta_c[next_bin]) * clamp(dt / 0.015, 0.0, 1.0);
+
+    // Couple 64-bin circumferential tread degradation: cold graining, thermal blistering pockets & off-line marbles
+    const double t_opt_b = p ? p->temp_optimal_c : 90.0;
+    const double t_win_b = p ? std::max(p->temp_window_c, 10.0) : 25.0;
+    if (temperature_c < t_opt_b - t_win_b - 8.0 && slip_power_w > 6500.0) {
+        tread_buf.local_graining[center_bin] = clamp(tread_buf.local_graining[center_bin] + 0.045 * dt, 0.0, 1.0);
+    } else if (temperature_c >= t_opt_b - t_win_b && temperature_c <= t_opt_b + t_win_b) {
+        tread_buf.local_graining[center_bin] = std::max(0.0, tread_buf.local_graining[center_bin] - 0.025 * dt);
+    }
+    const double bin_surf_c = surface_c + tread_buf.flash_delta_c[center_bin];
+    if (temperature_c > t_opt_b + t_win_b + 3.0 && bin_surf_c > t_opt_b + t_win_b + 8.0) {
+        tread_buf.local_blistering[center_bin] = clamp(tread_buf.local_blistering[center_bin] + 0.018 * dt, 0.0, 1.0);
+    }
+    if (marble_pickup > tread_buf.local_marbles[center_bin]) {
+        tread_buf.local_marbles[center_bin] = clamp(tread_buf.local_marbles[center_bin]
+                                                    + (marble_pickup - tread_buf.local_marbles[center_bin]) * clamp(dt / 0.04, 0.0, 1.0),
+                                                    0.0, 1.0);
+    }
 
     // Smooth sub-bin flat-spot vertical load modulation (zero 15-deg polygonal stepping!)
     const double drop_m = tread_buf.flat_spot_m[center_bin] * (1.0 - frac) + tread_buf.flat_spot_m[next_bin] * frac;

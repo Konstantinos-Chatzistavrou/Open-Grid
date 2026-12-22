@@ -81,9 +81,11 @@ struct RigidRing6DOF {
 // Eliminates 15-deg polygonal discretization at low speeds while resolving multi-flat-spots, circumferential
 // hot-spot flash temperature, local graining, and kerb rim-pinch clearance at 2.67x finer angular resolution.
 struct TreadBuffer64 {
-    std::array<double, kTreadBins> flat_spot_m{};    // local flat-spot radial depth per 5.625 deg bin (0..0.003 m)
-    std::array<double, kTreadBins> flash_delta_c{};  // local circumferential tread hot-spot delta above surface_c (C)
-    std::array<double, kTreadBins> local_graining{}; // per-bin tread surface tearing/graining (0..1)
+    std::array<double, kTreadBins> flat_spot_m{};      // local flat-spot radial depth per 5.625 deg bin (0..0.003 m)
+    std::array<double, kTreadBins> flash_delta_c{};    // local circumferential tread hot-spot delta above surface_c (C)
+    std::array<double, kTreadBins> local_graining{};   // per-bin cold-slip tread surface tearing/graining (0..1)
+    std::array<double, kTreadBins> local_blistering{}; // per-bin overheated subsurface blistering pockets (0..1)
+    std::array<double, kTreadBins> local_marbles{};    // per-bin off-line rubber marble pickup (0..1)
     bool initialized = false;
 };
 

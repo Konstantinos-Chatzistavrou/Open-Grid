@@ -17,6 +17,7 @@
 #include "rs/config.hpp"
 #include "rs/det_math.hpp"
 #include "rs/mmm.hpp"
+#include "rs/setup.hpp"
 #include "rs/sim.hpp"
 #include "rs/tire.hpp"
 #include "validation_harness.hpp"
@@ -365,6 +366,148 @@ RS_VAL_TEST(validation_p10_fleet_25_mmm_audit) {
                 pass_count, car_files.size(), fail_count);
     check("wrote pr_p10_fleet_25_audit.json", write_json_file(out_path("pr_p10_fleet_25_audit.json"), report));
     check("All 25/25 fleet cars passed MMM stability + Direct-Drive Wheel sign-off", fail_count == 0);
+}
+
+// ============================================================================
+// Test 4: Anti-Checkbox Setup-Sensitivity MMM Sweep Audit (5 Race-Engineer Knobs)
+//   Verifies every setup knob moves MMM stability, peak Ay & aero platform in the
+//   exact direction a real race engineer expects (catches silent sign/coupling bugs!).
+// ============================================================================
+RS_VAL_TEST(validation_p10_setup_sensitivity_mmm) {
+    const CarConfig gt3_base = load_car_config(data_path("cars/tornado_gt3.json"));
+    const EngineeringSetup base_setup = engineering_setup_from_config(gt3_base);
+
+    auto mmm_55 = [](const CarConfig& c) {
+        MmmConfig mc{};
+        mc.speed_mps = 55.0;
+        mc.beta_deg = {-6.0, -3.0, -1.5, 0.0, 1.5, 3.0, 6.0};
+        mc.delta_deg = {-6.0, -3.0, 0.0, 3.0, 6.0};
+        mc.settle_s = 0.24;
+        return run_milliken_moment_method(c, mc);
+    };
+    auto mmm_30 = [](const CarConfig& c) {
+        MmmConfig mc{};
+        mc.speed_mps = 30.0;
+        mc.beta_deg = {-7.0, -4.0, -2.0, 0.0, 2.0, 4.0, 7.0};
+        mc.delta_deg = {-8.0, -4.0, 0.0, 4.0, 8.0};
+        mc.settle_s = 0.24;
+        return run_milliken_moment_method(c, mc);
+    };
+
+    // Baseline 30 m/s & 55 m/s
+    const MmmSummary base30 = mmm_30(gt3_base);
+    const MmmSummary base55 = mmm_55(gt3_base);
+
+    // Knob 1: Soften Rear ARB by -60% -> less rear lateral load transfer -> MORE rear grip -> MORE understeer / stability
+    // (negative shift in yaw moment C_N at high slip beta=6 deg, delta=4 deg!).
+    CarConfig soft_rarb = gt3_base;
+    soft_rarb.rear.anti_roll_rate = gt3_base.rear.anti_roll_rate * 0.35;
+    const MmmSample rarb_base_hi = evaluate_mmm_point(gt3_base, 30.0, 5.0, 4.0, true, 0.28);
+    const MmmSample rarb_soft_hi = evaluate_mmm_point(soft_rarb, 30.0, 5.0, 4.0, true, 0.28);
+    std::printf("         Knob 1 [Soften Rear ARB -65%%]: high-G C_N %.5f -> %.5f (delta %.5f, expect < 0 = more rear grip/understeer)\n",
+                rarb_base_hi.cn_norm, rarb_soft_hi.cn_norm, rarb_soft_hi.cn_norm - rarb_base_hi.cn_norm);
+    check("Softening Rear ARB shifts high-G balance toward understeer / rear stability (dC_N < 0)",
+          rarb_soft_hi.cn_norm < rarb_base_hi.cn_norm - 0.001);
+
+    // Knob 2: Increase Rear Wing Angle (+6 deg) via EngineeringSetup at 55 m/s -> higher peak Ay AND stronger rear stability
+    EngineeringSetup hi_wing_s = base_setup;
+    hi_wing_s.wing_angle_deg = std::min(18.0, base_setup.wing_angle_deg + 6.0);
+    const CarConfig hi_wing_cfg = apply_engineering_setup(gt3_base, hi_wing_s);
+    const MmmSummary hi_wing55 = mmm_55(hi_wing_cfg);
+    std::printf("         Knob 2 [Rear Wing +6 deg @ 55 m/s]: ay_max %.3f -> %.3f g, stab_0 %.4f -> %.4f/deg\n",
+                base55.ay_max_g, hi_wing55.ay_max_g, base55.stability_index_center, hi_wing55.stability_index_center);
+    check("Increasing rear wing (+6 deg) raises 55 m/s MMM peak lateral grip", hi_wing55.ay_max_g > base55.ay_max_g + 0.015);
+    check("Increasing rear wing (+6 deg) raises 55 m/s directional stability",
+          hi_wing55.stability_index_center > base55.stability_index_center + 0.002);
+
+    // Knob 3: Drop Rear Ride Height (-12 mm less rake) -> shifts 4D aero balance rearward -> MORE high-speed stability
+    CarConfig low_rear_cfg = gt3_base;
+    low_rear_cfg.aero.static_ride_height_rear_m = std::max(0.05, gt3_base.aero.static_ride_height_rear_m - 0.012);
+    low_rear_cfg.aero.map_4d = AeroMap4D::make_drivaer_gt(
+        gt3_base.aero.drag_area, gt3_base.aero.lift_area, gt3_base.aero.front_balance,
+        gt3_base.aero.static_ride_height_front_m, gt3_base.aero.static_ride_height_rear_m);
+    const MmmSummary low_rear55 = mmm_55(low_rear_cfg);
+    std::printf("         Knob 3 [Drop Rear Ride Height -12 mm @ 55 m/s]: stab_0 %.4f -> %.4f/deg\n",
+                base55.stability_index_center, low_rear55.stability_index_center);
+    check("Lowering rear ride height (-12 mm less rake) increases 55 m/s aero stability",
+          low_rear55.stability_index_center > base55.stability_index_center + 0.001);
+
+    // Knob 4: Tire Cold Pressure Sweep (-25 kPa under vs +35 kPa over nominal) -> measurably shifts cornering stiffness & grip
+    CarConfig low_p_cfg = gt3_base;
+    CarConfig hi_p_cfg = gt3_base;
+    low_p_cfg.tire_front.p_cold_kpa = gt3_base.tire_front.p_cold_kpa - 25.0;
+    low_p_cfg.tire_rear.p_cold_kpa = gt3_base.tire_rear.p_cold_kpa - 25.0;
+    hi_p_cfg.tire_front.p_cold_kpa = gt3_base.tire_front.p_cold_kpa + 35.0;
+    hi_p_cfg.tire_rear.p_cold_kpa = gt3_base.tire_rear.p_cold_kpa + 35.0;
+    const MmmSummary low_p30 = mmm_30(low_p_cfg);
+    const MmmSummary hi_p30 = mmm_30(hi_p_cfg);
+    const double press_delta_ay = std::abs(hi_p30.ay_max_g - low_p30.ay_max_g);
+    const double press_delta_ctrl = std::abs(hi_p30.control_index_center - low_p30.control_index_center);
+    std::printf("         Knob 4 [Cold Pressure -25 vs +35 kPa]: ay_max %.3f vs %.3f g, ctrl_0 %.4f vs %.4f/deg\n",
+                low_p30.ay_max_g, hi_p30.ay_max_g, low_p30.control_index_center, hi_p30.control_index_center);
+    check("Tire pressure change measurably shifts MMM cornering grip/control authority",
+          press_delta_ay > 0.015 || press_delta_ctrl > 0.0015);
+
+    // Knob 5: Front Heave (Third) Spring under 2G GT3 threshold braking from 65 m/s -> locks front splitter ride height
+    // with LESS nose dive while preserving roll stiffness unchanged!
+    const auto flat = std::make_shared<PlaneGround>();
+    auto min_front_rh_braking = [&](double heave_rate_npm) {
+        CarConfig c = gt3_base;
+        c.front.heave_spring_rate = heave_rate_npm;
+        c.front.heave_gap_m = 0.008;
+        Simulation sim(c, flat);
+        sim.dt = kDt400;
+        enable_unified_f1_dil_stack(sim.vehicle);
+        sim.vehicle.assists().abs = true;
+        sim.reset({}, 0.0, 65.0, 5);
+        double min_rh = 1.0;
+        for (int i = 0; i < 400; ++i) {
+            DriverInput in{};
+            in.gear = 5;
+            in.brake = 1.0;
+            sim.step(in);
+            if (i >= 40) min_rh = std::min(min_rh, sim.last.front_ride_height_m);
+        }
+        return min_rh * 1000.0; // mm
+    };
+    const double rh_no_heave_mm = min_front_rh_braking(0.0);
+    const double rh_with_heave_mm = min_front_rh_braking(220000.0);
+    std::printf("         Knob 5 [Front Heave Third Spring 220 N/mm under 2G braking]: min front RH %.1f -> %.1f mm (+%.1f mm aero platform hold)\n",
+                rh_no_heave_mm, rh_with_heave_mm, rh_with_heave_mm - rh_no_heave_mm);
+    check("Front Heave (Third) Spring reduces front splitter dive under heavy braking (> +4 mm)",
+          rh_with_heave_mm > rh_no_heave_mm + 4.0);
+
+    // Knob 6: Verify 64-bin tread degradation coupling (cold graining + hot blistering + marble pickup)
+    {
+        TireCondition tc_cold{};
+        tc_cold.temperature_c = 35.0;
+        tc_cold.surface_c = 40.0;
+        tc_cold.pressure_kpa = gt3_base.tire_front.p_nominal_kpa;
+        for (int i = 0; i < 1600; ++i) { // 4.0 s sustained corner across all 64 circumferential bins
+            tc_cold.step_unified_modal_belt(0.0, 3800.0, 4200.0, 0.0, 0.0, 0.0, 14000.0,
+                                            65.0, i * 0.065, gt3_base.tire_front.radius, 0.0025, &gt3_base.tire_front, nullptr);
+        }
+        double max_grain = 0.0;
+        for (double g : tc_cold.tread_buf.local_graining) max_grain = std::max(max_grain, g);
+
+        TireCondition tc_hot{};
+        tc_hot.temperature_c = 138.0;
+        tc_hot.surface_c = 148.0;
+        tc_hot.marble_pickup = 0.65;
+        tc_hot.pressure_kpa = gt3_base.tire_front.p_nominal_kpa;
+        for (int i = 0; i < 1600; ++i) { // 4.0 s sustained overheated corner across all 64 bins
+            tc_hot.step_unified_modal_belt(0.0, 3800.0, 4200.0, 0.0, 0.0, 0.0, 14000.0,
+                                           65.0, i * 0.065, gt3_base.tire_front.radius, 0.0025, &gt3_base.tire_front, nullptr);
+        }
+        double max_blister = 0.0, max_marble = 0.0;
+        for (double b : tc_hot.tread_buf.local_blistering) max_blister = std::max(max_blister, b);
+        for (double m : tc_hot.tread_buf.local_marbles) max_marble = std::max(max_marble, m);
+        std::printf("         Knob 6 [64-Bin Tread Degradation]: cold_grain=%.4f, hot_blister=%.4f, local_marbles=%.3f\n",
+                    max_grain, max_blister, max_marble);
+        check("64-bin buffer accumulates cold graining under cold high slip", max_grain > 0.001);
+        check("64-bin buffer accumulates thermal blistering pockets under overheat", max_blister > 0.0005);
+        check("64-bin buffer tracks off-line marble pickup", max_marble > 0.10);
+    }
 }
 
 }  // namespace
