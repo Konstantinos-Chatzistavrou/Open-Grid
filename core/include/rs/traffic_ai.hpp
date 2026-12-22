@@ -63,6 +63,7 @@ struct TrafficCarState {
     bool horn_active = false;
     double reaction_timer_s = 0.0;
     double lane_change_cooldown_s = 0.0;
+    double stalled_s = 0.0;          // tracks deadlock duration (non-red-light) for shoulder-clear recovery
     TrafficReaction reaction = TrafficReaction::Cruising;
 };
 
@@ -85,6 +86,8 @@ struct TrafficWorldStimulus {
     bool police_siren_active = false;
     Vec3 police_pos{};
     double time_s = 0.0;
+    /// Optional dynamic obstacles (AI racers, police cruisers, crashed wrecks) so civilian traffic yields/bypasses them.
+    std::vector<OtherCar> dynamic_obstacles{};
 };
 
 class CityTrafficEngine {

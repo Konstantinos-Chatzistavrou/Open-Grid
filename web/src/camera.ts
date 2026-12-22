@@ -83,6 +83,8 @@ export class CameraRig {
   private levelQ = new THREE.Quaternion(); private seatQ = new THREE.Quaternion(); private baseNear = 0;
   private punch = 0;                              // deg
   private shake = 0;                              // 0..1 redline shake envelope
+  private cockpitJoltPos = 0;                     // m: 6.5 Hz damped suspension cockpit micro-shake (PR-P23 UE5 parity)
+  private cockpitJoltVel = 0;
   private t = 0;
   /** orbit showcase: radians per second the camera walks around the car */
   orbitSpeed = 0.18;
@@ -158,9 +160,15 @@ export class CameraRig {
     if (cfg.kind === 'bumper') {
       const hood = this.mode === 'hood';
       const cockpit = this.mode === 'cockpit';
-      if (cockpit) this.seat(dt, carPos, carQuat, carAcc, out);
+      // PR-P23: 6.5 Hz damped vertical cockpit micro-shake driven by live suspension vertical accel (matches UE 5.8 CockpitImmersionIntegrator)
+      const wn = 2 * Math.PI * 6.5, zeta = 0.40;
+      const driveY = Math.max(-25, Math.min(25, -carAcc.y * 0.38));
+      const joltAcc = driveY - wn * wn * this.cockpitJoltPos - 2 * zeta * wn * this.cockpitJoltVel;
+      this.cockpitJoltVel += joltAcc * dt;
+      this.cockpitJoltPos = Math.max(-0.014, Math.min(0.014, this.cockpitJoltPos + this.cockpitJoltVel * dt));
+      if (cockpit) { this.seat(dt, carPos, carQuat, carAcc, out); cam.position.add(this.tmp.set(0, this.cockpitJoltPos * this.view.motion, 0).applyQuaternion(carQuat)); }
       else {
-        cam.position.copy(carPos).add(this.tmp.set(0, hood ? 1.05 : 0.62, hood ? 0.95 : 0.25).applyQuaternion(carQuat));
+        cam.position.copy(carPos).add(this.tmp.set(0, (hood ? 1.05 : 0.62) + (hood ? this.cockpitJoltPos * 0.45 : 0), hood ? 0.95 : 0.25).applyQuaternion(carQuat));
         cam.quaternion.copy(carQuat).multiply(this.bumperQ);
       }
       if (Math.abs(this.freeYaw) > 1e-4 || Math.abs(this.freePitch) > 1e-4) {

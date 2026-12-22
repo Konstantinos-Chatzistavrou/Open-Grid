@@ -70,3 +70,52 @@ RS_TEST(layer2_chrono_iso4138) {
     test::check("limit a_y order Chrono Patrol > Audi > HMMWV is the core's order too",
                 core[2].ay_max_g > core[0].ay_max_g && core[0].ay_max_g > core[1].ay_max_g);
 }
+
+RS_TEST(layer2_chrono_iso4138_player_physics) {
+    // Runs the exact ISO 4138 constant-radius circle against Project Chrono 10 with the full player physics
+    // stack switched ON (matching web/wasm/bridge.cpp and UE 5.8 OpenGridVehicleComponent::ApplyFeatureFlags).
+    std::ifstream f(test::data_path("reference/chrono-layer2/iso4138_circle.json"));
+    if (!f) throw std::runtime_error("missing data file reference/chrono-layer2/iso4138_circle.json");
+    const nlohmann::json ref = nlohmann::json::parse(f);
+
+    const std::vector<std::string> ids = {"chrono_audi", "chrono_hmmwv", "chrono_patrol"};
+    std::vector<Iso4138Result> core;
+    std::vector<double> k_ch, roll_ch, ay_ch;
+
+    std::printf("         ISO 4138 constant radius circle (PLAYER PHYSICS ON), R = 100 m vs Project Chrono 10 (%s)\n",
+                ref.at("chrono").at("package").get<std::string>().c_str());
+    std::printf("         car            | K_us deg/g core / Chrono | roll deg/g core / Chrono (ratio) | beta@0.5g core / Chrono | a_y,max g core / Chrono (ratio)\n");
+    for (const auto& id : ids) {
+        const CarConfig cfg = load_car_config(test::data_path("reference/chrono-vehicles/cars/" + id + ".json"));
+        const auto& c = ref.at("cars").at(id);
+        const Iso4138Result r = run_iso4138(cfg, /*player_physics=*/true);
+        core.push_back(r);
+        k_ch.push_back(c.at("k_us_steer").get<double>());
+        roll_ch.push_back(c.at("roll_grad").get<double>());
+        ay_ch.push_back(c.at("ay_max_g").get<double>());
+        std::printf("         %-14s | %6.2f / %6.2f          | %6.2f / %6.2f (%.2f)             | %6.2f / %6.2f         | %5.3f / %5.3f (%.2f)\n",
+                    id.c_str(), r.k_us_steer, k_ch.back(), r.roll_grad, roll_ch.back(), r.roll_grad / roll_ch.back(),
+                    r.beta_05g, c.at("beta_05g").get<double>(), r.ay_max_g, ay_ch.back(), r.ay_max_g / ay_ch.back());
+    }
+
+    // With series tyre compliance ON in the player stack, Audi body roll closes from 60% -> ~92% of Chrono,
+    // and Patrol closes from 49% -> ~73% of Chrono.
+    test::check_range("chrono_audi (player ON): body roll ratio vs Chrono 10 [>= 0.80x]",
+                      core[0].roll_grad / roll_ch[0], 0.80, 1.15, "x");
+    test::check_range("chrono_patrol (player ON): body roll ratio vs Chrono 10 [>= 0.65x]",
+                      core[2].roll_grad / roll_ch[2], 0.65, 1.15, "x");
+    test::check_range("chrono_hmmwv (player ON): body roll ratio vs Chrono 10 [>= 0.42x]",
+                      core[1].roll_grad / roll_ch[1], 0.42, 1.15, "x");
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        test::check_range((ids[i] + " (player ON): K_us core minus Chrono").c_str(),
+                          core[i].k_us_steer - k_ch[i], -1.6, 1.6, "deg/g");
+        test::check_range((ids[i] + " (player ON): limit lateral acceleration core / Chrono").c_str(),
+                          core[i].ay_max_g / ay_ch[i], 0.70, 1.15, "x");
+        test::check((ids[i] + " (player ON): understeers in both simulators").c_str(),
+                    core[i].k_us_steer > 0.0 && k_ch[i] > 0.0);
+    }
+    test::check("player ON: HMMWV is the most understeering car in both simulators",
+                core[1].k_us_steer > core[0].k_us_steer && core[1].k_us_steer > core[2].k_us_steer);
+    test::check("player ON: limit a_y order Patrol > Audi > HMMWV matches Chrono",
+                core[2].ay_max_g > core[0].ay_max_g && core[0].ay_max_g > core[1].ay_max_g);
+}

@@ -47,6 +47,7 @@ import { drawEarly, type BreachSpec, type WallHit } from './scene/nyc/breach';
 import { CarVisual, type CarVisualConfig } from './scene/car';
 import { initLoaders } from './scene/loaders';
 import { CameraRig } from './camera';
+import { WindshieldRainOverlay } from './fx/windshieldRain';
 import { Input } from './input';
 import { Hud } from './hud';
 import { DamageVisuals, DEBRIS_LAYER } from './scene/damage';
@@ -77,6 +78,7 @@ import { skinOf } from './scene/driver';
 import RAPIERLib from '@dimforge/rapier3d-compat';
 import { AiTraffic, Lane } from './ai';
 import { Cops } from './cops';
+import type { RoadObstacle } from './vehicleDamage';
 import { SpontaneousWagers, type NearbyCandidate } from './wagers';
 import { CityZones } from './zones';
 import { TelemetrySystem } from './telemetry';
@@ -712,6 +714,7 @@ async function main() {
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion();
   const input = new Input();
   const rig = new CameraRig(camera, pw, car.body, core.info.redline);
+  const windshieldRain = new WindshieldRainOverlay();
   try { const cam = localStorage.getItem('nr.cam'); if (cam) rig.setMode(cam as never); } catch { /* blocked */ }
   const hud = new Hud();
   hud.cap = capFps > 0 ? Math.round(capFps) : 0;
@@ -4174,6 +4177,9 @@ async function main() {
   let lastRenderAt = 0, statsAt = 0, statsLogAt = 0, lastBlipAt = 0;
   const candidatesBuf: NearbyCandidate[] = [];
   const blipsBuf: Blip[] = [];
+  const aiExtraObsBuf: RoadObstacle[] = [];
+  const copExtraObsBuf: RoadObstacle[] = [];
+  const trafficDynObsBuf: { x: number; y: number; vx: number; vy: number }[] = [];
   /** CPU time per frame section (ms, accumulated): window.__prof. Sections sum to `total`, the whole callback. */
   const prof = { n: 0, total: 0, sim: 0, vis: 0, city: 0, post: 0, hud: 0, audio: 0 };
   (globalThis as { __prof?: unknown }).__prof = prof;
@@ -4242,7 +4248,15 @@ async function main() {
       if (workerLive) {
         const aiDt = Math.min(0.05, simDt);
         const copObs = cops.active || cops.roadblockWorld ? cops.obstacleList() : undefined;
-        ai.tick(aiDt, physPos, copObs);
+        const trafObs = trafficOn && cityTraffic ? cityTraffic.obstacleList(physPos.x, physPos.z, 190) : undefined;
+        let aiObsIn: readonly RoadObstacle[] | undefined = copObs;
+        if (trafObs && trafObs.length > 0) {
+          aiExtraObsBuf.length = 0;
+          if (copObs) for (let i = 0; i < copObs.length; i++) aiExtraObsBuf.push(copObs[i]);
+          for (let i = 0; i < trafObs.length; i++) aiExtraObsBuf.push(trafObs[i]);
+          aiObsIn = aiExtraObsBuf;
+        }
+        ai.tick(aiDt, physPos, aiObsIn);
         cops.physicsTick(aiDt);
         remote?.tick(now, aiDt);
         const t0 = performance.now();
@@ -4322,7 +4336,16 @@ async function main() {
       }
       if (inShowroom) { car.body.setLinvel({ x: 0, y: Math.min(0, car.body.linvel().y), z: 0 }, true); car.body.setAngvel({ x: 0, y: 0, z: 0 }, true); settledShowroom++; }   // parked for the showroom
       const copObs = cops.active || cops.roadblockWorld ? cops.obstacleList() : undefined;
-      ai.tick(DT, car.body.translation(), copObs);
+      const curPos = car.body.translation();
+      const trafObs = trafficOn && cityTraffic ? cityTraffic.obstacleList(curPos.x, curPos.z, 190) : undefined;
+      let aiObsIn: readonly RoadObstacle[] | undefined = copObs;
+      if (trafObs && trafObs.length > 0) {
+        aiExtraObsBuf.length = 0;
+        if (copObs) for (let i = 0; i < copObs.length; i++) aiExtraObsBuf.push(copObs[i]);
+        for (let i = 0; i < trafObs.length; i++) aiExtraObsBuf.push(trafObs[i]);
+        aiObsIn = aiExtraObsBuf;
+      }
+      ai.tick(DT, curPos, aiObsIn);
       cops.physicsTick(DT);
       if (trafficOn) cityTraffic?.physicsTick(DT);
       remote?.tick(tickTimeMs, DT);   // other players' bodies at this tick's time
@@ -4397,7 +4420,16 @@ async function main() {
         : (CAR_VMAX_KMH[sel.car] || 295);
     }
     const playerMaxSpeedMs = Math.max(45, cachedPlayerMaxKmh / 3.6);
-    cops.update(frame, playerS, pos, liveKmh, myRank, inRaceNow, playerHeadingRad, playerMaxSpeedMs, ai.mode !== 'off' ? ai.obstacleList() : undefined);
+    const aiObs = ai.mode !== 'off' ? ai.obstacleList() : undefined;
+    const copTrafObs = trafficOn && cityTraffic ? cityTraffic.obstacleList(pos.x, pos.z, 190) : undefined;
+    let copObsIn: readonly RoadObstacle[] | undefined = aiObs;
+    if (copTrafObs && copTrafObs.length > 0) {
+      copExtraObsBuf.length = 0;
+      if (aiObs) for (let i = 0; i < aiObs.length; i++) copExtraObsBuf.push(aiObs[i]);
+      for (let i = 0; i < copTrafObs.length; i++) copExtraObsBuf.push(copTrafObs[i]);
+      copObsIn = copExtraObsBuf;
+    }
+    cops.update(frame, playerS, pos, liveKmh, myRank, inRaceNow, playerHeadingRad, playerMaxSpeedMs, copObsIn);
     minimap.roadblockReroute = cops.roadblockReroute;
     void copSpawned;
 
@@ -4545,7 +4577,23 @@ async function main() {
       if (!inShowroom || settledShowroom <= 40) {
         ai.update(alpha, camera, live ? frame : 0);
         cops.renderSync(alpha);
-        if (trafficOn && cityTraffic) cityTraffic.update(live ? frame : 0, pos.x, pos.z);
+        if (trafficOn && cityTraffic) {
+          // PR-P24: Pass live AI racers & active police cruisers into civilian traffic so traffic yields instead of ramming pileups
+          trafficDynObsBuf.length = 0;
+          for (const rc of ai.cars) {
+            const p = rc.root.position;
+            const lv = rc.body?.linvel?.();
+            trafficDynObsBuf.push({ x: p.x, y: -p.z, vx: lv ? lv.x : 0, vy: lv ? -lv.z : 0 });
+          }
+          if (cops.active || cops.roadblockWorld) {
+            const cObs = cops.obstacleList();
+            for (let i = 0; i < cObs.length; i++) {
+              const co = cObs[i];
+              trafficDynObsBuf.push({ x: co.x, y: -co.z, vx: 0, vy: 0 });
+            }
+          }
+          cityTraffic.update(live ? frame : 0, pos.x, pos.z, trafficDynObsBuf);
+        }
         if (trafficOn && cityPeople) cityPeople.update(live ? frame : 0, pos.x, pos.z);
         damage.update(live ? frame : 0, () => core.damage());
       }
@@ -4909,6 +4957,11 @@ async function main() {
         }
       }
     }
+    const cockpitRain01 = Math.max(
+      Math.min(1, (car.out[OUT.weatherRainMmHr] || 0) / 10),
+      worldClock.weather === 'rain' ? 0.72 : 0,
+    );
+    windshieldRain.update(frame, live && !inGarage && !photoMode.active && !replay.active && state !== 'spectate' && rig.mode === 'cockpit', cockpitRain01, Math.abs(car.out[OUT.speed]) * 3.6);
     const tCity = performance.now();
     const activeCarPos = replay.active ? rpPos : state === 'spectate' ? specPos : pos;
     const streamTarget = photoMode.active ? photoMode.focus : activeCarPos;

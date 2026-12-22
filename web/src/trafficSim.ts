@@ -58,8 +58,9 @@ export interface TrafficAgent {
 const IDM = { a: 1.8, b: 2.6, T: 1.4, s0: 2.5 };
 const BLEND = 10;          // m over which the pose changes from the old road's lane to the new one's
 const LOOKAHEAD = 90;      // m: how far a car looks for a leader on the next road
-const BRAKE_PLAN = 2.2;       // m/s^2 a driver plans to brake at when anticipating a lower speed
-const STALL_LIMIT = 30;    // s without moving before a car is replaced (a dead end, a jam, or a deadlock)
+const BRAKE_PLAN = 2.2;    // m/s^2 a driver plans to brake at when anticipating a lower speed
+const STALL_LIMIT = 7.5;   // s without moving before a car is replaced (prevents 30 s city gridlocks!)
+const JUNCTION_STALL_RELEASE = 3.2; // s: release junction lock quickly if holder stalls so 4-way jams never freeze
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -191,7 +192,7 @@ export class TrafficSim {
 
   // ------------------------------------------------------------------------------------------------ update
 
-  update(dt: number, player: PlayerState) {
+  update(dt: number, player: PlayerState, obstacles?: readonly PlayerState[]) {
     if (dt <= 0) return;
     const step = Math.min(dt, 0.25);
     // cars by road, rear to front
@@ -207,11 +208,23 @@ export class TrafficSim {
       const distEnd = a.arc.len - a.s;
       // the car in front on this road, in my lane
       const row = byArc.get(a.arc.id)!;
+      let leadCar: TrafficAgent | null = null;
       for (let k = row.indexOf(a) + 1; k < row.length; k++) {
         const o = row[k];
         if (o.lane !== a.lane) continue;
         gap = o.s - o.length - a.s; dv = a.v - o.v; hardS = o.s - o.length - 0.3;
+        leadCar = o;
         break;
+      }
+      // PR-P24: Smart multi-lane overtaking on wide one-way avenues when blocked behind a stalled/slow car
+      if (leadCar && a.arc.oneway && a.arc.w >= 7.5 && gap < 18 && leadCar.v < a.vDes * 0.45 && distEnd > 16) {
+        const altLane = a.lane === -1 ? 1 : -1;
+        const altClear = !row.some((o) => o !== a && o.lane === altLane && o.s > a.s - 14 && o.s < a.s + 24);
+        if (altClear) {
+          a.prevOff = a.off;
+          a.lane = altLane;
+          gap = Infinity; dv = 0; hardS = Infinity;
+        }
       }
       // or the last car of the road I am about to take
       if (gap === Infinity && a.nextArc && distEnd < LOOKAHEAD) {
@@ -226,22 +239,27 @@ export class TrafficSim {
       const node = a.arc.to;
       if (a.nextArc && distEnd < 14 && this.graph.degree[node] >= 3 && a.reserved !== node) {
         const h = this.holders.get(node);
-        if (!h || h === a || h.remove || !this.agents.includes(h)) { this.holders.set(node, a); a.reserved = node; }
-        else {
+        if (!h || h === a || h.remove || h.stalled > JUNCTION_STALL_RELEASE || !this.agents.includes(h)) {
+          this.holders.set(node, a); a.reserved = node;
+        } else {
           const g = distEnd - 1.5;
           if (g < gap) { gap = Math.max(g, 0.05); dv = a.v; hardS = a.arc.len - 1.0; }
           this.stats.junctionWaits++;
         }
       }
-      // the player, when they are in my lane ahead
-      {
-        const dx = player.x - a.x, dy = player.y - a.y;
-        const cs = Math.cos(a.h), sn = Math.sin(a.h);
+      // the player AND all dynamic obstacles (AI racers, police cruisers, wrecks) in my lane ahead
+      const cs = Math.cos(a.h), sn = Math.sin(a.h);
+      const checkDynamic = (obs: PlayerState) => {
+        const dx = obs.x - a.x, dy = obs.y - a.y;
         const f = dx * cs + dy * sn, l = -dx * sn + dy * cs;
-        if (f > 0 && f < 32 && Math.abs(l) < 2.3) {
-          const g = f - 2.8;
-          if (g < gap) { gap = Math.max(g, 0.05); dv = a.v - (player.vx * cs + player.vy * sn); hardS = a.s + Math.max(0, g - 0.5); }
+        if (f > 0 && f < 34 && Math.abs(l) < 2.35) {
+          const g = f - 2.9;
+          if (g < gap) { gap = Math.max(g, 0.05); dv = a.v - (obs.vx * cs + obs.vy * sn); hardS = a.s + Math.max(0, g - 0.5); }
         }
+      };
+      checkDynamic(player);
+      if (obstacles) {
+        for (let oi = 0; oi < obstacles.length; oi++) checkDynamic(obstacles[oi]);
       }
       // brake in time for the speed the next road (and the turn into it) allows: the speed from which a comfortable deceleration reaches it at the end of this road
       let vDes = a.vDes;
@@ -264,6 +282,10 @@ export class TrafficSim {
       if (a.s + ds > limitS[i]) { ds = Math.max(0, limitS[i] - a.s); a.v = Math.min(a.v, ds / step); }
       a.s += ds;
       a.stalled = a.v < 0.2 ? a.stalled + step : 0;
+      if (a.reserved >= 0 && a.stalled > JUNCTION_STALL_RELEASE) {
+        if (this.holders.get(a.reserved) === a) this.holders.delete(a.reserved);
+        a.reserved = -1;
+      }
       if (a.stalled > STALL_LIMIT) { a.remove = true; this.stats.stalledRemoved++; }
       // onto the next road
       let guard = 3;

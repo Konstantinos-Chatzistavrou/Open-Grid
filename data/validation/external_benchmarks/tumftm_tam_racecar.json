@@ -1,0 +1,216 @@
+{
+  "source": "TUMFTM TAM__long_acc_control (Indy Autonomous Challenge / A2RL racecar longitudinal & brake-temp control)",
+  "url": "https://github.com/TUMFTM/TAM__long_acc_control",
+  "license": "Apache-2.0",
+  "upstream_sha256": {
+    "config/brake_temperature_controller_config.yml": "c452ff7a5ddddd72412a8ac7b3b2cc48c7b862bc596cd9047d032c31c4f865e6",
+    "config/dummy_engine_map.yml": "3aa3fd51812d9ed57a00ce8b45545be1a1da2ca4c97ed99bf1af092c0fc878bf",
+    "config/gear_shift_controller_config.yml": "dd9d090c4b190f2334538d4d3f8de734e3887642792a971a4efe0cabfacfc4b4",
+    "config/longitudinal_controller_config.yml": "b2fd68fa5625b48d0df8df4795c12f98ecb9c0cf3787138b888e08be11444bb7",
+    "config/vehicle_handler/DummyVehicle/vehicle_config.yaml": "52938b233f20e49e5d8175fd9a4005cabf306ff70e26fdae37f245a0285c0f43",
+    "config/vehicle_handler/DummyVehicle/tire_config.yaml": "3fa6dd539ef01ba46e28bbef821403aa2b64de31522efbc769eb76d1705fc02e"
+  },
+  "count": 6,
+  "configs": {
+    "brake_temperature_controller_config": {
+      "/core/control": {
+        "BrakeTemperatureControllerNode": {
+          "ros__parameters": {
+            "max_warm_up_brake_pressure_pa": 2000000.0,
+            "warm_up_disabled": "false",
+            "max_lap_warm_up": 5.0
+          }
+        }
+      }
+    },
+    "dummy_engine_map": {
+      "/core/control": {
+        "LongitudinalController": {
+          "ros__parameters": {
+            "EngineMap": {
+              "engine_map": "[0.0,  8.3, 16.6, 24.9, 33.2, 41.5, 49.8, 58.1, 66.4, 74.7, 82.9, 0.0, 24.7, 49.4, 74.1, 98.8, 123.5, 148.2, 173.0,",
+              "rpm_max": 7500.0,
+              "rpm_min": 500.0,
+              "rpm_num_values": 8.0,
+              "throttle_max": 1.0,
+              "throttle_min": 0.0,
+              "throttle_num_values": 11.0
+            }
+          }
+        }
+      }
+    },
+    "gear_shift_controller_config": {
+      "/core/control": {
+        "GearShiftControllerNode": {
+          "ros__parameters": {
+            "GSC_gear_omega_engine_min_table": {}
+          }
+        }
+      }
+    },
+    "longitudinal_controller_config": {
+      "/core/control": {
+        "LongitudinalController": {
+          "ros__parameters": {
+            "P_VDC_MinVelSlipCalc_mps": 7.0,
+            "DriveForceMax_N": 10000.0,
+            "DriveForceMin_N": -50000.0,
+            "tS_LongitudinalController": 0.01
+          }
+        }
+      }
+    },
+    "vehicle_config": {
+      "vehicle": {
+        "actuator": {
+          "brake_delay": 0.1,
+          "gear_delay": 0.1,
+          "steering_delay": 0.05,
+          "throttle_delay": 0.05
+        },
+        "aero": {
+          "air_density": 1.225,
+          "drag_coeff": 1.0,
+          "lift_coeff": -3.0,
+          "cross_track_area": 1.0,
+          "diff_cog_x": 0.0,
+          "diff_cog_y": 0.0,
+          "diff_cog_z": 0.0
+        },
+        "brake": {
+          "brake_bias_front": 0.6,
+          "disc_area": 0.0,
+          "disc_radius": 0.0,
+          "pad_area": 0.0,
+          "pad_mean_radius": 0.15,
+          "pad_number": 1.0,
+          "piston_diameter": 0.9,
+          "max_pressure": 800000.0,
+          "friction_coeff": 0.3,
+          "friction": {
+            "temperature": {},
+            "coefficient": {}
+          }
+        },
+        "dimension": {
+          "track_width_front": 1.7,
+          "track_width_rear": 1.6,
+          "wheelbase": 3.0,
+          "distance_to_front_axle": 1.5,
+          "cog_height": 0.3,
+          "length": 0.0,
+          "width": 0.0,
+          "height": 0.0
+        },
+        "drivetrain": {
+          "clutch_engagement_start": 190.0,
+          "clutch_max_torque_slope": 10.0,
+          "drivetrain_efficiency": 0.95,
+          "gear_ratios": {},
+          "transmission_ratio": 3.0
+        },
+        "engine": {
+          "rev_max": 940.0,
+          "rev_idle": 100.0,
+          "engine_map": {
+            "rpms": {},
+            "throttles": {},
+            "torques": {}
+          }
+        },
+        "inertia": {
+          "roll": 80.0,
+          "pitch": 500.0,
+          "yaw": 1000.0,
+          "engine": 2.0,
+          "wheel_front": 1.5,
+          "wheel_rear": 1.8
+        },
+        "steering": {
+          "min_angle": -0.5,
+          "max_angle": 0.5,
+          "max_rate": 0.0,
+          "ratio": 0.0
+        },
+        "mass": {
+          "total": 800.0,
+          "wheel_front": 15.0,
+          "wheel_rear": 15.0
+        },
+        "rolling_resistance": {
+          "coeff": 0.03
+        },
+        "planning_limits": {
+          "ax_machine_limits": {},
+          "ax_machine_limits_p2p_enabled": {},
+          "gg_exponent_ax_pos": 1.31,
+          "gg_exponent_ax_neg": 1.31,
+          "ax_min_scale": 1.0,
+          "ax_max_scale": 1.0,
+          "ay_scale": 1.0
+        }
+      }
+    },
+    "tire_config": {
+      "tires": {
+        "front_left": {
+          "radius": {
+            "radius_20mps": 0.3,
+            "velocity_scaling": {
+              "velocity": {},
+              "factor": {}
+            }
+          },
+          "setup": {
+            "camber": 0.0,
+            "caster": 0.0,
+            "toe": 0.0
+          }
+        },
+        "front_right": {
+          "radius": {
+            "radius_20mps": 0.3,
+            "velocity_scaling": {
+              "velocity": {},
+              "factor": {}
+            }
+          },
+          "setup": {
+            "camber": 0.0,
+            "caster": 0.0,
+            "toe": 0.0
+          }
+        },
+        "rear_left": {
+          "radius": {
+            "radius_20mps": 0.3,
+            "velocity_scaling": {
+              "velocity": {},
+              "factor": {}
+            }
+          },
+          "setup": {
+            "camber": 0.0,
+            "caster": 0.0,
+            "toe": 0.0
+          }
+        },
+        "rear_right": {
+          "radius": {
+            "radius_20mps": 0.3,
+            "velocity_scaling": {
+              "velocity": {},
+              "factor": {}
+            }
+          },
+          "setup": {
+            "camber": 0.0,
+            "caster": 0.0,
+            "toe": 0.0
+          }
+        }
+      }
+    }
+  }
+}

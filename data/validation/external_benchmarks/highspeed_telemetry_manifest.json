@@ -1,0 +1,66 @@
+{
+  "sources": {
+    "stanford_corvette_grandsport": {
+      "title": "2013 Targa Sixty-Six \u2014 1963 Corvette Grand Sport @ Palm Beach International Raceway",
+      "url": "https://purl.stanford.edu/yf219gg2055",
+      "upstream_sha256": "9cc8953f770e810e39fa27d0531938299037e351ee6ec678f6df50049ff9435d",
+      "total_samples_100hz": 11819,
+      "exported_20hz_csv": "stanford_corvette_grandsport_20hz.csv",
+      "peak_speed_mps": 30.48,
+      "peak_ay_g": 1.137
+    },
+    "vemo_highspeed_limit": {
+      "title": "KAUST VeMo High-Speed Racecar Limit Telemetry (data values only, zero AGPL code)",
+      "url": "https://github.com/aanslab-opensource/VeMo",
+      "license_note": "Validation-only telemetry extract; strictly excluded from UE 5.8 / runtime staging; zero AGPL source code in repo",
+      "upstream_sha256": "627a86b342958f802b7a4f2410ab716a7d0c7efa7b0d2b02d58ab38850a9fc41",
+      "total_samples_100hz": 31522,
+      "exported_20hz_csv": "vemo_highspeed_20hz_segment.csv",
+      "peak_speed_kph": 250.1,
+      "peak_ay_g": 2.361,
+      "peak_brake_g": 2.214,
+      "speed_ay_bins": [
+        {
+          "speed_kph_min": 0,
+          "speed_kph_max": 60,
+          "samples": 1650,
+          "peak_ay_g": 0.589,
+          "p95_ay_g": 0.298,
+          "peak_brake_g": 1.722,
+          "peak_accel_g": 1.007,
+          "peak_yaw_deg_s": 23.41
+        },
+        {
+          "speed_kph_min": 60,
+          "speed_kph_max": 120,
+          "samples": 9601,
+          "peak_ay_g": 2.096,
+          "p95_ay_g": 1.693,
+          "peak_brake_g": 1.77,
+          "peak_accel_g": 1.188,
+          "peak_yaw_deg_s": 56.27
+        },
+        {
+          "speed_kph_min": 120,
+          "speed_kph_max": 180,
+          "samples": 12494,
+          "peak_ay_g": 2.361,
+          "p95_ay_g": 1.746,
+          "peak_brake_g": 2.173,
+          "peak_accel_g": 1.126,
+          "peak_yaw_deg_s": 52.18
+        },
+        {
+          "speed_kph_min": 180,
+          "speed_kph_max": 260,
+          "samples": 7777,
+          "peak_ay_g": 2.274,
+          "p95_ay_g": 1.709,
+          "peak_brake_g": 2.214,
+          "peak_accel_g": 0.622,
+          "peak_yaw_deg_s": 27.86
+        }
+      ]
+    }
+  }
+}

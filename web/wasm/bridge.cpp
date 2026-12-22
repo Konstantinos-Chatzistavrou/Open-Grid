@@ -31,6 +31,7 @@
 #include "rs/route.hpp"
 #include "rs/setup.hpp"
 #include "rs/street_surface.hpp"
+#include "rs/ue5_bridge.hpp"
 #include "rs/upgrade_shop.hpp"
 #include "rs/weather.hpp"
 #include "rs/vehicle.hpp"
@@ -74,6 +75,8 @@ struct Car {
     std::unique_ptr<rs::Controls> controls;
     rs::CrewChiefEngine crew_chief;
     rs::PitStrategyEngine pit_engine;
+    rs::ue5::CockpitImmersionIntegrator cockpit_immersion;
+    std::array<double, 16> cockpit_buf{};
     rs::VehicleOutput out;
     rs::ChassisState cs;
     std::array<rs::WheelRay, 4> rays;
@@ -1073,6 +1076,27 @@ EMSCRIPTEN_KEEPALIVE const char* rs_crew_chief_eval(int id, double sim_time_s, d
     j["time_s"] = call.sim_time_s;
     g_json_ret = j.dump();
     return g_json_ret.c_str();
+}
+
+// PR-P23: Exact parity with UE 5.8 UOpenGridVehicleComponent::CockpitVisuals (rs::ue5::CockpitImmersionIntegrator).
+// Returns pointer to 16 doubles: [shakeX_cm, shakeY_cm, shakeZ_cm, shakePitch_deg, shakeRoll_deg,
+// rainNorm, rainFlow, wiperPhase, wiperPeriodS, wipersActive, roadWetnessRut, rainAudioGain,
+// wiperWetGain, wiperSqueakGain, dashWaterTempC, dashShiftLight].
+EMSCRIPTEN_KEEPALIVE double* rs_cockpit_immersion(int id, double dt, double rain_mm_per_hr, double max_water_mm) {
+    if (id < 0 || id >= static_cast<int>(g_cars.size())) return nullptr;
+    auto& c = *g_cars[static_cast<std::size_t>(id)];
+    const rs::ue5::UeCockpitImmersionState s = c.cockpit_immersion.step(c.out, c.cfg, dt, rain_mm_per_hr, max_water_mm);
+    c.cockpit_buf = {
+        s.shake_offset_cm.x, s.shake_offset_cm.y, s.shake_offset_cm.z,
+        static_cast<double>(s.shake_pitch_deg), static_cast<double>(s.shake_roll_deg),
+        static_cast<double>(s.rain_intensity_norm), static_cast<double>(s.windshield_rain_flow),
+        static_cast<double>(s.wiper_phase), static_cast<double>(s.wiper_period_s),
+        s.wipers_active ? 1.0 : 0.0, static_cast<double>(s.road_wetness_rut_mask),
+        static_cast<double>(s.rain_glass_audio_gain), static_cast<double>(s.wiper_wet_audio_gain),
+        static_cast<double>(s.wiper_squeak_audio_gain), static_cast<double>(s.dash_water_temp_c),
+        static_cast<double>(s.dash_shift_light),
+    };
+    return c.cockpit_buf.data();
 }
 
 }  // extern "C"
