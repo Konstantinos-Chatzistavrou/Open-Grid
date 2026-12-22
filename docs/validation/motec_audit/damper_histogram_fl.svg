@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="340" viewBox="0 0 760 340">
+<rect width="100%" height="100%" fill="#0d1117"/>
+<text x="58" y="26" fill="#f0f6fc" font-family="monospace" font-size="14" font-weight="bold">OpenGrid FL Damper Velocity Histogram (112 MoTeC Channels)</text>
+<line x1="58" y1="292" x2="736" y2="292" stroke="#30363d" stroke-width="1"/>
+<line x1="397.0" y1="42" x2="397.0" y2="292" stroke="#f0883e" stroke-dasharray="4,4" stroke-width="1.2"/>
+<rect x="60.0" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="87.1" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="114.2" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="141.4" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="168.5" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="195.6" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="222.7" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="249.8" y="291.9" width="23.1" height="0.1" fill="#58a6ff" rx="2"/>
+<rect x="277.0" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="304.1" y="292.0" width="23.1" height="0.0" fill="#58a6ff" rx="2"/>
+<rect x="331.2" y="290.8" width="23.1" height="1.2" fill="#58a6ff" rx="2"/>
+<rect x="358.3" y="263.0" width="23.1" height="29.0" fill="#58a6ff" rx="2"/>
+<rect x="385.4" y="50.0" width="23.1" height="242.0" fill="#3fb950" rx="2"/>
+<rect x="412.6" y="269.5" width="23.1" height="22.5" fill="#3fb950" rx="2"/>
+<rect x="439.7" y="289.4" width="23.1" height="2.6" fill="#3fb950" rx="2"/>
+<rect x="466.8" y="291.5" width="23.1" height="0.5" fill="#3fb950" rx="2"/>
+<rect x="493.9" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="521.0" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="548.2" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="575.3" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="602.4" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="629.5" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="656.6" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="683.8" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<rect x="710.9" y="292.0" width="23.1" height="0.0" fill="#3fb950" rx="2"/>
+<text x="58" y="326" fill="#8b949e" font-family="monospace" font-size="11">-250 mm/s (Rebound)</text>
+<text x="373.0" y="326" fill="#f0883e" font-family="monospace" font-size="11">0 mm/s</text>
+<text x="616" y="326" fill="#8b949e" font-family="monospace" font-size="11">+250 mm/s (Bump)</text>
+</svg>
