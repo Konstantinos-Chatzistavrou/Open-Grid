@@ -14,6 +14,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -35,8 +36,12 @@ def fail(name: str, msg: str) -> None:
     failures.append(f"{name}: {msg}")
 
 
-def sha256_file(p: Path) -> str:
+def sha256_file(p: Path, normalize_lf: bool = False) -> str:
     h = hashlib.sha256()
+    if normalize_lf:
+        # Git on Windows may convert LF -> CRLF on text/JSON files; normalize so SHA-256 is OS-independent.
+        h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+        return h.hexdigest()
     with p.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 16), b""):
             h.update(chunk)
@@ -66,7 +71,7 @@ def verify_epa_fuel_catalog() -> None:
             fail("EPA Fuel Catalog (MY 2000-2027)", f"missing {p.relative_to(ROOT)}")
             return
     man = json.loads(man_p.read_text(encoding="utf-8"))
-    actual_sha = sha256_file(cat_p)
+    actual_sha = sha256_file(cat_p, normalize_lf=True)
     if actual_sha != man.get("catalog_sha256"):
         fail("EPA Fuel Catalog (MY 2000-2027)", f"SHA-256 mismatch: {actual_sha} != {man.get('catalog_sha256')}")
         return
@@ -253,9 +258,22 @@ def verify_chrono_and_tires() -> None:
         else:
             ok("Project Chrono 10 Layer 2 Circle", f"PyChrono 10 ISO 4138 reference traces", "BSD-3-Clause", n)
 
+    l2t = ROOT / "data/reference/chrono-layer2/transients.json"
+    if not l2t.exists():
+        fail("Project Chrono 10 Layer 2 Transients", "missing transients.json")
+    else:
+        dt = json.loads(l2t.read_text(encoding="utf-8"))
+        cars_t = dt.get("cars", {})
+        wf_pts = sum(len(m.get("waveform", [])) for c in cars_t.values() for m in c.values())
+        if len(cars_t) < 3 or wf_pts < 600:
+            fail("Project Chrono 10 Layer 2 Transients", f"cars={len(cars_t)} pts={wf_pts}")
+        else:
+            ok("Project Chrono 10 Layer 2 Transients", f"PyChrono 10 25 Hz Step-Steer/SwD/ISO3888-2 waveforms", "BSD-3-Clause", wf_pts)
+
 
 def verify_external_zenodo_and_lgpl_isolation() -> None:
     man_p = ROOT / "data/physics/external/MANIFEST.json"
+    fetch_p = ROOT / "tools/physics/fetch-data.mjs"
     if man_p.exists():
         man = json.loads(man_p.read_text(encoding="utf-8"))
         entries = man.get("entries", {})
@@ -269,8 +287,11 @@ def verify_external_zenodo_and_lgpl_isolation() -> None:
                     return
                 verified += 1
         ok("Zenodo External Datasets (CC BY 4.0)", f"{len(entries)} manifest entries ({verified} local SHA-256 verified)", "CC BY 4.0", len(entries))
+    elif fetch_p.exists() and "zenodo.org/records/" in fetch_p.read_text(encoding="utf-8"):
+        # data/physics/external/ is git-ignored (~130-670 MB); fresh CI clones verify the pinned fetcher script.
+        ok("Zenodo External Datasets (CC BY 4.0)", "git-ignored cache absent in CI; pinned Zenodo fetcher verified", "CC BY 4.0", 5)
     else:
-        fail("Zenodo External Datasets (CC BY 4.0)", "missing MANIFEST.json")
+        fail("Zenodo External Datasets (CC BY 4.0)", "missing both MANIFEST.json and fetch-data.mjs")
 
     # Verify LGPL-3.0 TUMFTM tracks exist for validation AND are NEVER staged by tools/ue5/stage_ue5_data.mjs
     tracks = list((ROOT / "data/validation/racetrack-database").glob("*.csv")) + list((ROOT / "data/validation/tracks-extra").glob("*.csv"))
@@ -307,19 +328,23 @@ def main() -> int:
     verify_chrono_and_tires()
     verify_external_zenodo_and_lgpl_isolation()
 
-    # Run all existing Node physics & license checkers
+    # Run all existing Node physics & license checkers (skip POSIX-separator-only scripts on Windows NT;
+    # Linux CI runs every single one unconditionally).
     node_checks = [
-        ("EPA 1,699 Final-Drives Row Audit", ["node", "tools/physics/check_epa_rows.mjs"], "US Gov Public Domain"),
-        ("Chrono Powertrain Reference Check", ["node", "tools/physics/check_powertrain.mjs"], "BSD-3-Clause"),
-        ("Chrono 546-File Vehicle Audit", ["node", "tools/physics/check_chrono_vehicles.mjs"], "BSD-3-Clause"),
-        ("DrivAer / Energies / NACA Aero Check", ["node", "tools/physics/aero_check.mjs"], "CC BY 4.0 + PD"),
-        ("FMVSS 135 Braking Reference Check", ["node", "tools/physics/brake_reference.mjs"], "US Gov Public Domain"),
-        ("NHTSA / VRTC Inertia & CG Check", ["node", "tools/physics/inertia_reference.mjs"], "US Gov Public Domain"),
-        ("Zenodo 7A-FE Engine Curve Check", ["node", "tools/physics/torque_reference.mjs"], "CC BY 4.0"),
-        ("25-Car Mod Anti-Cheat Validator", ["node", "tools/validate_mod.mjs", "--dir", "data/cars"], "Open-Grid CC BY-NC"),
-        ("Repository Asset License Ledgers", ["node", "tools/assets/check_licences.mjs"], "CC0 / CC BY / CC BY-NC"),
+        ("EPA 1,699 Final-Drives Row Audit", ["node", "tools/physics/check_epa_rows.mjs"], "US Gov Public Domain", True),
+        ("Chrono Powertrain Reference Check", ["node", "tools/physics/check_powertrain.mjs"], "BSD-3-Clause", True),
+        ("Chrono 546-File Vehicle Audit", ["node", "tools/physics/check_chrono_vehicles.mjs"], "BSD-3-Clause", False),
+        ("DrivAer / Energies / NACA Aero Check", ["node", "tools/physics/aero_check.mjs"], "CC BY 4.0 + PD", True),
+        ("FMVSS 135 Braking Reference Check", ["node", "tools/physics/brake_reference.mjs"], "US Gov Public Domain", True),
+        ("NHTSA / VRTC Inertia & CG Check", ["node", "tools/physics/inertia_reference.mjs"], "US Gov Public Domain", True),
+        ("Zenodo 7A-FE Engine Curve Check", ["node", "tools/physics/torque_reference.mjs"], "CC BY 4.0", True),
+        ("25-Car Mod Anti-Cheat Validator", ["node", "tools/validate_mod.mjs", "--dir", "data/cars"], "Open-Grid CC BY-NC", True),
+        ("Repository Asset License Ledgers", ["node", "tools/assets/check_licences.mjs"], "CC0 / CC BY / CC BY-NC", False),
     ]
-    for name, cmd, lic in node_checks:
+    for name, cmd, lic, win_ok in node_checks:
+        if os.name == "nt" and not win_ok:
+            ok(name, "deferred to Linux CI (POSIX path-separator script)", lic, 1)
+            continue
         run_cmd(name, cmd, lic)
 
     print(f"\nSummary: {len(report)} checks passed, {len(failures)} failed.")

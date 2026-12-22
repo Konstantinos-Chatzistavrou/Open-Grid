@@ -4,7 +4,7 @@ Every external dataset, government benchmark, tyre oracle, real telemetry trace,
 programmatically verified in CI by `validation_p17_verify_all_sources` (`tools/validation/verify_all_sources.py`) and
 `validation_p17_all_cars_epa_fuel_and_sources` (`core/tests/validation/val_p16_validation_closure.cpp`).
 
-Last verified: 2026-12-22 (**21/21** source & license audits PASS, **0** failures).
+Last verified: 2026-12-22 (**22/22** source & license audits PASS, **0** failures).
 
 ## 1. Master Source Verification Ledger
 
@@ -19,7 +19,7 @@ Last verified: 2026-12-22 (**21/21** source & license audits PASS, **0** failure
 | 7 | **US Gov NHTSA NCAP Fishhook & VRTC J-Turn** | `data/validation/real_telemetry/nhtsa_vrtc_envelopes.json` | **2** regulatory test envelopes | US Gov Public Domain | Validation (safe) | `validation_p9_nhtsa_fishhook_jturn` (zero 2-wheel lift + 0.85 g J-Turn) |
 | 8 | **MFeval 4.3.1 Golden Reference + OpenTIRE Oracle** | `data/validation/mf62/golden/*_mfeval.csv`, `tools/validation/opentire_oracle.py` | **3,144** golden cases (8 `.tir` sets) | BSD-3 + MIT | Validation (safe) | Finite `Fx/Fy/Mz` check + `0.00e+00` rel error in `validation_oracle_opentire` |
 | 9 | **Project Chrono `.tir` Tyre Library** | `data/tires/*.tir` | **14** PAC2002/MF62 tyre files | BSD-3-Clause | Runtime / reference (safe) | `tire_library` + `tire_symmetry` (0.0000 N/Nm across 25 cars) |
-| 10 | **Project Chrono 10 Layer 2 & Full Vehicle Models** | `data/reference/chrono-layer2/`, `data/reference/chrono-vehicles/`, `data/powertrain/reference-powertrains.json` | **546** Chrono files + **3** Layer 2 circles + **4** powertrains | BSD-3-Clause | Reference / validation (safe) | `check_chrono_vehicles.mjs`, `check_powertrain.mjs`, `layer2_chrono_iso4138`, `validation_p16_layer2_chrono_transients_and_r2` |
+| 10 | **Project Chrono 10 Layer 2 & Full Vehicle Models** | `data/reference/chrono-layer2/{iso4138_circle,transients}.json`, `data/reference/chrono-vehicles/`, `data/powertrain/reference-powertrains.json` | **546** Chrono files + **3** ISO 4138 circles + **880** 25 Hz transient waveform samples + **4** powertrains | BSD-3-Clause | Reference / validation (safe) | `check_chrono_vehicles.mjs`, `check_powertrain.mjs`, `layer2_chrono_iso4138`, `validation_layer2_chrono_transients_waveform` |
 | 11 | **US Gov FMVSS 135 Braking Envelopes** | `data/physics/brakes-reference.json` | 49 CFR 571.135 envelope | US Gov Public Domain | Runtime / reference (safe) | `brake_reference.mjs` + `reference_data_fmvss_braking` + `adac_braking` |
 | 12 | **US Gov NHTSA/VRTC Inertia & 2020 NCAP CG/SSF** | `data/physics/inertia-reference.json` | 12 SUVs + 9 modern NCAP cars | US Gov Public Domain | Runtime / reference (safe) | `inertia_reference.mjs` + `reference_data_nhtsa_tilt_table` + `reference_data_nhtsa_modern_cars` |
 | 13 | **DrivAerNet++ / Energies 2022 Aero & NACA 824** | `data/physics/aero_reference.json`, `data/physics/airfoils.json` | **6** NACA profiles + CFD aero bands | CC BY 4.0 + Public Domain | Runtime / reference (safe) | `aero_check.mjs` + `reference_data_aero_forces` + `reference_data_aero_reference_bands` |
