@@ -17,6 +17,7 @@ import { attribute, instancedBufferAttribute, instanceIndex, hash, uv, float, ve
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
+import { cityNight, lampNight } from './cityNight';
 import { HiFiStreetDressing } from './hifiProps';
 import { HiFiNature, isPhotoTreeSlot } from './hifiNature';
 import { instanceSlots } from '../instancing';
@@ -408,11 +409,11 @@ function sparkGeo() {
 
 // ---- materials ----------------------------------------------------------------------------------------------------------------------
 
-function litMaterial(glowGain: number, rough = 0.75, metal = 0.05, tint?: any) {
+function litMaterial(glowGain: number, rough = 0.75, metal = 0.05, tint?: any, always = false) {
   const m = new THREE.MeshStandardNodeMaterial();
   const col = attribute('color', 'vec3'), glow = attribute('glow', 'float');
   m.colorNode = tint ? col.mul(tint) : col;
-  m.emissiveNode = col.mul(glow).mul(glowGain);
+  m.emissiveNode = always ? col.mul(glow).mul(glowGain) : col.mul(glow).mul(glowGain).mul(mix(0.15, 1, cityNight));
   m.roughness = rough; m.metalness = metal;
   return m;
 }
@@ -428,7 +429,7 @@ function lampFixtureMaterial() {
   const dist = positionView.z.negate();
   const distantGain = mix(float(2.4), float(1.18), smoothstep(28.0, 115.0, dist));
   m.colorNode = col;
-  m.emissiveNode = col.mul(glow).mul(distantGain);
+  m.emissiveNode = col.mul(glow).mul(distantGain).mul(lampNight);
   m.roughness = 0.45; m.metalness = 0.35;
   return m;
 }
@@ -452,7 +453,7 @@ function treeMaterial() {
   const leafShade = mix(0.24, 1.38, leafClump);
   m.colorNode = col.mul(speciesTint).mul(leafShade);
   // Warm amber streetlight subsurface translucency on the outer leaf tips of the lower boughs
-  m.emissiveNode = vec3(1.0, 0.66, 0.30).mul(col).mul(subsurf).mul(leafClump).mul(1.85);
+  m.emissiveNode = vec3(1.0, 0.66, 0.30).mul(col).mul(subsurf).mul(leafClump).mul(1.85).mul(lampNight);
   m.roughness = 0.86;
   m.metalness = 0.02;
   const dfadeTree = float(1).sub(smoothstep(18.0, 52.0, positionView.z.negate()));
@@ -479,7 +480,7 @@ function lampPoolMaterial() {
   const fall = float(1).sub(smoothstep(0.0, 1.0, r)).pow(2.4);
   const dist = positionView.z.negate();
   const far = float(1).sub(smoothstep(120, 260, dist));
-  m.colorNode = vec3(1.0, 0.66, 0.34).mul(fall).mul(far).mul(0.48);
+  m.colorNode = vec3(1.0, 0.66, 0.34).mul(fall).mul(far).mul(0.48).mul(lampNight);
   m.opacityNode = float(1);
   m.transparent = true; m.blending = THREE.AdditiveBlending; m.depthWrite = false; m.fog = false;
   m.polygonOffset = true; m.polygonOffsetFactor = -4; m.polygonOffsetUnits = -4;
@@ -505,7 +506,7 @@ function lampBeamMaterial() {
   const nearFade = smoothstep(2.5, 9.5, dist);
   const farFade = float(1).sub(smoothstep(130, 270, dist));
   const beam = coneBody.add(headHalo).mul(edge).mul(nearFade).mul(farFade).mul(0.19);
-  m.colorNode = vec3(1.0, 0.74, 0.44).mul(beam);
+  m.colorNode = vec3(1.0, 0.74, 0.44).mul(beam).mul(lampNight);
   m.opacityNode = float(1);
   m.transparent = true;
   m.blending = THREE.AdditiveBlending;
@@ -779,7 +780,7 @@ export class NycProps {
 
     // Electric & metallic collision sparks (for sheared poles & storefronts)
     const SPARK_CAP = 320;
-    this.sparkMesh = new THREE.InstancedMesh(sparkGeo(), litMaterial(6.5, 0.2, 0.5), instanceSlots(SPARK_CAP));
+    this.sparkMesh = new THREE.InstancedMesh(sparkGeo(), litMaterial(6.5, 0.2, 0.5, undefined, true), instanceSlots(SPARK_CAP));
     this.sparkMesh.instanceMatrix.array.fill(0);
     this.sparkMesh.count = 1;
     this.sparkMesh.frustumCulled = false;
@@ -843,7 +844,7 @@ export class NycProps {
       if (s.pend >= 0) {
         s.id = s.pend; s.pend = -1; s.base = s.pbase; s.curRange = s.prange;
         s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.updateMatrixWorld(true); s.light.color.copy(s.pc); s.light.distance = s.curRange;
-        s.target = 1; s.cur = 1; s.light.intensity = s.base;
+        s.target = 1; s.cur = 1; s.light.intensity = s.base * lampNight.value;
       }
     }
   }
@@ -1646,7 +1647,7 @@ export class NycProps {
       } else if (s.id >= 0 && s.target === 0 && s.cur < 0.025) s.id = -1;
       const k = s.target > s.cur ? kIn : kOut;
       s.cur += (s.target - s.cur) * k;
-      s.light.intensity = s.cur < 0.01 ? 0 : s.base * s.cur;
+      s.light.intensity = s.cur < 0.01 ? 0 : s.base * s.cur * lampNight.value;
       s.light.distance = s.cur < 0.01 ? 0.01 : s.curRange * this.rangeScale;   // uses curRange so pending swap never snaps active light radius!
     }
   }

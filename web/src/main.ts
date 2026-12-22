@@ -94,6 +94,7 @@ import { updateGoldenWind } from './scene/goldenLine/materials';
 import { updateGoldenWater } from './scene/goldenLine/water';
 import { createGoldenBirds, type GoldenBirdsHandle } from './scene/goldenLine/birds';
 import { createGoldenGrass, type GoldenGrassHandle } from './scene/goldenLine/grass';
+import { setCityNight } from './scene/nyc/cityNight';
 import { CityLandmarks } from './scene/nyc/cityLandmarks';
 import { CityTraffic } from './cityTraffic';
 import { CityPeople } from './cityPeople';
@@ -474,6 +475,7 @@ async function main() {
   let specClass = false;
   let sanctionedMode = false;
   const timeOverrideParam = params.get('time');
+  let envMood = 1;   // sky mood the city reflections were captured at (atmosphere.ts nightFactor)
   let goldenBirds: GoldenBirdsHandle | null = null;
   let goldenGrass: GoldenGrassHandle | null = null;
   let cityLandmarks: CityLandmarks | null = null;
@@ -4713,6 +4715,19 @@ async function main() {
           rimLight,
           timeOverride: timeOverrideParam,
         });
+        const mood = nyc.atmosphere?.golden.nightFactor ?? 1;
+        setCityNight(mood, worldClock.weather === 'rain');
+        // the city's reflections were captured once at load: take them again when the light has changed a lot
+        if (!potato && Math.abs(mood - envMood) > 0.17) {
+          envMood = mood;
+          const old = scene.environment, at = new THREE.Vector3(pos.x, pos.y + 2, pos.z), hidden = visual.root.visible;
+          kitSky?.setTimeOfDay(worldClock.hour, cityInfo.id);
+          visual.root.visible = false;
+          const cap = () => pmrem.fromScene(scene, 0.02, 0.5, 400, { size: 256, position: at }).texture;
+          scene.environment = kitSky ? kitSky.during(cap) : cap();
+          visual.root.visible = hidden;
+          old?.dispose();
+        }
         goldenBirds?.update(frame, camera, nyc.atmosphere?.golden.nightFactor ?? 1, worldClock.weather === 'rain');
         goldenGrass?.update(
           camera.position.x,

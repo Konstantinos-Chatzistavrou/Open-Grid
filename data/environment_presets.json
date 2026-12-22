@@ -5,9 +5,9 @@
     {
       "name": "day",
       "t": 0.0,
-      "sunElevation": 32.0,
-      "sunIntensity": 3.1,
-      "hemiIntensity": 0.72,
+      "sunElevation": 44.0,
+      "sunIntensity": 3.6,
+      "hemiIntensity": 1.25,
       "fogDensity": 0.0,
       "valleyDensity": 0.0,
       "cloudAmount": 0.42,
