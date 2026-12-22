@@ -257,22 +257,16 @@ def strip_textures(src, dst):
 def build_variants(car_id, raw_glb):
     """the lighter copies of this car that ship (_lod1, _traffic) must show the same shape as the hero"""
     done = []
-    for suffix, args in (("lod1", ["-si", f"{min(0.4, 31000 / max(1, glb_tris(raw_glb))):.3f}", "-kn", "-km", "-vtf"]), ("traffic", ["-si", "0.045", "-sa"])):
+    for suffix in ("lod1", "traffic"):
         out = os.path.join(OUT_GLB_DIR, f"{car_id}_{suffix}.glb")
         if not os.path.exists(out):
             continue
-        src = raw_glb
         if suffix == "traffic":
             src = raw_glb.replace("_raw.glb", "_flat.glb"); strip_textures(raw_glb, src)
-        if suffix == "traffic":
-            subprocess.run([find_gltfpack(), "-i", src, "-o", out, "-cc"] + args, check=True)
-        else:                      # the npm gltfpack has no BasisU encoder: textures go through gltf-transform + KTX-Software
-            gt, t = find_gltf_transform(), [raw_glb.replace("_raw.glb", f"_l{i}.glb") for i in range(4)]
-            env = {**os.environ, "PATH": ktx_dir() + os.pathsep + os.environ["PATH"]}
-            subprocess.run([find_gltfpack(), "-i", src, "-o", t[0]] + args, check=True)
-            subprocess.run(gt + ["resize", t[0], t[1], "--width", "512", "--height", "512"], check=True)
-            subprocess.run(gt + ["etc1s", t[1], t[2]], check=True, env=env)
-            subprocess.run(gt + ["meshopt", t[2], out, "--level", "high"], check=True)
+            subprocess.run([find_gltfpack(), "-i", src, "-o", out, "-cc", "-si", "0.045", "-sa"], check=True)
+        else:
+            import light_model
+            light_model.lod1(car_id)
         done.append(suffix)
     return done
 
