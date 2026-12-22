@@ -46,7 +46,7 @@
 
 ### 🎮 [PLAY OPEN GRID IN YOUR BROWSER ON ITCH.IO](https://konstantinos-ch.itch.io/open-grid)
 
-> **Open-Grid is an open-source (`Apache-2.0`) 400 Hz C++20 vehicle physics core — unified modal tyre belt, 4×4 brush contact patch, 5-node WLF thermals, 3D hardpoint kinematics, and 112-channel MoTeC `.ld` telemetry — zero heap allocations, `0.16 ms` for 8 cars, verified on every push by 213 automated tests against Project Chrono 10, MFeval 4.3.1, real telemetry, and 27,077 US EPA vehicles.**
+> **Open-Grid is an open-source (`Apache-2.0`) 400 Hz C++20 vehicle physics core, unified modal tyre belt, 4×4 brush contact patch, 5-node WLF thermals, 3D hardpoint kinematics, and 112-channel MoTeC `.ld` telemetry, zero heap allocations, `0.16 ms` for 8 cars, verified on every push by 213+ automated tests against Project Chrono 10, MFeval 4.3.1, real telemetry, and 27,077 US EPA vehicles.**
 
 <p align="center">
   <em>Engine-independent <strong>C++20 physics core (<code>core/</code>)</strong> targeting <strong>Unreal Engine 5.8</strong> natively, with a playable <strong>WebGPU + WebAssembly</strong> browser client (<code>web/</code>) and a <strong>free Cloudflare Workers + D1</strong> competitive online network (<code>cloud/</code>).</em>
