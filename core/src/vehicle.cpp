@@ -187,6 +187,9 @@ void Vehicle::reset_motion(double v, int gear) {
         damper_oil_temp_c_[w] = 45.0;
         pad_temp_c_[w] = std::max(45.0, cfg_.brake_thermal.start_temp_c * 0.80);
         pad_knockback_mm_[w] = 0.0;
+        disc_skin_temp_c_[w] = cfg_.brake_thermal.start_temp_c;
+        brake_glaze_[w] = 0.0;
+        prev_ring_fz_[w] = 0.0;
     }
     ebd_rear_scale_ = 1.0;
     prev_ay_mps2_ = 0.0;
@@ -1205,7 +1208,10 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         }
         tire_condition_[w].rib_contact_shares = c.rib_contact_shares;
         tire_condition_[w].enveloping_slope_tan = c.enveloping_slope_tan;
-        tire_condition_[w].brake_disc_temp_c = disc_temp_[w];
+        tire_condition_[w].rim_thermal_node_enabled = chassis_dyn_.rim_thermal_node_enabled;
+        tire_condition_[w].brake_disc_temp_c = chassis_dyn_.brake_4node_skin_enabled
+                                             ? (0.35 * disc_skin_temp_c_[w] + 0.65 * disc_temp_[w])
+                                             : disc_temp_[w];
         // grip_factor() already incorporates thermal window, greasiness, wear cliff, zone health (blister/grain/flat-spot/
         // sidewall damage/marbles) and sidewall rollover; flat_spot_grip_factor() adds the once-per-rev glazed dip.
         k.mu = cfg_.grip_for_surface(c.surface) * clamp(c.surface_mu_mult, 0.12, 1.25)
@@ -1570,7 +1576,11 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
     last_gear_ = input_.gear;
     const double clutch_base_before_launch = din.clutch;
     const double throttle_after_shift = din.throttle;
-    if (!disc_init_) { disc_temp_.fill(cfg_.brake_thermal.start_temp_c); disc_init_ = true; }
+    if (!disc_init_) {
+        disc_temp_.fill(cfg_.brake_thermal.start_temp_c);
+        disc_skin_temp_c_.fill(cfg_.brake_thermal.start_temp_c);
+        disc_init_ = true;
+    }
     for (int w = 0; w < 4; ++w) din.pad_mu[w] = brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type);
     bool missed_this_tick = false;
     double max_clunk_this_tick = 0.0;
@@ -1618,10 +1628,22 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             // Implicit relaxation preserves exact static friction hold at v_x = 0 (zero hill-hold creep),
             // while comb_slip_reg prevents zero-slip singularities in soil traction.
             const double abs_vx = std::abs(k.vx);
+            const RigidRing6DOF& rr = tire_condition_[w].rigid_ring;
+            const bool use_rr6 = chassis_dyn_.rigid_ring_6dof_enabled;
             double v_sx = drivetrain_.wheel_omega[w] * k.re - k.vx;
+            double v_sy_eff = k.vy;
+            double gamma_eff = k.gamma;
+            if (use_rr6) {
+                // Closed-loop MF-Swift 6-DOF passive belt contact-patch velocity & dynamic camber/yaw compliance:
+                // Forward belt translation (+vx_mps) moves with the ground (reduces v_sx); belt spin (+omega_rads) adds to wheel_omega.
+                v_sx += clamp(rr.omega_rads * k.re - rr.vx_mps, -6.0, 6.0);
+                v_sy_eff += clamp(rr.vy_mps, -4.0, 4.0);
+                gamma_eff = clamp(k.gamma + rr.gamma_rad, -0.40, 0.40);
+            }
             kappa_[w] = (kappa_[w] + h * v_sx / k.sigma_x) / (1.0 + h * abs_vx / k.sigma_x);
-            tan_alpha_[w] = (tan_alpha_[w] + h * (-k.vy) / k.sigma_y) / (1.0 + h * abs_vx / k.sigma_y);
-            const double comb_slip_reg = std::sqrt(kappa_[w] * kappa_[w] + tan_alpha_[w] * tan_alpha_[w] + 1.0e-6);
+            tan_alpha_[w] = (tan_alpha_[w] + h * (-v_sy_eff) / k.sigma_y) / (1.0 + h * abs_vx / k.sigma_y);
+            const double tan_alpha_eval = use_rr6 ? (tan_alpha_[w] + clamp(rr.psi_rad, -0.06, 0.06)) : tan_alpha_[w];
+            const double comb_slip_reg = std::sqrt(kappa_[w] * kappa_[w] + tan_alpha_eval * tan_alpha_eval + 1.0e-6);
             // Exact implicit-Euler wheel-spin/relaxation Jacobian:
             //   dT_tyre/domega = -r * (K_x) * (h * r / (sigma_x + h * |v_x|))
             // Active strictly in the near-standstill band (|v_x| < 0.35 m/s, |omega| < 1.5 rad/s) to suppress
@@ -1636,7 +1658,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 din.wheel_slip_stiffness_nm_per_rads[w] = 0.0;
             }
             TireOperating op;
-            op.slip_speed = rs::det::hypot(v_sx, k.vy);           // contact patch sliding speed
+            op.slip_speed = rs::det::hypot(v_sx, v_sy_eff);       // contact patch sliding speed
             op.dpi = tire_condition_[w].dpi(tp);              // hot inflation pressure vs. nominal
             op.phi = -yaw_rate / std::max(abs_vx, 0.5);       // turn slip: patch spin / rolling speed
             op.enable_mf62_hybrid = tire_zones_enabled;
@@ -1648,7 +1670,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             op.wheel_angle_rad = wheel_angle_[w];
             op.condition = &tire_condition_[w];
             op.patch = contacts[w].patch_profile.has_height_map ? &contacts[w].patch_profile : nullptr;
-            TireForces f = magic_formula(tp, kappa_[w], tan_alpha_[w], k.load, k.mu, k.gamma, op);
+            TireForces f = magic_formula(tp, kappa_[w], tan_alpha_eval, k.load, k.mu, gamma_eff, op);
             tire_condition_[w].contact_patch_length_m = f.contact_patch_length_m;
             // Bekker-Wong deformable off-road soil terramechanics (gravel, grass, dirt, mud, snow):
             // computes sinkage, compaction + bulldozing drag, and Janosi-Hanamoto shear traction cap.
@@ -1691,6 +1713,16 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             } else {
                 tire_condition_[w].update(slip_power, k.load, rs::det::hypot(k.vx, k.vy), h, &tp);
             }
+            if (use_rr6) {
+                const double fz_dyn = (prev_ring_fz_[w] > 1.0)
+                                    ? clamp((k.load - prev_ring_fz_[w]) + k.load * contacts[w].enveloping_slope_tan * 0.45,
+                                            -4500.0, 4500.0)
+                                    : 0.0;
+                tire_condition_[w].step_rigid_ring_6dof(f.fx, f.fy, fz_dyn, f.mx, f.mz, k.re, h, &tp);
+                prev_ring_fz_[w] = k.load;
+            } else {
+                prev_ring_fz_[w] = k.load;
+            }
             if (puncture_deflate_[w] > 1e-4) [[unlikely]] {
                 tire_condition_[w].pressure_kpa = lerp(tire_condition_[w].pressure_kpa, 25.0, puncture_deflate_[w]);
             }
@@ -1714,7 +1746,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                     }
                 }
             }
-            tyre_t[w] = -f.fx * k.re;                                // road pushes back on the wheel
+            tyre_t[w] = use_rr6 ? tire_condition_[w].rigid_ring.rim_torque_y_nm : (-f.fx * k.re); // road/belt pushes back on wheel rim
             double c_rr = rolling_resistance_coeff(tp, k.vx, op.dpi) * (1.0 + 3.5 * puncture_deflate_[w]);
             roll_t[w] = (c_rr * k.load + soil_drag_n) * k.re;
         }
@@ -1755,7 +1787,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
             // Pad knock-back dead-travel attenuation: lateral curb/hub impact pushes piston back slightly;
             // hydraulic fluid pumps piston back out during initial pedal press (~40-80 ms bite delay).
             double knockback_scale = 1.0;
-            if (chassis_dyn_.brake_3node_enabled && pad_knockback_mm_[w] > 1e-4) {
+            if ((chassis_dyn_.brake_3node_enabled || chassis_dyn_.brake_4node_skin_enabled) && pad_knockback_mm_[w] > 1e-4) {
                 knockback_scale = clamp(1.0 - pad_knockback_mm_[w] / 0.65, 0.15, 1.0);
                 if (input_.brake > 0.12) {
                     pad_knockback_mm_[w] = std::max(0.0, pad_knockback_mm_[w] - h * 7.5 * input_.brake);
@@ -1835,13 +1867,49 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                               + disc_emissivity * 5.670e-8 * area * (tk * tk * tk * tk - ta * ta * ta * ta);
             const double wet_bite_scale = 1.0 - 0.34 * brake_water_film_[w];
             const double fluid_amb_c = (atmosphere_.enabled ? (atmosphere_.ambient_air_c + 15.0) : 40.0) + wake_brake_hot_c;
-            if (chassis_dyn_.brake_3node_enabled) {
+            if (chassis_dyn_.brake_4node_skin_enabled) {
+                // 4-Node Brake Thermal Network: 0.5 mm Rubbing Surface Skin (~150 ms flash) + Bulk Rotor Core + Pad + Caliper Fluid.
+                // Captures rapid initial bite ramp-up on cold Carbon-Ceramic/Carbon-Carbon discs and transient high-temp skin glazing.
+                const double c_skin = std::max(140.0, 0.075 * cap);
+                const double g_skin_core = (bt.disc_type == BrakeDiscType::CarbonCarbon) ? 2100.0
+                                         : (bt.disc_type == BrakeDiscType::CarbonCeramic ? 1250.0 : 1600.0);
+                const double ts_k = disc_skin_temp_c_[w] + 273.15;
+                const double q_skin = 0.934 * heat;
+                const double q_pad = 0.066 * heat;
+                const double q_sc_brake = g_skin_core * (disc_skin_temp_c_[w] - disc_temp_[w]);
+                const double q_sp_brake = 22.0 * (disc_skin_temp_c_[w] - pad_temp_c_[w]);
+                const double cool_skin = 0.35 * (bt.cooling_base + bt.cooling_per_mps * v_car * wake_brake_cool) * (disc_skin_temp_c_[w] - amb_brake_c)
+                                       + q_spray_quench
+                                       + disc_emissivity * 5.670e-8 * area * (ts_k * ts_k * ts_k * ts_k - ta * ta * ta * ta);
+                const double cool_core = 0.65 * (bt.cooling_base + bt.cooling_per_mps * v_car * wake_brake_cool) * (disc_temp_[w] - amb_brake_c);
+                const double q_pad_cool = (2.8 + 0.12 * v_car * wake_brake_cool) * (pad_temp_c_[w] - amb_brake_c);
+                disc_skin_temp_c_[w] = clamp(disc_skin_temp_c_[w] + h * (q_skin - cool_skin - q_sc_brake - q_sp_brake) / c_skin, -20.0, 1350.0);
+                disc_temp_[w] = clamp(disc_temp_[w] + h * (q_sc_brake - cool_core) / cap, -20.0, 1100.0);
+                pad_temp_c_[w] = clamp(pad_temp_c_[w] + h * (q_pad + q_sp_brake - q_pad_cool) / 380.0, -20.0, 980.0);
+                // Transient late-stint pad/rotor glazing when rubbing skin exceeds compound glaze ceiling
+                const double t_glaze = (bt.disc_type == BrakeDiscType::CarbonCarbon) ? 1050.0
+                                     : (bt.disc_type == BrakeDiscType::CarbonCeramic ? 880.0 : 680.0);
+                if (disc_skin_temp_c_[w] > t_glaze && heat > 8000.0) {
+                    const double glaze_rate = 0.045 * clamp((disc_skin_temp_c_[w] - t_glaze) / 150.0, 0.1, 2.5);
+                    brake_glaze_[w] = clamp(brake_glaze_[w] + glaze_rate * h, 0.0, 1.0);
+                } else if (heat > 5000.0 && disc_skin_temp_c_[w] < t_glaze - 80.0 && brake_glaze_[w] > 0.0) {
+                    // Clean moderate braking gradually de-glazes the pad friction transfer layer
+                    brake_glaze_[w] = std::max(0.0, brake_glaze_[w] - 0.015 * h);
+                }
+                const double t_iface = 0.55 * disc_skin_temp_c_[w] + 0.45 * pad_temp_c_[w];
+                const double glaze_scale = 1.0 - 0.14 * brake_glaze_[w];
+                din.pad_mu[w] = brake_pad_mu_double_exp(t_iface, bt.disc_type) * wet_bite_scale * glaze_scale;
+                const double d_fluid = 0.038 * std::max(0.0, pad_temp_c_[w] - fluid_temp_[w])
+                                     - (0.012 + 0.0015 * v_car * wake_brake_cool) * (fluid_temp_[w] - fluid_amb_c);
+                fluid_temp_[w] = clamp(fluid_temp_[w] + h * d_fluid, -10.0, 360.0);
+            } else if (chassis_dyn_.brake_3node_enabled) {
                 // Explicit 3-node thermal network (93.4% rotor / 6.6% pad friction heat partition -> caliper fluid):
                 const double q_rotor = 0.934 * heat;
                 const double q_pad = 0.066 * heat;
                 const double q_rp = 18.0 * (disc_temp_[w] - pad_temp_c_[w]); // rotor-to-pad conductive/radiative exchange
                 const double q_pad_cool = (2.8 + 0.12 * v_car * wake_brake_cool) * (pad_temp_c_[w] - amb_brake_c);
                 disc_temp_[w] = clamp(disc_temp_[w] + h * (q_rotor - cool - q_rp) / cap, -20.0, 1100.0);
+                disc_skin_temp_c_[w] = disc_temp_[w];
                 pad_temp_c_[w] = clamp(pad_temp_c_[w] + h * (q_pad + q_rp - q_pad_cool) / 380.0, -20.0, 950.0);
                 din.pad_mu[w] = brake_pad_mu_double_exp(pad_temp_c_[w], bt.disc_type) * wet_bite_scale;
                 // Fluid receives heat directly from the pad backing plate (more realistic thermal lag than raw disc!)
@@ -1850,6 +1918,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                 fluid_temp_[w] = clamp(fluid_temp_[w] + h * d_fluid, -10.0, 360.0);
             } else {
                 disc_temp_[w] = clamp(disc_temp_[w] + h * (heat - cool) / cap, -20.0, 1100.0);
+                disc_skin_temp_c_[w] = disc_temp_[w];
                 din.pad_mu[w] = brake_pad_mu(disc_temp_[w], bt.disc_type) * wet_bite_scale;
                 // Caliper DOT 4 brake fluid heat soak from hot rotor through pad + convective airflow cooling
                 const double d_fluid = 0.025 * std::max(0.0, disc_temp_[w] - fluid_temp_[w])
@@ -1886,11 +1955,21 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         wo.slip_angle = rs::det::atan(tan_alpha_[w]);
         wo.condition = tire_condition_[w];
         wo.brake_temp_c = disc_temp_[w];
+        wo.brake_skin_temp_c = disc_skin_temp_c_[w];
+        wo.brake_glaze_factor = brake_glaze_[w];
         wo.brake_pad_temp_c = pad_temp_c_[w];
         wo.pad_knockback_mm = pad_knockback_mm_[w];
-        wo.brake_mu = (chassis_dyn_.brake_3node_enabled
-                      ? brake_pad_mu_double_exp(pad_temp_c_[w], cfg_.brake_thermal.disc_type)
-                      : brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type))
+        wo.rim_temp_c = tire_condition_[w].rim_temp_c;
+        wo.belt_torsion_rad = tire_condition_[w].rigid_ring.active ? tire_condition_[w].rigid_ring.theta_rad : tire_condition_[w].belt_torsion_rad;
+        wo.belt_lateral_m = tire_condition_[w].rigid_ring.active ? tire_condition_[w].rigid_ring.y_m : tire_condition_[w].belt_lateral_m;
+        wo.belt_yaw_rad = tire_condition_[w].rigid_ring.psi_rad;
+        wo.belt_vertical_m = tire_condition_[w].rigid_ring.z_m;
+        wo.brake_mu = (chassis_dyn_.brake_4node_skin_enabled
+                      ? (brake_pad_mu_double_exp(0.55 * disc_skin_temp_c_[w] + 0.45 * pad_temp_c_[w], cfg_.brake_thermal.disc_type)
+                         * (1.0 - 0.14 * brake_glaze_[w]))
+                      : (chassis_dyn_.brake_3node_enabled
+                         ? brake_pad_mu_double_exp(pad_temp_c_[w], cfg_.brake_thermal.disc_type)
+                         : brake_pad_mu(disc_temp_[w], cfg_.brake_thermal.disc_type)))
                     * (1.0 - 0.34 * brake_water_film_[w]);
         wo.brake_fluid_temp_c = fluid_temp_[w];
         wo.brake_pad_wear = pad_wear_[w];
@@ -1967,7 +2046,7 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
         wo.rim_strike_force_n = tire_condition_[w].rim_strike_force_n;
         wo.carcass_hysteresis_w = tire_condition_[w].carcass_hysteresis_w;
         // PR-P5 Pad Knock-Back: severe kerb/hub lateral impact flexes the wheel bearing & knocks brake pads back
-        if (chassis_dyn_.brake_3node_enabled && input_.brake < 0.08) {
+        if ((chassis_dyn_.brake_3node_enabled || chassis_dyn_.brake_4node_skin_enabled) && input_.brake < 0.08) {
             const double kerb_imp = (wo.rim_strike_force_n > 350.0 ? clamp(wo.rim_strike_force_n / 3500.0, 0.0, 0.60) : 0.0)
                                   + (wo.kerb_load_ratio > 0.30 && std::abs(fy) > 2200.0 ? 0.32 * wo.kerb_load_ratio : 0.0);
             if (kerb_imp > 0.01) {
@@ -2024,9 +2103,17 @@ VehicleOutput Vehicle::update(const ChassisState& s, const std::array<WheelConta
                     const double r_patch = 0.67 * std::sqrt(half_a * half_b);
                     tau_park_scrub = -k.mu * k.load * r_patch * (v_park_blend * v_park_blend) * rs::det::tanh(steer_rate / 0.12);
                 }
-                out.steer_torque += tau_align + tau_scrub_fx + tau_mx + tau_kpi_jack + tau_park_scrub + flat_thump;
+                const double belt_ffb = chassis_dyn_.rigid_ring_6dof_enabled
+                                      ? (tire_condition_[w].rigid_ring.ffb_ring_torque_nm
+                                         - side_sign * tire_condition_[w].rigid_ring.ffb_curb_kick_nm)
+                                      : 0.0;
+                out.steer_torque += tau_align + tau_scrub_fx + tau_mx + tau_kpi_jack + tau_park_scrub + flat_thump + belt_ffb;
             } else {
-                out.steer_torque += (mz - fy * trail) * k.ffb_hydro_scale + flat_thump
+                const double belt_ffb = chassis_dyn_.rigid_ring_6dof_enabled
+                                      ? (tire_condition_[w].rigid_ring.ffb_ring_torque_nm
+                                         - side_sign * tire_condition_[w].rigid_ring.ffb_curb_kick_nm)
+                                      : 0.0;
+                out.steer_torque += (mz - fy * trail) * k.ffb_hydro_scale + flat_thump + belt_ffb
                                   - side_sign * puddle_drag_fx * scrub;
             }
         }
