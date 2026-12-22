@@ -31,6 +31,10 @@ const styleDims = uniform(new THREE.Vector4(1, 1, 1, 1));
 /** x share of buildings with wrought-iron balconies, y with wooden shutters, z plaster (smooth render instead of stone
  *  joints on non-brick walls), w Paris-style balcony bands (continuous along the 2nd and 5th floors only) */
 const styleDeco = uniform(new THREE.Vector4(0, 0, 0, 0));
+/** x 1 = the walls take their material and colour from the city's own palette (tools/nyc/buildings.py CITY_PALETTES, baked per
+ *  building), 0 = New York's original rule (brick by building type and age); y = green/red share under which a dark wall is brick
+ *  (London's yellow stock brick is far less red than the rest) */
+const styleWall = uniform(new THREE.Vector2(0, 0.8));
 const shutterCol = uniform(new THREE.Color(0.2, 0.26, 0.2));
 type CityStyle = [dims: [number, number, number, number], deco: [number, number, number, number], shutter: [number, number, number]];
 const CITY_STYLES: Record<string, CityStyle> = {
@@ -67,6 +71,7 @@ export function setCityStyle(id: string) {
   styleDims.value.set(...st[0]);
   styleDeco.value.set(...st[1]);
   shutterCol.value.setRGB(...st[2]);
+  styleWall.value.set(id in CITY_STYLES ? 1 : 0, id === 'london' ? 0.87 : id === 'toronto' ? 0.82 : 0.8);
 }
 const pulse = (x: any, a: any, b: any, w: any) => cov(x.sub(a), w).mul(cov(b.sub(x), w));
 
@@ -273,7 +278,9 @@ function facadeGraph() {
   const mull = float(1).sub(cov(min(fx, float(1).sub(fx)).sub(0.03), wx)).mul(k2.add(k3));
   const rail = sash.mul(dfade);
 
-  const isBrick = k0.add(k1.mul(step(era, 0.55))).add(k4.mul(step(era, 0.45)));
+  const brickNyc = k0.add(k1.mul(step(era, 0.55))).add(k4.mul(step(era, 0.45)));
+  const brickCity = k0.add(k1).add(k4).mul(step(tint.r, 0.505)).mul(step(1.5, tint.r.div(max(tint.b, 0.01)))).mul(step(tint.g.div(max(tint.r, 0.01)), styleWall.y));
+  const isBrick = mix(brickNyc, brickCity, styleWall.x);
   const bCourses = fract(v.mul(12.0));
   const bRow = floor(v.mul(12.0));
   const bCols = fract(u.mul(4.2).add(mod(bRow, 2.0).mul(0.5)));
@@ -317,9 +324,13 @@ function facadeGraph() {
     const scanNor = mix(nonBrickNor, bkNor, isBrick);
     // Keep per-building tint diversity while bringing scanned brick, stone and plaster detail + AO.
     const tintedScan = mix(scanDiff, tint.mul(scanDiff.mul(2.1)), 0.55).mul(mix(0.68, 1.0, scanAo));
-    wallLit = mix(wallLit, tintedScan, mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
+    // other cities: the colour is the palette's, the scans bring only their relief of light and dark (divided by their mean colour,
+    // measured on the shipped textures); smooth cut stone and render share the plaster grain, the joints above mark the stone
+    const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), bkDiff.div(v3(0.282, 0.136, 0.089)), isBrick);
+    const cityScan = tint.mul(mix(vec3(1), grain, 0.85)).mul(mix(0.74, 1.0, scanAo)).mul(float(1).sub(joint.mul(0.2))).mul(0.92);
+    wallLit = mix(wallLit, mix(tintedScan, cityScan, styleWall.x), mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
     kitWallRough = scanRough;
-    kitWallNor = scanNor;
+    kitWallNor = mix(scanNor, mix(plNor, bkNor, isBrick), styleWall.x);
   }
   const stoneCol = mix(wallLit, v3(0.56, 0.52, 0.44), 0.55);
   const mullCol = mix(wallLit.mul(0.25), v3(0.035, 0.04, 0.05), k3);
