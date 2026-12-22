@@ -53,6 +53,8 @@ inline void enable_game_models(rs::Vehicle& v) {
     auto on = [&](const char* name) { return skip.find(std::string(",") + name + ",") == std::string::npos; };
     if (on("unsprung")) v.unsprung_dynamics_enabled = true;
     if (on("zones")) v.tire_zones_enabled = true;
+    if (on("patch_grid")) v.tire_patch_grid_enabled = true;
+    if (on("terramechanics")) v.terramechanics_enabled = true;
     if (on("yaw_aero")) v.aero_wake().yaw_aero_enabled = true;
     if (on("flex")) v.chassis_dynamics().chassis_flex_enabled = true;
     if (on("ayc")) v.chassis_dynamics().active_yaw_control_enabled = true;
@@ -60,6 +62,16 @@ inline void enable_game_models(rs::Vehicle& v) {
     if (on("brake_boil")) v.chassis_dynamics().brake_fluid_boil_enabled = true;
     if (on("bushing")) v.chassis_dynamics().bushing_compliance_enabled = true;
     if (on("bump_stops")) v.chassis_dynamics().progressive_bump_stops_enabled = true;
+    if (on("kingpin")) v.chassis_dynamics().kingpin_3d_ffb_enabled = true;
+    if (on("elastic_column")) v.chassis_dynamics().elastic_column_enabled = true;
+    if (on("damper_fade")) v.chassis_dynamics().damper_thermal_fade_enabled = true;
+    if (on("fuel_slosh")) v.chassis_dynamics().fuel_slosh_enabled = true;
+    if (on("crank_roll")) v.chassis_dynamics().crank_roll_reaction_enabled = true;
+    if (on("brake_3node")) v.chassis_dynamics().brake_3node_enabled = true;
+    if (on("series_tire")) v.chassis_dynamics().series_tire_compliance_enabled = true;
+    if (on("modal_belt")) v.chassis_dynamics().unified_modal_belt_enabled = true;
+    if (on("rim_thermal")) v.chassis_dynamics().rim_thermal_node_enabled = true;
+    if (on("brake_4node")) v.chassis_dynamics().brake_4node_skin_enabled = true;
     if (on("torsional")) v.engine_systems().torsional_compliance_enabled = true;
     if (on("dogbox")) v.engine_systems().dog_box_flat_shift_cut = true;
 }
