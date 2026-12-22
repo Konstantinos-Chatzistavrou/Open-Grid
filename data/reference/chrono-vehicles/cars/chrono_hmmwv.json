@@ -5,11 +5,11 @@
   "chassis": {
     "mass_kg": 2567.9,
     "cg_height_m": 0.6651,
-    "weight_front": 0.5135,
-    "wheelbase_m": 3.3779,
+    "weight_front": 0.5143,
+    "wheelbase_m": 3.3019,
     "inertia_roll_kgm2": 1434.7,
-    "inertia_pitch_kgm2": 4356,
-    "inertia_yaw_kgm2": 5251.8
+    "inertia_pitch_kgm2": 4327.4,
+    "inertia_yaw_kgm2": 5223.2
   },
   "front_axle": {
     "track_m": 1.82,
