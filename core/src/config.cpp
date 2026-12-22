@@ -652,9 +652,11 @@ void AeroMap4D::sample(double h_f, double h_r, double yaw, double steer,
     out_clr = quadlerp(cl_rear);
     out_cd = quadlerp(cd);
     const double sgn_y = yaw >= 0.0 ? 1.0 : -1.0;
-    // Positive yaw (+beta = nose left relative to velocity) produces negative (-Y right) aerodynamic side force.
+    // Coordinate convention: aero_beta = atan2(v_air_body.y, |v_air_body.x|).
+    // When aero_beta < 0 (car sliding right, nose left of velocity): airflow pushes car left (+Y -> out_cy > 0)
+    // and positive static weathercock stability rotates nose right toward velocity (-Z -> out_cn < 0).
     out_cy = -sgn_y * quadlerp(cy_mag);
-    out_cn = -sgn_y * quadlerp(cn_mag);
+    out_cn = +sgn_y * quadlerp(cn_mag);
 }
 
 AeroMap4D AeroMap4D::make_drivaer_gt(double cd_base, double cl_base, double front_balance,
@@ -690,7 +692,7 @@ AeroMap4D AeroMap4D::make_drivaer_gt(double cd_base, double cl_base, double fron
                 const double yaw_clf = 1.0 - 0.85 * sy2;
                 const double yaw_clr = 1.0 - 2.40 * sy2;
                 const double cy_a = 2.40 * cd_base * sy * (1.0 + 0.35 * sy);
-                const double cn_v = 0.24 * cy_a; // slight positive static weathercock lever
+                const double cn_v = 0.14 * cy_a; // mild stabilizing GT weathercock yaw-moment lever (m^3)
                 for (double st : m.steer_rad) {
                     const double st2 = st * st;
                     const double st_cd = 1.0 + 0.15 * st2;

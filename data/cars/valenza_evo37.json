@@ -7,9 +7,10 @@
     "cg_height_m": 0.44,
     "weight_front": 0.42,
     "wheelbase_m": 2.63,
-    "inertia_roll_kgm2": 535,
-    "inertia_pitch_kgm2": 2040,
-    "inertia_yaw_kgm2": 2290,
+    "inertia_roll_kgm2": 425,
+    "inertia_pitch_kgm2": 1619,
+    "inertia_yaw_kgm2": 1817,
+    "inertia_xz_kgm2": 45,
     "torsional_stiffness_nm_per_deg": 24000
   },
   "front_axle": {
