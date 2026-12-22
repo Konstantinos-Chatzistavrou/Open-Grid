@@ -4,28 +4,28 @@
 <rect x="78" y="54" width="786" height="504" fill="#151b24" stroke="#2a3444" stroke-width="1.2"/>
 <line x1="78" y1="306.0" x2="864" y2="306.0" stroke="#7c8da6" stroke-width="1.4" stroke-dasharray="5,4"/>
 <line x1="471.0" y1="54" x2="471.0" y2="558" stroke="#7c8da6" stroke-width="1.4" stroke-dasharray="5,4"/>
-<path d="M127.2,299.9 L123.3,304.8 L121.7,307.4 L122.3,307.9 L123.5,307.2 L125.4,305.9 L132.1,300.4 L160.9,275.4 L253.7,199.7" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M123.0,301.9 L120.1,305.9 L121.5,306.0 L126.1,302.7 L130.6,298.9 L137.6,292.8 L162.0,271.4 L229.6,215.8 L341.7,126.3" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M128.3,307.0 L127.4,309.3 L133.1,305.7 L145.6,295.6 L156.0,286.3 L170.7,272.9 L212.0,236.1 L291.2,168.5 L393.8,86.9" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M152.2,321.9 L154.1,321.4 L168.4,309.5 L195.8,286.0 L216.3,268.7 L240.4,248.7 L295.1,205.0 L383.8,139.7 L459.6,89.6" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M202.8,354.5 L209.0,351.9 L242.4,329.0 L290.4,296.0 L319.7,276.4 L351.1,255.8 L416.6,214.4 L505.5,160.6 L547.8,137.2" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M290.9,410.5 L307.3,402.8 L372.8,364.1 L437.0,326.1 L471.0,306.0 L505.0,285.9 L569.2,247.9 L634.7,209.2 L651.1,201.5" fill="none" stroke="#38bdf8" stroke-width="2.0" opacity="0.9"/>
-<path d="M394.2,474.8 L436.5,451.4 L525.4,397.6 L590.9,356.2 L622.3,335.6 L651.6,316.0 L699.6,283.0 L733.0,260.1 L739.2,257.5" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M482.4,522.4 L558.2,472.3 L646.9,407.0 L701.6,363.3 L725.7,343.3 L746.2,326.0 L773.6,302.5 L788.0,290.6 L789.8,290.1" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M548.2,525.1 L650.8,443.5 L730.0,375.9 L771.3,339.1 L786.0,325.7 L796.4,316.4 L808.9,306.3 L814.6,302.7 L813.7,305.0" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M600.3,485.7 L712.4,396.2 L780.0,340.6 L804.4,319.2 L811.4,313.1 L815.9,309.3 L820.5,306.0 L821.9,306.1 L819.0,310.1" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M688.3,412.3 L781.1,336.6 L809.9,311.6 L816.6,306.1 L818.5,304.8 L819.7,304.1 L820.3,304.6 L818.7,307.2 L814.8,312.1" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
-<path d="M127.2,299.9 L123.0,301.9 L128.3,307.0 L152.2,321.9 L202.8,354.5 L290.9,410.5 L394.2,474.8 L482.4,522.4 L548.2,525.1 L600.3,485.7 L688.3,412.3" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M123.3,304.8 L120.1,305.9 L127.4,309.3 L154.1,321.4 L209.0,351.9 L307.3,402.8 L436.5,451.4 L558.2,472.3 L650.8,443.5 L712.4,396.2 L781.1,336.6" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M121.7,307.4 L121.5,306.0 L133.1,305.7 L168.4,309.5 L242.4,329.0 L372.8,364.1 L525.4,397.6 L646.9,407.0 L730.0,375.9 L780.0,340.6 L809.9,311.6" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M122.3,307.9 L126.1,302.7 L145.6,295.6 L195.8,286.0 L290.4,296.0 L437.0,326.1 L590.9,356.2 L701.6,363.3 L771.3,339.1 L804.4,319.2 L816.6,306.1" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M123.5,307.2 L130.6,298.9 L156.0,286.3 L216.3,268.7 L319.7,276.4 L471.0,306.0 L622.3,335.6 L725.7,343.3 L786.0,325.7 L811.4,313.1 L818.5,304.8" fill="none" stroke="#f59e0b" stroke-width="2.0" opacity="0.85"/>
-<path d="M125.4,305.9 L137.6,292.8 L170.7,272.9 L240.4,248.7 L351.1,255.8 L505.0,285.9 L651.6,316.0 L746.2,326.0 L796.4,316.4 L815.9,309.3 L819.7,304.1" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M132.1,300.4 L162.0,271.4 L212.0,236.1 L295.1,205.0 L416.6,214.4 L569.2,247.9 L699.6,283.0 L773.6,302.5 L808.9,306.3 L820.5,306.0 L820.3,304.6" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M160.9,275.4 L229.6,215.8 L291.2,168.5 L383.8,139.7 L505.5,160.6 L634.7,209.2 L733.0,260.1 L788.0,290.6 L814.6,302.7 L821.9,306.1 L818.7,307.2" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<path d="M253.7,199.7 L341.7,126.3 L393.8,86.9 L459.6,89.6 L547.8,137.2 L651.1,201.5 L739.2,257.5 L789.8,290.1 L813.7,305.0 L819.0,310.1 L814.8,312.1" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
-<text x="450.0" y="602" fill="#cbd5e1" font-family="sans-serif" font-size="14" text-anchor="middle">Lateral Acceleration Ay (g)  [±2.43 g]</text>
-<text x="24" y="310.0" fill="#cbd5e1" font-family="sans-serif" font-size="14" text-anchor="middle" transform="rotate(-90 24 310.0)">Normalized Yaw Moment C_N = Nz / (W·L)  [±1.167]</text>
+<path d="M124.2,295.3 L120.7,300.6 L120.1,303.3 L121.6,303.5 L123.5,302.6 L126.2,301.0 L134.6,294.9 L166.6,268.8 L254.4,195.4" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M126.3,301.2 L124.6,305.2 L127.5,304.8 L133.7,300.5 L139.0,296.1 L146.6,289.2 L170.9,266.6 L233.3,211.6 L338.1,124.2" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M135.2,309.2 L135.1,310.6 L142.0,305.1 L155.3,293.2 L166.3,283.2 L181.7,269.5 L220.3,233.4 L294.0,167.3 L391.1,86.9" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M162.4,325.8 L165.7,323.9 L182.2,309.6 L209.6,285.2 L229.0,268.1 L251.6,248.7 L303.1,206.3 L386.8,142.6 L463.1,90.5" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M211.3,358.8 L220.1,354.0 L255.3,328.7 L300.8,296.1 L328.3,277.0 L357.7,256.9 L419.1,216.4 L503.2,163.5 L550.4,136.3" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M293.4,413.2 L314.8,401.9 L378.8,362.7 L439.0,325.7 L471.0,306.0 L503.0,286.3 L563.2,249.3 L627.2,210.1 L648.6,198.8" fill="none" stroke="#38bdf8" stroke-width="2.0" opacity="0.9"/>
+<path d="M391.6,475.7 L438.8,448.5 L522.9,395.6 L584.3,355.1 L613.7,335.0 L641.2,315.9 L686.7,283.3 L721.9,258.0 L730.7,253.2" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M478.9,521.5 L555.2,469.4 L638.9,405.7 L690.4,363.3 L713.0,343.9 L732.4,326.8 L759.8,302.4 L776.3,288.1 L779.6,286.2" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M550.9,525.1 L648.0,444.7 L721.7,378.6 L760.3,342.5 L775.7,328.8 L786.8,318.8 L800.0,306.9 L806.9,301.3 L806.8,302.8" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M603.9,487.8 L708.7,400.4 L771.1,345.4 L795.4,322.8 L803.0,315.9 L808.3,311.5 L814.5,307.2 L817.4,306.8 L815.7,310.8" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M687.6,416.6 L775.4,343.2 L807.4,317.1 L815.8,311.0 L818.5,309.3 L820.4,308.5 L821.9,308.7 L821.3,311.4 L817.8,316.7" fill="none" stroke="#1d7fa8" stroke-width="1.2" opacity="0.9"/>
+<path d="M124.2,295.3 L126.3,301.2 L135.2,309.2 L162.4,325.8 L211.3,358.8 L293.4,413.2 L391.6,475.7 L478.9,521.5 L550.9,525.1 L603.9,487.8 L687.6,416.6" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M120.7,300.6 L124.6,305.2 L135.1,310.6 L165.7,323.9 L220.1,354.0 L314.8,401.9 L438.8,448.5 L555.2,469.4 L648.0,444.7 L708.7,400.4 L775.4,343.2" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M120.1,303.3 L127.5,304.8 L142.0,305.1 L182.2,309.6 L255.3,328.7 L378.8,362.7 L522.9,395.6 L638.9,405.7 L721.7,378.6 L771.1,345.4 L807.4,317.1" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M121.6,303.5 L133.7,300.5 L155.3,293.2 L209.6,285.2 L300.8,296.1 L439.0,325.7 L584.3,355.1 L690.4,363.3 L760.3,342.5 L795.4,322.8 L815.8,311.0" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M123.5,302.6 L139.0,296.1 L166.3,283.2 L229.0,268.1 L328.3,277.0 L471.0,306.0 L613.7,335.0 L713.0,343.9 L775.7,328.8 L803.0,315.9 L818.5,309.3" fill="none" stroke="#f59e0b" stroke-width="2.0" opacity="0.85"/>
+<path d="M126.2,301.0 L146.6,289.2 L181.7,269.5 L251.6,248.7 L357.7,256.9 L503.0,286.3 L641.2,315.9 L732.4,326.8 L786.8,318.8 L808.3,311.5 L820.4,308.5" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M134.6,294.9 L170.9,266.6 L220.3,233.4 L303.1,206.3 L419.1,216.4 L563.2,249.3 L686.7,283.3 L759.8,302.4 L800.0,306.9 L814.5,307.2 L821.9,308.7" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M166.6,268.8 L233.3,211.6 L294.0,167.3 L386.8,142.6 L503.2,163.5 L627.2,210.1 L721.9,258.0 L776.3,288.1 L806.9,301.3 L817.4,306.8 L821.3,311.4" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<path d="M254.4,195.4 L338.1,124.2 L391.1,86.9 L463.1,90.5 L550.4,136.3 L648.6,198.8 L730.7,253.2 L779.6,286.2 L806.8,302.8 L815.7,310.8 L817.8,316.7" fill="none" stroke="#c97422" stroke-width="1.2" opacity="0.85"/>
+<text x="450.0" y="602" fill="#cbd5e1" font-family="sans-serif" font-size="14" text-anchor="middle">Lateral Acceleration Ay (g)  [±2.57 g]</text>
+<text x="24" y="310.0" fill="#cbd5e1" font-family="sans-serif" font-size="14" text-anchor="middle" transform="rotate(-90 24 310.0)">Normalized Yaw Moment C_N = Nz / (W·L)  [±1.188]</text>
 <text x="90" y="76" fill="#38bdf8" font-family="sans-serif" font-size="12">Blue: constant body slip β</text>
 <text x="90" y="94" fill="#f59e0b" font-family="sans-serif" font-size="12">Amber: constant steer δ   |   Dashed horizontal: C_N = 0 trim locus</text>
 </svg>
