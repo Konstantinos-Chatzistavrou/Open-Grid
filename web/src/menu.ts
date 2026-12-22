@@ -6,6 +6,8 @@
 //       title -> Garage (cars, paint, upgrades only) -> Main Menu, or Continue -> game modes
 import { agoText, type Identity } from './identity';
 import { PLATE_MAX, USERNAME_MAX, USERNAME_MIN, usernameError } from './username';
+import { CABIN_TABS, cabinTab, viewPanel } from './cabin-menu';
+import { cleanView, defaultCabin, defaultView, type CockpitView } from './cabin-data';
 import { FINISHES, LOOK_PRESETS, MODS, MOD_KEYS, SWATCHES, applyLookPreset, applyMods, bodyEffect, bodyHint, customOf, kitEffect, kitHint, modsOf, paintOf, partEffect, partHint, rimHint, saveSelection, statsOf, wingHint,
   type CatalogCar, type Finish, type Mode, type ModKey, type Selection } from './garage';
 import { formatLap } from './hud';
@@ -66,7 +68,7 @@ const BRAND_ICON: Record<OAuthProvider, string> = {
   discord: '<svg viewBox="0 0 24 24" fill="#5865F2" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>',
 };
 
-type GaragePillar = 'rides' | 'style' | 'perf' | 'driver';
+type GaragePillar = 'rides' | 'style' | 'cabin' | 'perf' | 'driver';
 
 /** Granular NFS Heat-inspired Garage sub-categories: each focuses on ONE zone & swings the camera onto that exact part. */
 const GTABS: { id: string; pillar: GaragePillar; label: string; cam: string }[] = [
@@ -83,13 +85,15 @@ const GTABS: { id: string; pillar: GaragePillar; label: string; cam: string }[] 
   { id: 'wheels',  pillar: 'style',  label: 'Wheels & Brakes',cam: '1.42,0.05,4.1' },
   { id: 'lights',  pillar: 'style',  label: 'Lighting & Glow',cam: '0.35,0.10,5.6' },
   { id: 'exhaust', pillar: 'style',  label: 'Exhaust & Tint', cam: '2.95,0.08,4.6' },
-  // Pillar 3: Performance
+  // Pillar 3: Interior (camera inside the car)
+  ...CABIN_TABS.map((t) => ({ ...t, pillar: 'cabin' as const })),
+  // Pillar 4: Performance
   { id: 'swaps',   pillar: 'perf',   label: 'Engine Swaps',   cam: '0.58,0.23,6.0' },
   { id: 'boost',   pillar: 'perf',   label: 'Turbo & Exhaust',cam: '0.25,0.22,4.6' },
   { id: 'perf',    pillar: 'perf',   label: 'Stage Upgrades', cam: '0.85,0.17,6.3' },
   { id: 'stance',  pillar: 'perf',   label: 'Stance & Susp.', cam: '1.45,0.04,4.8' },
   { id: 'care',    pillar: 'perf',   label: 'Service & Lift', cam: '0.58,0.20,5.6' },
-  // Pillar 4: Driver
+  // Pillar 5: Driver
   { id: 'driver',  pillar: 'driver', label: 'Driver Gear',    cam: '1.45,0.16,4.2' },
 ];
 
@@ -139,6 +143,10 @@ export interface MenuHooks {
   cam?(az: number, el: number, dist: number): void;
   /** the driving camera mode chosen in Settings */
   camMode?(mode: string): void;
+  /** garage camera at the driver's eyes, looking this way (degrees; + = towards the passenger) */
+  inside?(yaw: number, pitch: number): void;
+  /** driving position / cockpit view settings changed */
+  cockpit?(v: CockpitView): void;
   mirror?(on: boolean): void;
   /** pick the real-scale city (cities.ts): main reloads into it */
   city?(id: string): void;
@@ -331,6 +339,10 @@ export class Menu {
   private settingsNote = '';
   /** the driving camera chosen in Settings (main owns the rig) */
   camMode = 'chase';
+  /** driving position and what the cockpit view shows (main.ts loads and saves it) */
+  cockpitView: CockpitView = defaultView();
+  /** swing the garage camera to a tab's view: round the car, or inside it */
+  private tabCam(cam: string) { if (cam.startsWith('in:')) { const [y, p] = cam.slice(3).split(',').map(Number); this.hooks.inside?.(y, p); } else { const [az, el, dist] = cam.split(',').map(Number); this.hooks.cam?.(az, el, dist); } }
   /** console-cert accessibility (colorblind mode + HUD UI scale), telemetry & cloud save status */
   a11y: AccessibilitySettings = { colorblind: 'off', uiScale: 1 };
   maint: MaintenanceStore = { cars: {}, insured: false, reports: [] };
@@ -382,7 +394,7 @@ export class Menu {
   loader!: Loader;
   private shopNote = '';
   private garagePillar: GaragePillar = 'style';
-  private garageTab = 'paint';
+  garageTab = 'paint';
   private garageCamIdx = 0;
   garageHideUi = false;
   /** Persistent scroll positions (vertical + horizontal) across re-renders until the menu screen itself is closed. */
@@ -555,8 +567,7 @@ export class Menu {
     if (!t) return;
     this.garagePillar = t.pillar;
     this.garageTab = t.id;
-    const [az, el, dist] = t.cam.split(',').map(Number);
-    this.hooks.cam?.(az, el, dist);
+    this.tabCam(t.cam);
     this.render();
   }
 
@@ -795,6 +806,7 @@ export class Menu {
       ${row('AUTO-CLUTCH', chip('as-ac', 'perfect', 'On', a.autoClutch === 'perfect') + chip('as-ac', 'off', 'Off (my own clutch pedal)', a.autoClutch === 'off'), 'On: the car works the clutch for you. Off is only for a wheel with a clutch pedal: with a keyboard or touch the car cannot pull away. Dual-clutch and automatic cars always clutch themselves.')}
       ${row('DRIVING LINE', chip('as-line', 'off', 'Off', a.line === 'off') + chip('as-line', 'braking', 'Braking zones', a.line === 'braking') + chip('as-line', 'full', 'Full', a.line === 'full'), 'The racing line on the road: blue = keep going, yellow = ease off, red = brake.')}
       ${row('CAMERA', (['chase', 'far', 'cinematic', 'drift', 'free', 'hood', 'cockpit', 'bumper', 'orbit'] as const).map((k) => chip('cam-mode', k, k === 'free' ? 'Free Cam' : k[0].toUpperCase() + k.slice(1), this.camMode === k)).join(''), 'Drag mouse or touch on screen while driving to look around freely (double-tap / right-click to recenter, scroll wheel to zoom). Free Cam keeps your custom angle locked without auto-recenter. C cycles views.')}
+      <details class="cockpit-set"><summary>COCKPIT VIEW: seat, field of view, wheel &amp; arms, 1:1 wheel rotation</summary>${viewPanel(this.cockpitView)}</details>
       ${row('REAR MIRROR', chip('mirror', '0', 'Off', !this.mirror) + chip('mirror', '1', 'On', this.mirror), 'The view behind the car, top centre, in every camera. Off saves a few frames per second.')}
       <div class="dim note">Assists never change the car: same physics and tyres for everyone; they only help with your inputs. Keys 1 / 2 / 3 / 5 switch ABS / traction / stability / gearbox while driving.</div>`;
     const g = (k: Gfx, label: string) => chip('gfx', k, label, this.gfx === k);
@@ -1248,8 +1260,9 @@ export class Menu {
     const pillars: { id: GaragePillar; n: string; label: string }[] = [
       { id: 'rides',  n: '01', label: `My Rides (${ownedList.length})` },
       { id: 'style',  n: '02', label: 'Style & Body' },
-      { id: 'perf',   n: '03', label: 'Performance' },
-      { id: 'driver', n: '04', label: 'Driver' },
+      { id: 'cabin',  n: '03', label: 'Interior' },
+      { id: 'perf',   n: '04', label: 'Performance' },
+      { id: 'driver', n: '05', label: 'Driver' },
     ];
     const pillarBar = pillars.map((p) =>
       `<button class="gpillar ${pillar === p.id ? 'on' : ''}" data-act="gpillar" data-v="${p.id}"><i>${p.n}</i><b>${p.label}</b></button>`,
@@ -1289,7 +1302,7 @@ export class Menu {
         <div class="g-tabtitle">${esc((activeTabObj?.label ?? this.garageTab).toUpperCase())}</div>
         <div class="g-stage-scroll">
           ${pillar === 'style' ? this.lookNow() : ''}
-          ${tabRenderers[this.garageTab]?.() ?? ''}
+          ${pillar === 'cabin' ? (this.garageTab === 'i-view' ? viewPanel(this.cockpitView) : cabinTab(this.garageTab, customOf(sel).cabin)) : tabRenderers[this.garageTab]?.() ?? ''}
         </div>
       </section>`;
 
@@ -2225,8 +2238,7 @@ export class Menu {
           const first = GTABS.find((x) => x.pillar === this.garagePillar);
           if (first) {
             this.garageTab = first.id;
-            const [az, el, dist] = first.cam.split(',').map(Number);
-            this.hooks.cam?.(az, el, dist);
+            this.tabCam(first.cam);
           }
         }
         this.render();
@@ -2240,7 +2252,11 @@ export class Menu {
         this.render();
         break;
       }
-      case 'gtab': { this.garageTab = v; this.scrollMem.delete('.g-stage-scroll'); const t = GTABS.find((x) => x.id === v); if (t) { this.garagePillar = t.pillar; const [az, el, dist] = t.cam.split(',').map(Number); this.hooks.cam?.(az, el, dist); } this.render(); break; }
+      case 'gtab': { this.garageTab = v; this.scrollMem.delete('.g-stage-scroll'); const t = GTABS.find((x) => x.id === v); if (t) { this.garagePillar = t.pillar; this.tabCam(t.cam); } this.render(); break; }
+      case 'ci': { const c = customOf(sel).cabin as unknown as Record<string, unknown>, k = b.dataset.k!; c[k] = k === 'stars' ? v === 'true' : v; this.save(); this.hooks.look(); this.render(); break; }
+      case 'ci-reset': customOf(sel).cabin = defaultCabin(); this.save(); this.hooks.look(); this.render(); break;
+      case 'cv': { const k = b.dataset.k!; this.setView({ [k]: k === 'wheelRange' ? Number(v) : v === 'true' }); this.render(); break; }
+      case 'cv-reset': this.setView(defaultView()); this.render(); break;
       case 'cu': {
         const c = customOf(sel), k = b.dataset.k as keyof Custom;
         const val = k === 'livery' || k === 'tint' ? Number(v) : k === 'smokedTails' ? v === 'true' : v;
@@ -3463,8 +3479,11 @@ export class Menu {
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).then(() => done(true), () => done(false));
     else { (document.getElementById('plink') as HTMLInputElement | null)?.select(); done(document.execCommand?.('copy') ?? false); }
   }
+  private setView(v: Partial<CockpitView>) { this.cockpitView = cleanView({ ...this.cockpitView, ...v }); this.hooks.cockpit?.(this.cockpitView); }
   private input(e: Event) {
     const t = e.target as HTMLInputElement;
+    if (t.dataset.ci) { (customOf(this.sel).cabin as unknown as Record<string, unknown>)[t.dataset.ci] = t.type === 'range' ? Number(t.value) : t.value; this.save(); this.hooks.look(); return; }
+    if (t.dataset.cv) { this.setView({ [t.dataset.cv]: Number(t.value) }); return; }
     if (t.id === 'custom') { this.sel.paint[this.sel.car] = t.value; this.hooks.preview(); }   // live while dragging
     if (t.id === 'joincode') { const c = cleanCode(t.value); if (c !== t.value) t.value = c; this.joinCode = c; }
     if (t.id === 'uname') { this.unameDraft = t.value; void this.liveCheck(t.value); }
@@ -3515,6 +3534,7 @@ export class Menu {
     if (t.type === 'range') this.ctl?.slide(t);
   }
   private change(e: Event) {
+    { const t = e.target as HTMLInputElement; if (t.dataset.ci || t.dataset.cv) { this.render(); return; } }
     const t = e.target as HTMLInputElement;
     if (t.id === 'custom') { this.save(); this.render(); }
     if (t.id === 'ai-diff-slider') {

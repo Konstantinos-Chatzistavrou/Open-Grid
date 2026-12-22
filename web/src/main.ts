@@ -1077,10 +1077,13 @@ async function main() {
     r.eye.copy(c.eye).sub(vis.cg); r.near(inside);
     const v = c.view; v.seated = inside; v.wheel = cockpitView.wheel; v.arms = cockpitView.arms; v.mph = cockpitView.mph; v.range = cockpitView.wheelRange || input.settings.wheelLockToLock;
   };
-  let mirrorTexSet: unknown = null;
+  /** garage: the camera sits in the car (degrees; at: when the last frame was) */
+  let cabinCam: { yaw: number; pitch: number; at: number; y: number; p: number } | null = null;
+  let mirrorTexSet: unknown = null, cleanHud = false;
   const cockpitFrame = () => {
     const inside = rig.mode === 'cockpit' && !inGarage && !photoMode.active && !replay.active && state !== 'spectate';
     seatIn(visual, rig, inside); if (visual.cockpit) { visual.cockpit.setRedline(core.info.redline); visual.cockpit.input.clutch = input.raw.clutch; visual.cockpit.input.handbrake = input.raw.handbrake; }
+    const clean = inside && !cockpitView.hud; if (clean !== cleanHud) { cleanHud = clean; document.body.classList.toggle('cockpit-clean', clean); }
     const live = inside && !!visual.cockpit && !potato; post.mirrorInCar = live; Cockpit.mirrorOn.value = live ? 1 : 0;
     if (live) { const t = post.mirrorTexture; if (t !== mirrorTexSet) { mirrorTexSet = t; Cockpit.mirrorTex.value = t; } }
     return live;
@@ -1868,10 +1871,13 @@ async function main() {
     },
     // garage camera presets are relative to the car: 0 = in front, pi/2 = the driver's (left) side, pi = behind
     cam: (az, el, dist) => {
+      if (cabinCam) { cabinCam = null; rig.near(false); if (visual.cockpit) visual.cockpit.view.seated = false; }
       if (Number.isNaN(az)) { orbit.holdUntil = 0; orbit.el = 0.17; orbit.dist = 6.8; orbit.drag = false; return; }   // Orbit button: turntable now
       orbit.az = az; orbit.el = el; orbit.dist = dist; orbit.drag = false;   // in the garage the car's nose points down +z
       orbit.holdUntil = performance.now() + 15000;   // the turntable waits while you look at that part
     },
+    inside: (yaw, pitch) => { cabinCam = { yaw: -yaw, pitch, at: cabinCam?.at ?? 0, y: cabinCam?.y ?? 0, p: cabinCam?.p ?? -5 }; orbit.drag = false; },
+    cockpit: (v) => { cockpitView = v; try { localStorage.setItem('nr.cockpit', JSON.stringify(v)); } catch { /* blocked */ } },
     // ---- multiplayer ----
     partyCreate: () => {
       if (menu.partyBusy) return;
@@ -2428,7 +2434,7 @@ async function main() {
   menu.fits = (id) => visual.custom.hasBody(id);
   menu.layLowCost = sp.kind === 'sp' ? 300 : -1;   // reputation is the SP wallet; the online career has no spend path yet
   try { const cam = localStorage.getItem('nr.cam'); if (cam) menu.camMode = cam; } catch { /* blocked */ }
-  menu.mirror = mirrorOn;
+  menu.mirror = mirrorOn; menu.cockpitView = cockpitView;
   const rerender = () => { if (['title', 'shop', 'garage', 'lobby', 'results', 'settings', 'profile'].includes(menu.screen)) menu.render(); };
   let syncedProfile: unknown = null;
   let looksPulled = false;
@@ -3916,6 +3922,7 @@ async function main() {
       orbit.x = e.clientX; orbit.y = e.clientY;
       return;
     }
+    if (inGarage && cabinCam) { cabinCam.yaw = THREE.MathUtils.clamp(cabinCam.yaw + (e.clientX - orbit.x) * 0.16 * (visual.cockpit && visual.cockpit.eye.x < -0.05 ? -1 : 1), -170, 170); cabinCam.pitch = THREE.MathUtils.clamp(cabinCam.pitch + (e.clientY - orbit.y) * 0.12, -75, 60); orbit.x = e.clientX; orbit.y = e.clientY; return; }
     orbit.az -= (e.clientX - orbit.x) * 0.008;
     orbit.el = Math.min(0.7, Math.max(0.03, orbit.el + (e.clientY - orbit.y) * 0.004));
     orbit.x = e.clientX; orbit.y = e.clientY;
@@ -3940,6 +3947,7 @@ async function main() {
   let partDownX = 0, partDownY = 0;
   const partRay = new THREE.Raycaster(), partNdc = new THREE.Vector2();
   const partTab = (name: string) =>
+    cabinCam ? (/steer/.test(name) ? 'i-wheel' : /gauge|cluster|pod/.test(name) ? 'i-gauges' : /seat|belts/.test(name) ? 'i-seats' : /shift|handbrake|pedal/.test(name) ? 'i-controls' : /cage|_mirror|hanger|toy/.test(name) ? 'i-extras' : 'i-cabin') :
     /exhaust/i.test(name) ? 'exhaust' : /canard/i.test(name) ? 'front' : /bumper_rear|fit_rear/i.test(name) ? 'rear'
     : /roof/i.test(name) ? 'topside' : /trunk|boot/i.test(name) && !/wing|spoiler/i.test(name) ? 'topside' : /door/i.test(name) && !/glass|window/i.test(name) ? 'doors' : /hood/i.test(name) ? 'hood'
     : /wheel|rim|tire|tyre|caliper|disc/i.test(name) ? 'wheels'
@@ -3953,7 +3961,7 @@ async function main() {
     if (state !== 'garage' || !inGarage || menu.screen !== 'garage' || Math.hypot(e.clientX - partDownX, e.clientY - partDownY) >= 8) return;
     const r = dom.getBoundingClientRect();
     partNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    partRay.setFromCamera(partNdc, camera);
+    partRay.setFromCamera(partNdc, camera); if (cabinCam) partRay.layers.enable(PROP_DETAIL_LAYER); else partRay.layers.disable(PROP_DETAIL_LAYER);
     // Walk mode: tap directly on the car's doors, hood, or trunk to open/close them!
     if (garageWalk.active && !garageWalk.customizingAvatar) {
       const doorHit = partRay.intersectObjects([garageDoors.group, visual.model], true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
@@ -3994,7 +4002,16 @@ async function main() {
    * Showroom camera. In the garage it orbits the turntable (car at the origin, nose down +z) and stays inside the
    * room; behind the tuner's cover it orbits the car where it stands on the street (that view is what gets measured).
    */
+  const cabQ = new THREE.Quaternion(), cabE = new THREE.Euler(0, 0, 0, 'YXZ'), cabP = new THREE.Vector3();
   const placeShowroom = (dt: number, carPos: THREE.Vector3) => {
+    if (cabinCam && (!inGarage || menu.screen !== 'garage' || !visual.cockpit)) { cabinCam = null; rig.near(false); if (visual.cockpit) visual.cockpit.view.seated = false; }
+    if (cabinCam && visual.cockpit) {       // Interior tabs: from the driver's seat; the tab says where to look, dragging looks around
+      const C = cabinCam, c = visual.cockpit, k = 1 - Math.exp(-dt * 7), hand = c.eye.x < -0.05 ? -1 : 1, v = cockpitView; C.y += (C.yaw * hand - C.y) * k; C.p += (C.pitch - C.p) * k;
+      seatIn(visual, rig, true); c.view.arms = menu.garageTab === 'i-view' && v.arms; c.view.wheel = menu.garageTab !== 'i-view' || v.wheel;
+      const pos = menu.garageTab === 'i-view'; visual.model.updateWorldMatrix(true, false); camera.position.copy(visual.model.localToWorld(cabP.copy(c.eye).add(tmpD.set(v.seatX, v.seatY, v.seatZ))));
+      camera.quaternion.copy(visual.model.getWorldQuaternion(cabQ)).multiply(cabQ.setFromEuler(cabE.set((pos ? v.tilt + C.p + 5 : C.p) * Math.PI / 180, Math.PI + C.y * Math.PI / 180, 0)));
+      const f = pos ? v.fov : 58; if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } if (showPost) showPost.focus.value = 0.8; return;
+    }
     if (!orbit.drag && performance.now() > orbit.holdUntil) orbit.az += dt * (state === 'title' ? 0.16 : 0.08);
     const w = window.innerWidth, h = Math.max(1, window.innerHeight);
     const aspect = w / h;
