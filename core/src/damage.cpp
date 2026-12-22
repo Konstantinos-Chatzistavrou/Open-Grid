@@ -181,6 +181,12 @@ void DamageModel::add_contact_ex(std::uint64_t id, const Vec3& pt, double impuls
     if (r_.node_norm[NodeRearCenter] > 0.35) {
         r_.trunk_unlatched = true;
     }
+    if (r_.zone[ZoneFront] > 0.58) {
+        r_.front_wing_detached = true;
+    }
+    if (r_.zone[ZoneRear] > 0.60) {
+        r_.rear_wing_detached = true;
+    }
     if (r_.zone[ZoneFront] > 0.62) {
         r_.front_bumper_detached = true;
     }
@@ -229,6 +235,8 @@ void DamageModel::add_contact_ex(std::uint64_t id, const Vec3& pt, double impuls
         if (wheel_in_zone(w, zone)) e_w += p_.wheel_zone_share * heavy;
         r_.wheel[w] = std::min(1.0, prev_w + e_w / eff_wheel_energy);
         const double dw = r_.wheel[w] - prev_w;
+        // Progressive plastic suspension arm yield (0..1 before final hub shear at wheel_off)
+        r_.susp_yield_bend[w] = clamp((r_.wheel[w] - 0.18) / std::max(p_.wheel_off - 0.18, 0.2), 0.0, 1.0);
         r_.wheel_detached[w] = wheel_off(w);
         // Violent rim-pinch / sharp kerb/wheel hit immediately punctures/deflates the tyre BEFORE the wheel shears off!
         if (!r_.wheel_detached[w] && (dw >= 0.30 || r_.wheel[w] >= 0.55)) {
@@ -239,9 +247,22 @@ void DamageModel::add_contact_ex(std::uint64_t id, const Vec3& pt, double impuls
         if (r_.wheel[w] >= 0.80) r_.halfshaft_broken[w] = true;
     }
 
+    // Physical mass shed from detached wheels (~22 kg each), bumpers (~14/16 kg), and aero wings (~8/10 kg)
+    double shed = 0.0;
+    for (int w = 0; w < 4; ++w) if (r_.wheel_detached[w]) shed += 22.0;
+    if (r_.front_bumper_detached) shed += 14.0;
+    if (r_.rear_bumper_detached) shed += 16.0;
+    if (r_.front_wing_detached) shed += 8.0;
+    if (r_.rear_wing_detached) shed += 10.0;
+    r_.shed_mass_kg = shed;
+
     // Asymmetric aerodynamic damage (crushed front splitter/nose kills front downforce; crushed rear kills rear downforce)
-    r_.front_aero_efficiency = clamp(1.0 - 0.55 * r_.zone[ZoneFront] - (r_.front_bumper_detached ? 0.12 : 0.0), 0.38, 1.0);
-    r_.rear_aero_efficiency = clamp(1.0 - 0.55 * r_.zone[ZoneRear] - (r_.rear_bumper_detached ? 0.10 : 0.0), 0.38, 1.0);
+    r_.front_aero_efficiency = clamp(1.0 - 0.55 * r_.zone[ZoneFront]
+                                     - (r_.front_wing_detached ? 0.14 : 0.0)
+                                     - (r_.front_bumper_detached ? 0.10 : 0.0), 0.30, 1.0);
+    r_.rear_aero_efficiency = clamp(1.0 - 0.55 * r_.zone[ZoneRear]
+                                    - (r_.rear_wing_detached ? 0.16 : 0.0)
+                                    - (r_.rear_bumper_detached ? 0.08 : 0.0), 0.30, 1.0);
     // Permanent chassis rail / monocoque torsional stiffness degradation above 120 kJ/t structural damage
     const double frame_loss = clamp((total_heavy - 120.0) / (680.0 * mf.cabin), 0.0, 0.45);
     r_.chassis_stiffness_factor = clamp(1.0 - frame_loss, 0.55, 1.0);
@@ -370,8 +391,8 @@ void DamageModel::apply_net_snapshot(const NetDamageSnapshot& s) {
         r_.halfshaft_broken[i] = (s.mech_fault_mask & (1u << (8 + i))) != 0;
         r_.shatter[i] = dequantize_u8(s.shatter[i]);
     }
-    r_.front_aero_efficiency = clamp(dequantize_u8(s.front_aero_eff), 0.38, 1.0);
-    r_.rear_aero_efficiency = clamp(dequantize_u8(s.rear_aero_eff), 0.38, 1.0);
+    r_.front_aero_efficiency = clamp(dequantize_u8(s.front_aero_eff), 0.30, 1.0);
+    r_.rear_aero_efficiency = clamp(dequantize_u8(s.rear_aero_eff), 0.30, 1.0);
     r_.coolant_leak = dequantize_u8(s.coolant_leak);
     r_.radiator_leak = r_.coolant_leak;
     r_.oil_leak = dequantize_u8(s.oil_leak);

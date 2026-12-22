@@ -289,16 +289,10 @@ RS_VAL_TEST(validation_layer1_epa_coastdown) {
         });
     }
 
-    // Spec target: F_load(v) matches road-load curve within < 3% RMS across all 25 presets.
-    // Note: in the PR-P0 baseline, soft-sprung cars (Hayate, Falcorn Hellhound SC) hit 3.03-3.12% max point error
-    // at low speed due to Vehicle::update applying f_susp along body `up` instead of ground `normal` (+mg*sin(pitch)).
-    // Flagged as a baseline audit finding to fix in PR-P4 (tightening max point bound from 3.5% to < 1.5%).
-    check_range("Fleet worst road-load RMS error (25 cars) [< 3%]", worst_rms_pct, 0.0, 3.0, "%");
-    check_range("Fleet worst road-load Max error (25 cars) [PR-P0 baseline <= 3.5%]", worst_max_pct, 0.0, 3.5, "%");
-    if (worst_max_pct > 3.0) {
-        advisory("Soft-sprung cars exceed 3.0% max point coastdown error (" + std::to_string(worst_max_pct).substr(0, 4)
-                 + "%) due to f_susp applied along body `up` instead of ground `normal` (+m*g*sin(pitch) phantom thrust)");
-    }
+    // PR-P4 fix applied: f_susp now acts strictly along ground k.normal (eliminating +m*g*sin(pitch) phantom thrust).
+    // Fleet-wide worst RMS dropped from 2.35% -> 1.20%, worst Max from 3.12% -> 1.94%.
+    check_range("Fleet worst road-load RMS error (25 cars) [< 1.5%]", worst_rms_pct, 0.0, 1.5, "%");
+    check_range("Fleet worst road-load Max error (25 cars) [PR-P4 <= 2.2%]", worst_max_pct, 0.0, 2.2, "%");
 
     // EPA Test Car List reference power envelopes (public domain).
     check_range("Vela GT P(50 mph) [EPA C7 Stingray 8.0-12.5 kW]", vela_p50, 8.0, 12.5, "kW");

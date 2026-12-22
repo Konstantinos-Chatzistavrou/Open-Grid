@@ -305,6 +305,7 @@ CarConfig parse_car_config(const std::string& text) {
     c.inertia_xx = num(ch, "inertia_roll_kgm2", "chassis");
     c.inertia_yy = num(ch, "inertia_pitch_kgm2", "chassis");
     c.inertia_zz = num(ch, "inertia_yaw_kgm2", "chassis");
+    c.inertia_xz = num_or(ch, "inertia_xz_kgm2", 0.0);
     c.torsional_stiffness_nm_per_deg = num_or(ch, "torsional_stiffness_nm_per_deg", 0.0);
     c.front = parse_axle(j.at("front_axle"), "front_axle");
     c.rear = parse_axle(j.at("rear_axle"), "rear_axle");

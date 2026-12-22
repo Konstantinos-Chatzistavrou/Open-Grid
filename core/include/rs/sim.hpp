@@ -51,13 +51,14 @@ private:
     int surface_;
 };
 
-// Rigid body with a diagonal inertia tensor in body axes.
+// Rigid body with symmetric inertia tensor (diagonal Ixx, Iyy, Izz + optional roll-yaw product Ixz).
 //   linear:  m dv/dt = F
 //   angular (Euler's equations, body frame):  I dw/dt = tau - w x (I w)
 // Semi-implicit (symplectic) Euler: velocities first, then positions with the new velocities.
 struct RigidBody {
     double mass = 1;
     Vec3 inertia{1, 1, 1};   // Ixx, Iyy, Izz (body)
+    double inertia_xz = 0.0; // Ixz roll-yaw product of inertia (body, kg m^2; 0 = diagonal)
     ChassisState state;
     void integrate(const Vec3& force_world, const Vec3& torque_world, double dt);
 };
