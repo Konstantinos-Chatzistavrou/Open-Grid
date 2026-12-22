@@ -45,8 +45,8 @@ export interface Look {
 }
 export const LOOKS: Record<string, Look> = {
   tokyo_night: { exposure: 1.54, contrast: 0.28, lift: 0.004, gamma: 0.96, sat: 1.18, split: 0.44, grain: 0.008, shadowTint: [-0.024, 0.075, 0.195], highlightTint: [0.18, 0.09, 0.04] },
-  daylight: { exposure: 1.18, contrast: 0.14, lift: 0.002, gamma: 1.0, sat: 1.05, split: 0.08, grain: 0.004, shadowTint: [0.0, 0.02, 0.05], highlightTint: [0.05, 0.03, 0.0] },
-  golden_hour: { exposure: 1.28, contrast: 0.18, lift: 0.003, gamma: 0.99, sat: 1.10, split: 0.22, grain: 0.006, shadowTint: [-0.01, 0.03, 0.09], highlightTint: [0.16, 0.08, 0.01] },
+  daylight: { exposure: 1.62, contrast: 0.14, lift: 0.002, gamma: 1.0, sat: 1.05, split: 0.08, grain: 0.004, shadowTint: [0.0, 0.02, 0.05], highlightTint: [0.05, 0.03, 0.0] },
+  golden_hour: { exposure: 1.56, contrast: 0.18, lift: 0.003, gamma: 0.99, sat: 1.10, split: 0.22, grain: 0.006, shadowTint: [-0.01, 0.03, 0.09], highlightTint: [0.16, 0.08, 0.01] },
   natural: { exposure: 1.45, contrast: 0.1, lift: 0.006, gamma: 1.0, sat: 1.08, split: 0.25, grain: 0.009, shadowTint: [0.0, 0.10, 0.16], highlightTint: [0.16, 0.08, 0.0] },
   underground: { exposure: 1.62, contrast: 0.3, lift: 0.012, gamma: 1.04, sat: 1.34, split: 0.55, grain: 0.014, shadowTint: [-0.01, 0.10, 0.24], highlightTint: [0.26, 0.05, 0.20] },
   // Heat: a hot magenta/purple night with cyan-black shadows, stronger contrast and a lifted, coloured black point.
@@ -64,6 +64,19 @@ export function applyLook(name: string) {
   GRADE.grain.value = l.grain;
   GRADE.shadowTint.value.set(...l.shadowTint);
   GRADE.highlightTint.value.set(...l.highlightTint);
+}
+
+let shownMood = -1;
+/** The default look follows the sky (0 noon, 0.24 golden hour, 0.6 and later night), as an eye or a camera adapts. A look chosen
+ *  by hand (?look=, ?exposure= ...) stays as it is: post.ts sets GRADE_FIXED then. */
+export const GRADE_FIXED = { on: false };
+export function followSky(mood: number) {
+  if (GRADE_FIXED.on || Math.abs(mood - shownMood) < 0.002) return;
+  shownMood = mood;
+  const day = LOOKS.daylight, gold = LOOKS.golden_hour, night = LOOKS.tokyo_night, a = mood < 0.24 ? day : gold, b = mood < 0.24 ? gold : night;
+  const t = Math.min(1, Math.max(0, mood < 0.24 ? mood / 0.24 : (mood - 0.24) / 0.36)), l = (x: number, y: number) => x + (y - x) * t;
+  for (const k of ['exposure', 'contrast', 'lift', 'gamma', 'sat', 'split', 'grain'] as const) GRADE[k].value = l(a[k], b[k]);
+  for (const k of ['shadowTint', 'highlightTint'] as const) GRADE[k].value.set(l(a[k][0], b[k][0]), l(a[k][1], b[k][1]), l(a[k][2], b[k][2]));
 }
 
 /** Uchimura "GT" curve (Gran Turismo), per channel, linear in/out, P = 1. */

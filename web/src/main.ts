@@ -72,7 +72,7 @@ import { Menu, rank, type FpsCap, type Gfx, type Screen, type Standing } from '.
 import { applyMods, customOf, loadSelection, modsOf, paintOf, saveSelection, statsOf, type CatalogCar, type Mode } from './garage';
 import { cleanCustom } from './custom-data';
 import { frameStats, sceneTextureStats } from './stats';
-import { GRADE } from './fx/grade';
+import { GRADE, followSky } from './fx/grade';
 import { HEAT_MAX, Heat } from './heat';
 import { skinOf } from './scene/driver';
 import RAPIERLib from '@dimforge/rapier3d-compat';
@@ -4716,7 +4716,7 @@ async function main() {
           timeOverride: timeOverrideParam,
         });
         const mood = nyc.atmosphere?.golden.nightFactor ?? 1;
-        setCityNight(mood, worldClock.weather === 'rain');
+        setCityNight(mood, worldClock.weather === 'rain'); followSky(mood);
         // the city's reflections were captured once at load: take them again when the light has changed a lot
         if (!potato && Math.abs(mood - envMood) > 0.17) {
           envMood = mood;
