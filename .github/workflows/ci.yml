@@ -16,7 +16,7 @@ jobs:
       - name: Configure & Build rs_core (Release)
         run: |
           cmake -S core -B core/build -DCMAKE_BUILD_TYPE=Release
-          cmake --build core/build -j
+          cmake --build core/build -j "$(nproc)"
       - name: Run All Physics & Telemetry CTests
         run: ctest --test-dir core/build --output-on-failure --parallel "$(nproc)"
       # The Unreal plugin compiles the core and the engine sound from two single-unit files, not from these CMake targets. Check
@@ -37,7 +37,7 @@ jobs:
         run: |
           cmake -S core -B core/build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
-          cmake --build core/build-asan -j
+          cmake --build core/build-asan -j "$(nproc)"
           ctest --test-dir core/build-asan --output-on-failure --parallel "$(nproc)"
 
   core-windows:
