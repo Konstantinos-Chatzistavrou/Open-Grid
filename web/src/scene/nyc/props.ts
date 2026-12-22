@@ -13,7 +13,7 @@
 //    placing a jagged broken-glass cavity on the facade and exploding 45 spinning 3D glass prism shards across the sidewalk and street.
 import * as THREE from 'three/webgpu';
 import { attribute, instancedBufferAttribute, instanceIndex, hash, uv, float, vec3, vec4, mix, smoothstep, fract, mod, step, select, length, positionView,
-  positionWorld, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, sin, cos, bumpMap } from 'three/tsl';
+  positionWorld, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, normalView, normalize, dot, abs, sin, cos, bumpMap } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
@@ -116,7 +116,7 @@ function lampGeo() {
   k.cyl(0.10, 0.065, 8.5, 0, 0.95, 0, GREY, 0, 8);                    // tapered steel shaft
   k.box(2.35, 0.09, 0.09, 1.15, 9.35, 0, GREY);                       // mast arm
   k.box(0.95, 0.14, 0.38, 2.25, 9.3, 0, [0.11, 0.11, 0.12]);          // cobra head housing
-  k.box(0.78, 0.03, 0.3, 2.25, 9.2, 0, [1.0, 0.64, 0.3], 1);          // warm high-pressure sodium / LED luminaire
+  k.box(0.84, 0.11, 0.34, 2.25, 9.18, 0, [1.0, 0.72, 0.40], 1);       // thicker warm LED/sodium diffuser (no sub-pixel HDR strobing)
   // NYC blue/white street-name blade sign on pole
   k.box(0.12, 0.22, 0.85, 0, 4.2, 0.38, [0.05, 0.22, 0.55], 0.15);
   return k.build();
@@ -460,13 +460,36 @@ function signalMaterial(phase: THREE.InstancedBufferAttribute) {
 function lampPoolMaterial() {
   const m = new THREE.MeshBasicNodeMaterial();
   const r = length(uv().sub(0.5)).mul(2);
-  const fall = float(1).sub(smoothstep(0.0, 1.0, r)).pow(2.2);
+  const fall = float(1).sub(smoothstep(0.0, 1.0, r)).pow(2.4);
   const dist = positionView.z.negate();
-  const far = float(1).sub(smoothstep(120, 260, dist));
-  m.colorNode = vec3(1.0, 0.56, 0.24).mul(fall).mul(far).mul(0.5);
+  const far = float(1).sub(smoothstep(110, 240, dist));
+  m.colorNode = vec3(1.0, 0.64, 0.32).mul(fall).mul(far).mul(0.46);
   m.opacityNode = float(1);
   m.transparent = true; m.blending = THREE.AdditiveBlending; m.depthWrite = false; m.fog = false;
   m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
+  return m;
+}
+
+/** Soft volumetric atmospheric light cone descending from each cobra-head streetlight. */
+function lampBeamMaterial() {
+  const m = new THREE.MeshBasicNodeMaterial();
+  const v = uv().y; // 0 = ground, 1 = luminaire lens
+  // Smooth vertical cone attenuation: bright core right beneath the lamp, fading cleanly to 0 at ground & top lip
+  const vert = smoothstep(0.0, 0.28, v).mul(v.pow(1.55)).mul(float(1).sub(smoothstep(0.96, 1.0, v)));
+  // Fresnel edge softness so cylinder silhouette edges dissolve cleanly from any camera angle
+  const viewDir = normalize(positionView.negate());
+  const edge = abs(dot(normalize(normalView), viewDir)).pow(1.65);
+  const dist = positionView.z.negate();
+  const nearFade = smoothstep(3.5, 11.0, dist);
+  const farFade = float(1).sub(smoothstep(95, 220, dist));
+  const beam = vert.mul(edge).mul(nearFade).mul(farFade).mul(0.16);
+  m.colorNode = vec3(1.0, 0.72, 0.42).mul(beam);
+  m.opacityNode = float(1);
+  m.transparent = true;
+  m.blending = THREE.AdditiveBlending;
+  m.depthWrite = false;
+  m.fog = false;
+  m.side = THREE.DoubleSide;
   return m;
 }
 
@@ -491,7 +514,7 @@ function steamMaterial(data: THREE.InstancedBufferAttribute) {
 
 // ---- lights & breakable physics types -----------------------------------------------------------------------------------------------
 
-interface Slot { light: THREE.PointLight; id: number; cur: number; target: number; base: number; pend: number; pc: THREE.Color; pbase: number; prange: number; px: number; py: number; pz: number }
+interface Slot { light: THREE.PointLight; id: number; cur: number; target: number; base: number; curRange: number; pend: number; pc: THREE.Color; pbase: number; prange: number; px: number; py: number; pz: number }
 
 const CYCLE = 60;
 function signalColor(t: number, group: number, phase: number, out: THREE.Color) {
@@ -580,6 +603,7 @@ export class NycProps {
   readonly meshes: THREE.Mesh[] = [];
   private sets: Record<string, InstanceSet> = {};
   private pools: THREE.InstancedMesh;
+  private beams: THREE.InstancedMesh;
   private steamSet: InstanceSet;
   private shardMesh: THREE.InstancedMesh;
   private shards: Particle[] = [];
@@ -647,7 +671,7 @@ export class NycProps {
       this.sets[name] = s; this.root.add(s.mesh); this.meshes.push(s.mesh);
       return s;
     };
-    mk('lamp', lampGeo(), litMaterial(5.0, 0.45, 0.35), 6000);
+    mk('lamp', lampGeo(), litMaterial(2.8, 0.45, 0.35), 6000);
     // one instanced mesh per species (capacity ~ census share; 19,000 in all)
     const treeMat = treeMaterial();
     for (const sp of TREE_SPECIES) if (treeW[sp.id] > 0) mk(`tree_${sp.id}`, treeGeo(sp.id), treeMat, Math.round(19000 * treeW[sp.id]));
@@ -686,11 +710,16 @@ export class NycProps {
     mk('kiosk', kioskGeo(), litMaterial(3.5, 0.65), 300);
     mk('waste', wasteGeo(), litMaterial(0, 0.55, 0.35), 1500);
 
-    // Lamp light pools: own matrix buffer so broken lamps can extinguish their light pool on the street
+    // Lamp light pools & soft volumetric light beams: mirror lamp matrix slots so broken poles extinguish cleanly
     const disc = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(2.2, 0.06, 0);
     this.pools = new THREE.InstancedMesh(disc, lampPoolMaterial(), 6000);
     this.pools.frustumCulled = false; this.pools.renderOrder = 5; this.pools.name = 'nyc_lamp_pools'; this.pools.matrixAutoUpdate = false;
     this.root.add(this.pools); this.meshes.push(this.pools);
+
+    const beamGeo = new THREE.CylinderGeometry(0.32, 3.8, 8.7, 12, 1, true).translate(2.25, 4.82, 0);
+    this.beams = new THREE.InstancedMesh(beamGeo, lampBeamMaterial(), 6000);
+    this.beams.frustumCulled = false; this.beams.renderOrder = 6; this.beams.name = 'nyc_lamp_beams'; this.beams.matrixAutoUpdate = false;
+    this.root.add(this.beams); this.meshes.push(this.beams);
 
     // Steam puffs
     const sd = new THREE.InstancedBufferAttribute(new Float32Array(1200 * 4), 4);
@@ -767,6 +796,7 @@ export class NycProps {
       this.sets[k]?.mesh.layers.set(PROP_DETAIL_LAYER);
     }
     this.pools.layers.set(PROP_DETAIL_LAYER);
+    this.beams.layers.set(PROP_DETAIL_LAYER);
     this.steamSet.mesh.layers.set(PROP_DETAIL_LAYER);
     this.shardMesh.layers.set(PROP_DETAIL_LAYER);
     this.debrisMesh.layers.set(PROP_DETAIL_LAYER);
@@ -779,7 +809,7 @@ export class NycProps {
       const light = new THREE.PointLight(0xffffff, 0, 20, 2);
       light.matrixAutoUpdate = false;   // updateMatrix() when a slot moves to another lamp (update / primeLights)
       scene.add(light);
-      this.lights.push({ light, id: -1, cur: 0, target: 0, base: 0, pend: -1, pc: new THREE.Color(), pbase: 0, prange: 20, px: 0, py: 0, pz: 0 });
+      this.lights.push({ light, id: -1, cur: 0, target: 0, base: 0, curRange: 20, pend: -1, pc: new THREE.Color(), pbase: 0, prange: 20, px: 0, py: 0, pz: 0 });
     }
   }
 
@@ -789,8 +819,8 @@ export class NycProps {
     this.assignLights();
     for (const s of this.lights) {
       if (s.pend >= 0) {
-        s.id = s.pend; s.pend = -1; s.base = s.pbase;
-        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.color.copy(s.pc); s.light.distance = s.prange;
+        s.id = s.pend; s.pend = -1; s.base = s.pbase; s.curRange = s.prange;
+        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.color.copy(s.pc); s.light.distance = s.curRange;
         s.target = 1; s.cur = 1; s.light.intensity = s.base;
       }
     }
@@ -1066,19 +1096,30 @@ export class NycProps {
     this.hifi.flush(hide);
     this.nature.flush(hide);
     if (lampDirty && hi >= lo) {
-      // the pools mirror the lamp slots: copy and upload only the slots written since the last flush (the whole 6,000-slot
-      // buffer was 384 KB per tile load, and per frame while a knocked-down lamp post falls)
+      // the pools & volumetric beams mirror the lamp slots: copy and upload only the written slot range
       const pm = this.pools.instanceMatrix, dst = pm.array as Float32Array;
-      dst.set((lamp.mesh.instanceMatrix.array as Float32Array).subarray(lo * 16, (hi + 1) * 16), lo * 16);
-      // knocked-down lamps (flying or lying) stay dark
+      const bm = this.beams.instanceMatrix, bdst = bm.array as Float32Array;
+      const slice = (lamp.mesh.instanceMatrix.array as Float32Array).subarray(lo * 16, (hi + 1) * 16);
+      dst.set(slice, lo * 16);
+      bdst.set(slice, lo * 16);
+      // knocked-down lamps (flying or lying) extinguish both ground pool and volumetric beam
       for (const poles of this.tilePoles.values()) for (const p of poles) {
-        if (p.broken && p.kind === 'lamp' && p.slot >= lo && p.slot <= hi) dst.fill(0, p.slot * 16, p.slot * 16 + 16);
+        if (p.broken && p.kind === 'lamp' && p.slot >= lo && p.slot <= hi) {
+          dst.fill(0, p.slot * 16, p.slot * 16 + 16);
+          bdst.fill(0, p.slot * 16, p.slot * 16 + 16);
+        }
       }
       pm.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
       pm.needsUpdate = true;
+      bm.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+      bm.needsUpdate = true;
     }
     this.pools.count = lamp.mesh.count;
-    if (hide) this.pools.visible = lamp.used > 0;
+    this.beams.count = lamp.mesh.count;
+    if (hide) {
+      this.pools.visible = lamp.used > 0;
+      this.beams.visible = lamp.used > 0;
+    }
   }
 
   /** Spawn a burst of orange-white metallic/electric sparks at (x, y, z) in Three.js coordinates. */
@@ -1221,6 +1262,10 @@ export class NycProps {
     (pm.array as Float32Array).fill(0, p.slot * 16, p.slot * 16 + 16);
     pm.addUpdateRange(p.slot * 16, 16);
     pm.needsUpdate = true;
+    const bm = this.beams.instanceMatrix;
+    (bm.array as Float32Array).fill(0, p.slot * 16, p.slot * 16 + 16);
+    bm.addUpdateRange(p.slot * 16, 16);
+    bm.needsUpdate = true;
     const tl = this.tileLights.get(p.tileKey);
     if (tl && p.lightIdx !== undefined) tl.brokenLamps.add(p.lightIdx);
   }
@@ -1568,16 +1613,16 @@ export class NycProps {
       this.stepPhysics(Math.min(0.05, dt));
     }
     this.flush();   // after everything that moves or hides a slot this frame (uploads only the written slot ranges)
-    if ((this.lightTimer -= dt) <= 0) { this.lightTimer = 0.2; this.assignLights(); }
-    const k = Math.min(1, dt * 7);
+    if ((this.lightTimer -= dt) <= 0) { this.lightTimer = 0.25; this.assignLights(); }
+    const k = Math.min(1, dt * 3.8);
     for (const s of this.lights) {
       if (s.pend >= 0 && s.cur < 0.02 && (s.target === 0 || s.id < 0)) {
-        s.id = s.pend; s.pend = -1; s.base = s.pbase;
-        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.color.copy(s.pc); s.light.distance = s.prange; s.target = 1;
+        s.id = s.pend; s.pend = -1; s.base = s.pbase; s.curRange = s.prange;
+        s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.color.copy(s.pc); s.light.distance = s.curRange * this.rangeScale; s.target = 1;
       } else if (s.id >= 0 && s.target === 0 && s.cur < 0.02) s.id = -1;
       s.cur += (s.target - s.cur) * k;
       s.light.intensity = s.cur < 0.01 ? 0 : s.base * s.cur;
-      s.light.distance = s.cur < 0.01 ? 0.01 : s.prange * this.rangeScale;   // a dark slot reaches nothing: no cluster lists it
+      s.light.distance = s.cur < 0.01 ? 0.01 : s.curRange * this.rangeScale;   // uses curRange so pending swap never snaps active light radius!
     }
   }
 
@@ -1586,6 +1631,9 @@ export class NycProps {
     const cx = c.x, cy = -c.z;
     this.camera.getWorldDirection(this.fwd);
     const fx = this.fwd.x, fy = -this.fwd.z;
+    // Collect currently active light IDs for hysteresis (prevents lights near pool cutoff from flashing on/off)
+    const activeIds = this.taken; activeIds.clear();
+    for (const s of this.lights) { if (s.id >= 0 && s.target > 0) activeIds.add(s.id); }
     const cand = this.cand; cand.length = 0;
     const R = 240;
     for (const tl of this.tileLights.values()) {
@@ -1593,10 +1641,12 @@ export class NycProps {
       const push = (kind: number, i: number, x: number, y: number, bias: number, range: number) => {
         const dx = x - cx, dy = y - cy, dist = Math.hypot(dx, dy);
         if (dist > range) return;
-        const behind = (dx * fx + dy * fy) < -12 ? 2.2 : 1;
+        const behind = (dx * fx + dy * fy) < -18 ? 1.85 : 1;
+        const id = tl.serial * 1048576 + kind * 262144 + i;
+        const hyst = activeIds.has(id) ? 0.72 : 1.0;
         const k = cand.length;
         const c = this.candPool[k] ?? (this.candPool[k] = { id: 0, score: 0, kind: 0, tl, i: 0 });
-        c.id = tl.serial * 1048576 + kind * 262144 + i; c.score = dist * bias * behind; c.kind = kind; c.tl = tl; c.i = i;
+        c.id = id; c.score = dist * bias * behind * hyst; c.kind = kind; c.tl = tl; c.i = i;
         cand.push(c);
       };
       const L = tl.lamps, S = tl.signals, G = tl.signs;
@@ -1660,6 +1710,7 @@ export class NycProps {
     for (const s of Object.values(this.sets)) { s.mesh.removeFromParent(); s.dispose(); }
     this.steamSet.mesh.removeFromParent(); this.steamSet.dispose();
     this.pools.removeFromParent(); this.pools.geometry.dispose(); (this.pools.material as THREE.Material).dispose();
+    this.beams.removeFromParent(); this.beams.geometry.dispose(); (this.beams.material as THREE.Material).dispose();
     this.shardMesh.removeFromParent(); this.shardMesh.geometry.dispose(); (this.shardMesh.material as THREE.Material).dispose();
     this.debrisMesh.removeFromParent(); this.debrisMesh.geometry.dispose(); (this.debrisMesh.material as THREE.Material).dispose();
     this.sparkMesh.removeFromParent(); this.sparkMesh.geometry.dispose(); (this.sparkMesh.material as THREE.Material).dispose();

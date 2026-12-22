@@ -47,6 +47,16 @@ interface RsModule {
   _rs_race_buffer(): number;
   _rs_race_add(x: number, y: number, z: number): number;
   _rs_race_update(car: number, x: number, y: number, z: number, time: number): void;
+  _rs_campaign_load(json: number): number;
+  _rs_campaign_state_json(): number;
+  _rs_campaign_load_save(json: number): number;
+  _rs_campaign_select_sponsor(id: number): number;
+  _rs_campaign_record_result(chapterId: number, finishPos: number, incidents: number, cleanRace: number): number;
+  _rs_upgrade_eval_json(carJson: number, ecu: number, ind: number, wt: number, susp: number, aero: number, brk: number, trn: number, tyr: number): number;
+  _rs_apply_upgrade_to_car(id: number, ecu: number, ind: number, wt: number, susp: number, aero: number, brk: number, trn: number, tyr: number): number;
+  _rs_apply_setup_preset(id: number, presetKind: number): number;
+  _rs_apply_pit_service(id: number, compoundKind: number, targetFuelL: number, changeTyres: number, repairDamage01: number): number;
+  _rs_crew_chief_eval(id: number, simTimeS: number, roadWaterMm: number, sectorYellow: number, heatLevel: number, bossClose: number): number;
 }
 
 let mod: RsModule | null = null;
@@ -62,6 +72,110 @@ export function incandescence(tempC: number): Float64Array {
   }
   return glowCache.subarray(t * 4, t * 4 + 4);
 }
+export interface UpgradeBuildInput {
+  ecuStage?: number;
+  induction?: number;         // 0=Stock, 1=StreetTurbo, 2=SportTwinScroll, 3=RaceTwinTurbo, 4=Supercharger
+  weightStage?: number;
+  suspensionStage?: number;
+  aeroStage?: number;
+  brakes?: number;            // 0=Stock, 1=SportIron, 2=CarbonCeramic, 3=CarbonCarbon
+  transmission?: number;      // 0=Stock, 1=DogBox, 2=DCT
+  tyres?: number;             // 0=Stock, 1=Street, 2=SemiSlick, 3=RacingSlick
+}
+
+export interface UpgradePiSummary {
+  pi: number;
+  car_class: string;
+  peak_hp: number;
+  peak_torque_nm: number;
+  mass_kg: number;
+  hp_per_ton: number;
+  est_0_100_s: number;
+  downforce_250_kg: number;
+  cost_cr: number;
+}
+
+export interface CrewCalloutEvent {
+  kind: number;
+  priority: number;
+  key: string;
+  text: string;
+  time_s: number;
+}
+
+function withUtf8<T>(s: string, fn: (ptr: number) => T): T {
+  const ptr = mod!.stringToNewUTF8(s);
+  try { return fn(ptr); } finally { mod!._free(ptr); }
+}
+
+/** Load the 5-Act Story Campaign JSON into C++20 WASM CampaignEngine. */
+export function loadCampaignWasm(campaignJson: string): boolean {
+  if (!mod) return false;
+  return withUtf8(campaignJson, (p) => mod!._rs_campaign_load(p) === 0);
+}
+
+/** Read current Story Campaign save/progression state directly from WASM. */
+export function getCampaignStateWasm(): Record<string, unknown> {
+  if (!mod) return {};
+  return JSON.parse(mod.UTF8ToString(mod._rs_campaign_state_json()));
+}
+
+/** Restore a saved Story Campaign JSON string into WASM. */
+export function loadCampaignSaveWasm(saveJson: string): boolean {
+  if (!mod) return false;
+  return withUtf8(saveJson, (p) => mod!._rs_campaign_load_save(p) === 0);
+}
+
+/** Select an active Story Campaign sponsor contract inside WASM. */
+export function selectCampaignSponsorWasm(sponsorId: string): boolean {
+  if (!mod) return false;
+  return withUtf8(sponsorId, (p) => mod!._rs_campaign_select_sponsor(p) === 1);
+}
+
+/** Record a chapter race finish in C++20 WASM CampaignEngine and get rewards/unlocks. */
+export function recordCampaignResultWasm(chapterId: string, finishPos: number, incidents = 0, cleanRace = true): Record<string, unknown> {
+  if (!mod) return {};
+  return withUtf8(chapterId, (p) => JSON.parse(mod!.UTF8ToString(mod!._rs_campaign_record_result(p, finishPos, incidents, cleanRace ? 1 : 0))));
+}
+
+/** Preview real physics Performance Index & dyno HP/downforce for an UpgradeBuild on any car JSON. */
+export function evaluateUpgradeWasm(carJson: string, b: UpgradeBuildInput): UpgradePiSummary {
+  return withUtf8(carJson, (p) => JSON.parse(mod!.UTF8ToString(mod!._rs_upgrade_eval_json(
+    p, b.ecuStage ?? 0, b.induction ?? 0, b.weightStage ?? 0, b.suspensionStage ?? 0,
+    b.aeroStage ?? 0, b.brakes ?? 0, b.transmission ?? 0, b.tyres ?? 0,
+  ))));
+}
+
+/** Apply real physics upgrades directly to a live WASM car id. */
+export function applyUpgradeToCarWasm(carId: number, b: UpgradeBuildInput): UpgradePiSummary {
+  return JSON.parse(mod!.UTF8ToString(mod!._rs_apply_upgrade_to_car(
+    carId, b.ecuStage ?? 0, b.induction ?? 0, b.weightStage ?? 0, b.suspensionStage ?? 0,
+    b.aeroStage ?? 0, b.brakes ?? 0, b.transmission ?? 0, b.tyres ?? 0,
+  )));
+}
+
+/** Apply a validated engineering setup preset (0=Safe, 1=Aggressive, 2=Wet) to a live WASM car. */
+export function applySetupPresetWasm(carId: number, presetKind: 0 | 1 | 2): boolean {
+  return !!mod && mod._rs_apply_setup_preset(carId, presetKind) === 0;
+}
+
+/** Execute a physical pit stop service (compound 0..4, refuel, fresh tyres, damage repair); returns stop duration (s). */
+export function applyPitServiceWasm(carId: number, compoundKind: number, targetFuelL: number, changeTyres = true, repairDamage01 = 0): number {
+  if (!mod) return 0;
+  return mod._rs_apply_pit_service(carId, compoundKind, targetFuelL, changeTyres ? 1 : 0, repairDamage01);
+}
+
+/** Poll C++20 CrewChiefEngine for live spotter / tyre / rain / fuel / police callouts (returns null when silent). */
+export function evaluateCrewChiefWasm(
+  carId: number, simTimeS: number, roadWaterMm = 0, sectorYellow = false, heatLevel = 0, bossClose = false,
+): CrewCalloutEvent | null {
+  if (!mod) return null;
+  const raw = mod.UTF8ToString(mod._rs_crew_chief_eval(
+    carId, simTimeS, roadWaterMm, sectorYellow ? 1 : 0, heatLevel, bossClose ? 1 : 0,
+  ));
+  return raw ? (JSON.parse(raw) as CrewCalloutEvent) : null;
+}
+
 export async function loadCore(): Promise<void> {
   mod = (await createRsCore({ locateFile: () => wasmUrl })) as RsModule;
 }

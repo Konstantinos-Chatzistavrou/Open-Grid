@@ -15,6 +15,10 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
+#include "rs/campaign.hpp"
+#include "rs/crew_chief.hpp"
 #include "rs/incandescence.hpp"
 #include "rs/dyno.hpp"
 #include "rs/cluster.hpp"
@@ -22,9 +26,12 @@
 #include "rs/controls.hpp"
 #include "rs/damage.hpp"
 #include "rs/islands.hpp"
+#include "rs/pit_strategy.hpp"
 #include "rs/race.hpp"
 #include "rs/route.hpp"
+#include "rs/setup.hpp"
 #include "rs/street_surface.hpp"
+#include "rs/upgrade_shop.hpp"
 #include "rs/weather.hpp"
 #include "rs/vehicle.hpp"
 
@@ -61,9 +68,12 @@ rs::Quat quat_to_core(const double* q) {
 }
 
 struct Car {
+    rs::CarConfig base_cfg;
     rs::CarConfig cfg;
     std::unique_ptr<rs::Vehicle> vehicle;
     std::unique_ptr<rs::Controls> controls;
+    rs::CrewChiefEngine crew_chief;
+    rs::PitStrategyEngine pit_engine;
     rs::VehicleOutput out;
     rs::ChassisState cs;
     std::array<rs::WheelRay, 4> rays;
@@ -86,10 +96,56 @@ struct Car {
 
 std::vector<std::unique_ptr<Car>> g_cars;
 std::string g_error;
+std::string g_json_ret;
+std::unique_ptr<rs::CampaignEngine> g_campaign;
 rs::WeatherSystem g_weather;
 bool g_weather_enabled = false;
 // Global shared RealRoad track evolution grid (LMU RealRoad style: every car lays down rubber & marbles on the same track!)
 rs::StreetSurfaceEvolution g_street_evo{4000.0, 200, 6.75, 0.02};
+
+void apply_web_full_stack(rs::Vehicle& v, const rs::CarConfig& cfg) {
+    v.unsprung_dynamics_enabled = true;
+    v.tire_zones_enabled = true;
+    v.tire_patch_grid_enabled = true;
+    v.terramechanics_enabled = true;
+    v.aero_wake().yaw_aero_enabled = true;
+    auto& cd = v.chassis_dynamics();
+    cd.chassis_flex_enabled = true;
+    cd.active_yaw_control_enabled = true;
+    cd.active_aero_enabled = true;
+    cd.brake_fluid_boil_enabled = true;
+    cd.bushing_compliance_enabled = true;
+    cd.progressive_bump_stops_enabled = true;
+    cd.kingpin_3d_ffb_enabled = true;
+    cd.elastic_column_enabled = true;
+    cd.damper_thermal_fade_enabled = true;
+    cd.fuel_slosh_enabled = true;
+    cd.crank_roll_reaction_enabled = true;
+    cd.brake_3node_enabled = true;
+    cd.series_tire_compliance_enabled = true;
+    cd.unified_modal_belt_enabled = true;
+    cd.rim_thermal_node_enabled = true;
+    cd.brake_4node_skin_enabled = true;
+    v.engine_systems().torsional_compliance_enabled = true;
+    v.engine_systems().dog_box_flat_shift_cut = true;
+    if (cfg.drivetrain.transmission.empty()) {
+        v.engine_systems().transmission = rs::TransmissionType::HPatternSynchro;
+    }
+    v.atmosphere().enabled = true;
+    v.engine_systems().wear_enabled = true;
+    v.engine_systems().fuel_consumption_enabled = true;
+    rs::StructuralSpec spec;
+    const double k_ch = cfg.torsional_stiffness_nm_per_deg;
+    if (k_ch >= 42000.0) {
+        spec.material = rs::ChassisMaterial::CarbonMonocoque;
+        spec.race_suspension = true;
+    } else if (k_ch >= 32000.0) {
+        spec.material = rs::ChassisMaterial::AluminumSpaceframe;
+    } else if (k_ch >= 26000.0) {
+        spec.material = rs::ChassisMaterial::HighStrengthSteel;
+    }
+    v.damage_model().set_structural_spec(spec);
+}
 
 }  // namespace
 
@@ -99,44 +155,10 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE int rs_create(const char* json) {
     try {
         auto c = std::make_unique<Car>();
-        c->cfg = rs::parse_car_config(json);
+        c->base_cfg = rs::parse_car_config(json);
+        c->cfg = c->base_cfg;
         c->vehicle = std::make_unique<rs::Vehicle>(c->cfg);
-        c->vehicle->unsprung_dynamics_enabled = true;
-        c->vehicle->tire_zones_enabled = true;
-        c->vehicle->aero_wake().yaw_aero_enabled = true;
-        c->vehicle->chassis_dynamics().chassis_flex_enabled = true;
-        c->vehicle->chassis_dynamics().active_yaw_control_enabled = true;
-        c->vehicle->chassis_dynamics().active_aero_enabled = true;
-        c->vehicle->chassis_dynamics().brake_fluid_boil_enabled = true;
-        c->vehicle->chassis_dynamics().bushing_compliance_enabled = true;
-        c->vehicle->chassis_dynamics().progressive_bump_stops_enabled = true;
-        c->vehicle->chassis_dynamics().kingpin_3d_ffb_enabled = true;
-        c->vehicle->chassis_dynamics().elastic_column_enabled = true;
-        c->vehicle->engine_systems().torsional_compliance_enabled = true;
-        c->vehicle->engine_systems().dog_box_flat_shift_cut = true;
-        // Street/GT cars without an explicit dog_box/dct spec run the physical H-pattern synchromesh cone clutch.
-        if (c->cfg.drivetrain.transmission.empty()) {
-            c->vehicle->engine_systems().transmission = rs::TransmissionType::HPatternSynchro;
-        }
-        c->vehicle->atmosphere().enabled = true;
-        // Engine wear (redline / overheating abuse -> misfires) and fuel use; R repairs and refuels (rs_repair).
-        // Same set as the Unreal plugin (UOpenGridVehicleComponent::ApplyFeatureFlagsLocked): keep them identical.
-        c->vehicle->engine_systems().wear_enabled = true;
-        c->vehicle->engine_systems().fuel_consumption_enabled = true;
-        // Infer realistic default chassis material from torsional stiffness (carbon tub / aluminum supercar / HSS / steel)
-        {
-            rs::StructuralSpec spec;
-            const double k_ch = c->cfg.torsional_stiffness_nm_per_deg;
-            if (k_ch >= 42000.0) {
-                spec.material = rs::ChassisMaterial::CarbonMonocoque;
-                spec.race_suspension = true;
-            } else if (k_ch >= 32000.0) {
-                spec.material = rs::ChassisMaterial::AluminumSpaceframe;
-            } else if (k_ch >= 26000.0) {
-                spec.material = rs::ChassisMaterial::HighStrengthSteel;
-            }
-            c->vehicle->damage_model().set_structural_spec(spec);
-        }
+        apply_web_full_stack(*c->vehicle, c->cfg);
         c->controls = std::make_unique<rs::Controls>(c->vehicle->config());
         c->buf[92] = -99;                                  // no H-pattern shifter until the page says so
         c->cluster.configure(c->cfg.engine.redline_rpm, 320.0);
@@ -867,6 +889,190 @@ EMSCRIPTEN_KEEPALIVE int rs_parity_run(const char* car_json, int n_cars, int n_s
         g_error = e.what();
         return -1;
     }
+}
+
+// ---- Story Campaign, Physics Upgrade Shop, Setup Presets, Pit Strategy & Crew Chief in WASM ----
+
+EMSCRIPTEN_KEEPALIVE int rs_campaign_load(const char* campaign_json) {
+    try {
+        g_campaign = std::make_unique<rs::CampaignEngine>(rs::CampaignDefinition::parse(campaign_json));
+        return 0;
+    } catch (const std::exception& e) {
+        g_error = e.what();
+        return -1;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_campaign_state_json() {
+    if (!g_campaign) {
+        g_json_ret = "{}";
+        return g_json_ret.c_str();
+    }
+    auto j = nlohmann::json::parse(g_campaign->state().to_json());
+    j["completion_pct"] = g_campaign->completion_percent();
+    nlohmann::json avail = nlohmann::json::array();
+    for (const auto* ch : g_campaign->available_chapters()) avail.push_back(ch->id);
+    j["available_chapters"] = avail;
+    g_json_ret = j.dump();
+    return g_json_ret.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE int rs_campaign_load_save(const char* save_json) {
+    try {
+        if (!g_campaign) return -1;
+        g_campaign->load_state(rs::CampaignSaveState::from_json(save_json));
+        return 0;
+    } catch (const std::exception& e) {
+        g_error = e.what();
+        return -1;
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE int rs_campaign_select_sponsor(const char* sponsor_id) {
+    if (!g_campaign || !sponsor_id) return 0;
+    return g_campaign->select_sponsor(sponsor_id) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_campaign_record_result(const char* chapter_id,
+                                                           int finish_pos,
+                                                           int incidents,
+                                                           int clean_race) {
+    if (!g_campaign || !chapter_id) {
+        g_json_ret = "{}";
+        return g_json_ret.c_str();
+    }
+    const rs::ChapterOutcome o = g_campaign->record_event_result(chapter_id, finish_pos, incidents, clean_race != 0);
+    nlohmann::json j;
+    j["completed"] = o.completed;
+    j["boss_defeated"] = o.boss_defeated;
+    j["act_unlocked"] = o.act_unlocked;
+    j["car_won"] = o.car_won;
+    j["credits_earned"] = o.credits_earned;
+    j["sponsor_bonus_cr"] = o.sponsor_bonus_cr;
+    j["rep_earned"] = o.rep_earned;
+    j["unlocked_car_id"] = o.unlocked_car_id;
+    j["debrief_text"] = o.debrief_text;
+    g_json_ret = j.dump();
+    return g_json_ret.c_str();
+}
+
+static rs::UpgradeBuild make_build(int ecu, int induction, int weight, int susp, int aero,
+                                   int brakes, int trans, int tyres) {
+    rs::UpgradeBuild b{};
+    b.ecu_stage = ecu;
+    b.induction = static_cast<rs::ForcedInductionKit>(induction);
+    b.weight_reduction_stage = weight;
+    b.suspension_stage = susp;
+    b.aero_stage = aero;
+    b.brakes = static_cast<rs::BrakeKit>(brakes);
+    b.transmission = static_cast<rs::TransmissionSwap>(trans);
+    b.tyres = static_cast<rs::TyreUpgrade>(tyres);
+    return b;
+}
+
+static std::string serialize_pi(const rs::UpgradePiReport& pi) {
+    nlohmann::json j;
+    j["pi"] = pi.pi;
+    j["car_class"] = pi.car_class;
+    j["peak_hp"] = pi.peak_hp;
+    j["peak_torque_nm"] = pi.peak_torque_nm;
+    j["mass_kg"] = pi.mass_kg;
+    j["hp_per_ton"] = pi.power_to_weight_hp_per_ton;
+    j["est_0_100_s"] = pi.est_0_to_100_s;
+    j["downforce_250_kg"] = pi.downforce_at_250kmh_kg;
+    j["cost_cr"] = pi.total_upgrade_cost_cr;
+    return j.dump();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_upgrade_eval_json(const char* car_json,
+                                                      int ecu, int induction, int weight, int susp,
+                                                      int aero, int brakes, int trans, int tyres) {
+    try {
+        const rs::CarConfig base = rs::parse_car_config(car_json);
+        const rs::UpgradeBuild b = make_build(ecu, induction, weight, susp, aero, brakes, trans, tyres);
+        const rs::CarConfig tuned = rs::apply_upgrade_build(base, b);
+        g_json_ret = serialize_pi(rs::compute_upgrade_pi(tuned, &b));
+        return g_json_ret.c_str();
+    } catch (const std::exception& e) {
+        g_error = e.what();
+        g_json_ret = "{}";
+        return g_json_ret.c_str();
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_apply_upgrade_to_car(int id,
+                                                         int ecu, int induction, int weight, int susp,
+                                                         int aero, int brakes, int trans, int tyres) {
+    if (id < 0 || id >= static_cast<int>(g_cars.size())) {
+        g_json_ret = "{}";
+        return g_json_ret.c_str();
+    }
+    auto& c = *g_cars[static_cast<std::size_t>(id)];
+    const rs::UpgradeBuild b = make_build(ecu, induction, weight, susp, aero, brakes, trans, tyres);
+    c.cfg = rs::apply_upgrade_build(c.base_cfg, b);
+    c.vehicle = std::make_unique<rs::Vehicle>(c.cfg);
+    apply_web_full_stack(*c.vehicle, c.cfg);
+    c.controls = std::make_unique<rs::Controls>(c.vehicle->config());
+    c.cluster.configure(c.cfg.engine.redline_rpm, 320.0);
+    g_json_ret = serialize_pi(rs::compute_upgrade_pi(c.cfg, &b));
+    return g_json_ret.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE int rs_apply_setup_preset(int id, int preset_kind) {
+    if (id < 0 || id >= static_cast<int>(g_cars.size())) return -1;
+    auto& c = *g_cars[static_cast<std::size_t>(id)];
+    const auto kind = static_cast<rs::SetupPresetKind>(std::clamp(preset_kind, 0, 2));
+    const rs::EngineeringSetup setup = rs::make_setup_preset(c.cfg, kind);
+    c.cfg = rs::apply_engineering_setup(c.cfg, setup);
+    c.vehicle = std::make_unique<rs::Vehicle>(c.cfg);
+    apply_web_full_stack(*c.vehicle, c.cfg);
+    c.controls = std::make_unique<rs::Controls>(c.vehicle->config());
+    return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE double rs_apply_pit_service(int id, int compound_kind, double target_fuel_l,
+                                                 int change_tyres, double repair_damage_01) {
+    if (id < 0 || id >= static_cast<int>(g_cars.size())) return 0.0;
+    auto& c = *g_cars[static_cast<std::size_t>(id)];
+    rs::PitStopPlan plan{};
+    plan.next_compound = static_cast<rs::TyreCompoundKind>(std::clamp(compound_kind, 0, 4));
+    plan.target_fuel_liters = target_fuel_l;
+    plan.change_tyres = (change_tyres != 0);
+    plan.repair_damage_01 = repair_damage_01;
+    const double cur_fuel = c.vehicle->engine_systems().fuel_liters;
+    const double dur = c.pit_engine.compute_stop_duration_s(plan, cur_fuel);
+    c.pit_engine.apply_pit_service(*c.vehicle, plan);
+    return dur;
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rs_crew_chief_eval(int id, double sim_time_s, double road_water_mm,
+                                                    int sector_yellow, int heat_level, int boss_close) {
+    if (id < 0 || id >= static_cast<int>(g_cars.size())) {
+        g_json_ret.clear();
+        return g_json_ret.c_str();
+    }
+    auto& c = *g_cars[static_cast<std::size_t>(id)];
+    rs::CrewChiefInput ci{};
+    ci.sim_time_s = sim_time_s;
+    ci.chassis = c.cs;
+    ci.vehicle = c.out;
+    ci.road_water_mm = road_water_mm;
+    ci.sector_yellow = (sector_yellow != 0);
+    ci.police_heat_level = heat_level;
+    ci.boss_within_25m = (boss_close != 0);
+    const rs::CrewCallout call = c.crew_chief.evaluate(ci);
+    if (call.kind == rs::CalloutKind::None) {
+        g_json_ret.clear();
+        return g_json_ret.c_str();
+    }
+    nlohmann::json j;
+    j["kind"] = static_cast<int>(call.kind);
+    j["priority"] = call.priority;
+    j["key"] = call.key;
+    j["text"] = call.text;
+    j["time_s"] = call.sim_time_s;
+    g_json_ret = j.dump();
+    return g_json_ret.c_str();
 }
 
 }  // extern "C"

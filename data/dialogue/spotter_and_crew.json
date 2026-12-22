@@ -1,0 +1,133 @@
+{
+  "schema": "spotter_and_crew/1",
+  "lines": [
+    {
+      "key": "car_left",
+      "role": "Spotter",
+      "priority": 9,
+      "variants": [
+        "Car left \u2014 hold your line.",
+        "On your left, stay right.",
+        "Still left, keep it steady."
+      ]
+    },
+    {
+      "key": "car_right",
+      "role": "Spotter",
+      "priority": 9,
+      "variants": [
+        "Car right \u2014 give them space.",
+        "Inside right, hold the outside.",
+        "Still right, don't squeeze."
+      ]
+    },
+    {
+      "key": "three_wide",
+      "role": "Spotter",
+      "priority": 10,
+      "variants": [
+        "Three wide! Hold the center!",
+        "Cars both sides \u2014 keep the wheel straight!"
+      ]
+    },
+    {
+      "key": "clear_all_around",
+      "role": "Spotter",
+      "priority": 8,
+      "variants": [
+        "Clear all around, push now.",
+        "Clear left and right \u2014 back on the racing line."
+      ]
+    },
+    {
+      "key": "tyre_overheat",
+      "role": "RaceEngineer",
+      "priority": 5,
+      "variants": [
+        "Surface temps spiking over 118 C \u2014 stop scrubbing on entry.",
+        "Fronts are getting greasy, smooth out your turn-in."
+      ]
+    },
+    {
+      "key": "tyre_cold_graining",
+      "role": "RaceEngineer",
+      "priority": 5,
+      "variants": [
+        "Cold graining on the front axle \u2014 build carcass temp smoothly.",
+        "Tyres aren't up to pressure yet, lean on them gradually."
+      ]
+    },
+    {
+      "key": "brake_fluid_boil",
+      "role": "RaceEngineer",
+      "priority": 8,
+      "variants": [
+        "Brake fluid boiling \u2014 pump the pedal and lift early!",
+        "Pedal going long \u2014 cool the calipers down the straight!"
+      ]
+    },
+    {
+      "key": "rain_box_inters",
+      "role": "RaceEngineer",
+      "priority": 6,
+      "variants": [
+        "Track is getting slick \u2014 box for Intermediates when ready.",
+        "Standing film building \u2014 switch to the un-rubbered wet line."
+      ]
+    },
+    {
+      "key": "rain_box_wets",
+      "role": "RaceEngineer",
+      "priority": 7,
+      "variants": [
+        "Heavy standing water \u2014 box this lap for Full Wets!",
+        "Aquaplaning risk high \u2014 watch puddles on the inside kerbs!"
+      ]
+    },
+    {
+      "key": "fuel_critical",
+      "role": "RaceEngineer",
+      "priority": 8,
+      "variants": [
+        "Fuel critical \u2014 less than a lap left, box this lap!",
+        "Lift and coast \u2014 we're running on fumes!"
+      ]
+    },
+    {
+      "key": "pit_window_open",
+      "role": "RaceEngineer",
+      "priority": 6,
+      "variants": [
+        "Pit window is open \u2014 confirm compound and fuel on MFD.",
+        "Box this lap if you want to undercut traffic."
+      ]
+    },
+    {
+      "key": "yellow_flag_sector",
+      "role": "RaceControl",
+      "priority": 8,
+      "variants": [
+        "Yellow flag ahead \u2014 no overtaking, watch for stopped cars.",
+        "Local yellow in this sector, stay sharp."
+      ]
+    },
+    {
+      "key": "police_heat_escalation",
+      "role": "UndergroundScanner",
+      "priority": 7,
+      "variants": [
+        "Scanner hot \u2014 interceptors and roadblocks deploying ahead!",
+        "Heat climbing \u2014 break line of sight in the side streets!"
+      ]
+    },
+    {
+      "key": "boss_closing_in",
+      "role": "CrewChief",
+      "priority": 6,
+      "variants": [
+        "Rival boss is right in your mirrors \u2014 defend the inside!",
+        "They're in your slipstream \u2014 break the tow down the straight!"
+      ]
+    }
+  ]
+}
