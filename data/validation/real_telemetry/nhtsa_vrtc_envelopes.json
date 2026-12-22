@@ -1,0 +1,26 @@
+{
+  "schema": "open-grid-nhtsa-vrtc-envelopes/1",
+  "license": "US Government Work (Public Domain, 17 U.S.C. 105)",
+  "references": [
+    "49 CFR 571.126 (FMVSS No. 126 Electronic Stability Control Systems)",
+    "NHTSA NCAP Dynamic Rollover Fishhook Maneuver Procedure (68 FR 59250 / DOT HS 809 640)",
+    "NHTSA VRTC Slowly Increasing Steer & J-Turn Limit Handling Evaluation (DOT HS 810 686)"
+  ],
+  "fishhook": {
+    "entry_speed_kph": 80.5,
+    "steer_rate_deg_per_s": 720.0,
+    "multiplier_A": 6.5,
+    "max_allowed_two_wheel_lift_s": 0.0,
+    "max_roll_angle_deg_sports_car": 8.0,
+    "max_final_yaw_rate_rads": 0.35
+  },
+  "j_turn_limit": {
+    "entry_speed_kph": 80.5,
+    "target_steady_ay_g": 0.85,
+    "steer_ramp_s": 0.15,
+    "yaw_rise_time_min_s": 0.08,
+    "yaw_rise_time_max_s": 0.50,
+    "max_yaw_overshoot_ratio": 1.40,
+    "max_steady_sideslip_deg": 6.5
+  }
+}

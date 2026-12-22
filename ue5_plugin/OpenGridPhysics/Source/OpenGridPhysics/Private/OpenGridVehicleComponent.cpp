@@ -193,6 +193,9 @@ void UOpenGridVehicleComponent::ApplyFeatureFlags()
     Vehicle_->chassis_dynamics().active_4ws_enabled = bEnableActive4WS;
     Vehicle_->chassis_dynamics().mr_dampers_enabled = bEnableMrDampers;
     Vehicle_->chassis_dynamics().series_tire_compliance_enabled = bEnableSeriesTireCompliance;
+    Vehicle_->chassis_dynamics().rigid_ring_6dof_enabled = bEnableRigidRing6DOF;
+    Vehicle_->chassis_dynamics().rim_thermal_node_enabled = bEnableRimThermalNode;
+    Vehicle_->chassis_dynamics().brake_4node_skin_enabled = bEnableBrake4NodeSkin;
     Vehicle_->assists().esc_lenzo_dyc = true;
     Vehicle_->assists().ebd = true;
     Vehicle_->engine_systems().torsional_compliance_enabled = true;
@@ -364,6 +367,31 @@ FOpenGridStaticEquilibrium UOpenGridVehicleComponent::ApplyEngineeringSetup(cons
     }
     bAsyncRun_.store(true, std::memory_order_release);
     return Eq;
+}
+
+void UOpenGridVehicleComponent::ApplyDirectDrivePreset(float WheelbasePeakNm)
+{
+    const float Peak = FMath::Clamp(WheelbasePeakNm, 5.0f, 32.0f);
+    FfbMaxWheelTorqueNm = Peak;
+    FfbMinForce = 0.0f; // Direct-Drive wheelbases have zero belt/gear deadzone
+    if (Peak >= 20.0f)
+    {
+        // Pro 20-25 Nm DD (Simucube 2 Pro / Fanatec DD2): full 1:1 pneumatic trail & curb dynamic range
+        FfbGain = 1.0f;
+        FfbSoftClipStart = 0.88f;
+    }
+    else if (Peak >= 12.0f)
+    {
+        // Mid 12-18 Nm DD (Simucube Sport / Moza R16 / ClubSport DD+): crisp pre-peak drop-off with high headroom
+        FfbGain = 1.0f;
+        FfbSoftClipStart = 0.84f;
+    }
+    else
+    {
+        // Entry 5-10 Nm DD (CSL DD / Moza R9): gentle soft-clip knee preserves kerb & ABS belt chatter without flat-topping
+        FfbGain = 1.05f;
+        FfbSoftClipStart = 0.78f;
+    }
 }
 
 void UOpenGridVehicleComponent::BeginPlay()
@@ -1063,6 +1091,13 @@ void UOpenGridVehicleComponent::PublishOutputs(const rs::VehicleOutput& Out, con
         Dst.DamperOilTempC = WS.damper_oil_temp_c;
         Dst.BrakePadTempC = WS.brake_pad_temp_c;
         Dst.PadKnockbackMm = WS.pad_knockback_mm;
+        Dst.BrakeSkinTempC = WS.brake_skin_temp_c;
+        Dst.BrakeGlazeFactor = WS.brake_glaze_factor;
+        Dst.RimTempC = WS.rim_temp_c;
+        Dst.BeltTorsionDeg = WS.belt_torsion_deg;
+        Dst.BeltLateralCm = WS.belt_lateral_cm;
+        Dst.BeltYawDeg = WS.belt_yaw_deg;
+        Dst.BeltVerticalCm = WS.belt_vertical_cm;
 
         WheelCentresWorld[w] = Dst.WorldCenterCm;
         WheelSteerRad[w] = Dst.SteerAngleRad;

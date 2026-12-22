@@ -134,6 +134,13 @@ struct WheelOutput {
     double damper_oil_temp_c = 45.0; // C, hydraulic damper oil temperature (> 80 C viscosity fade)
     double brake_pad_temp_c = 120.0; // C, 3-node brake pad interface temperature (6.6% friction heat partition)
     double pad_knockback_mm = 0.0;   // mm, lateral curb/hub knock-back piston retraction (brief brake dead-travel)
+    double brake_skin_temp_c = 45.0; // C, 4-node 0.5 mm rotor rubbing skin flash temperature (~150 ms response)
+    double brake_glaze_factor = 0.0; // 0..1 transient late-stint rotor/pad glazing index from extreme skin spikes
+    double rim_temp_c = 35.0;        // C, 5th tire thermal node: wheel rim barrel temperature (brake-to-rim-to-air soak)
+    double belt_torsion_rad = 0.0;   // rad, MF-Swift 6-DOF rigid-ring torsional wind-up (~78 Hz ABS chatter)
+    double belt_lateral_m = 0.0;     // m, MF-Swift 6-DOF rigid-ring lateral carcass flex (~48 Hz turn-in lag)
+    double belt_yaw_rad = 0.0;       // rad, MF-Swift 6-DOF rigid-ring yaw/ply twist (~52 Hz aligning phase)
+    double belt_vertical_m = 0.0;    // m, MF-Swift 6-DOF rigid-ring vertical curb-ringing deflection (~82 Hz)
 };
 
 // Chassis torsional stiffness (frame twist between front & rear strut towers), Active Torque-Vectoring E-Diff (AYC),
@@ -177,6 +184,10 @@ struct ChassisDynamicsConfig {
     bool brake_3node_enabled = false;                // 93.4%/6.6% rotor/pad thermal split, double-exp mu(T) & curb knock-back
     // Series tire+spring vertical ride & roll compliance (k_ride = k_s*k_t/(k_s+k_t), Milliken Ch. 16; opt-in, enabled in UE 5.8)
     bool series_tire_compliance_enabled = false;     // puts radial tire vertical stiffness k_t in series with spring & ARB
+    // F1/DiL Tier Pack (opt-in for legacy test parity; all 3 enabled by default in UE 5.8):
+    bool rigid_ring_6dof_enabled = false;            // MF-Swift 6-DOF rigid-ring belt (~70-90 Hz ABS chatter, curb ringing, turn-in lag)
+    bool rim_thermal_node_enabled = false;           // 5th tire thermal node: physical rotor -> wheel rim -> inner cavity air soak
+    bool brake_4node_skin_enabled = false;           // 4-node brake: 0.5 mm rubbing skin (~150 ms flash) + core + pad + fluid + glazing
 };
 
 // Nearby traffic / rival car snapshot for 3D multi-car slipstream, side-drafting, tandem push-draft & wake buffeting.
@@ -417,7 +428,7 @@ private:
     std::array<double, 4> disc_temp_{};          // brake disc temperatures, C (set from BrakeThermal at reset)
 public:
     /** Tests / tooling: set every brake disc to this temperature (C); reset_motion puts them back to warm. */
-    void set_brake_temperature(double c) { disc_temp_.fill(c); disc_init_ = true; }
+    void set_brake_temperature(double c) { disc_temp_.fill(c); disc_skin_temp_c_.fill(c); disc_init_ = true; }
     void set_brake_fluid_temperature(double c) { fluid_temp_.fill(c); }
     /** Rain water film on the road (mm), set by the host from the weather (0 = dry; ~0.1 damp, ~1 heavy rain).
      *  Each contact uses max(this, WheelContact::water_depth_mm), so puddles from the ground add on top. */
@@ -473,6 +484,9 @@ private:
     double launch_clutch_state_ = 0.0;      // 1 kHz smooth hydraulic launch-clutch actuator state (timestep-invariant)
     std::array<double, 4> pad_temp_c_{120.0, 120.0, 120.0, 120.0}; // 3-node brake pad temperature per corner (C)
     std::array<double, 4> pad_knockback_mm_{}; // mm, lateral curb/hub knock-back piston gap per corner
+    std::array<double, 4> disc_skin_temp_c_{45.0, 45.0, 45.0, 45.0}; // 4-node 0.5 mm rotor rubbing surface skin temp (C)
+    std::array<double, 4> brake_glaze_{};      // 0..1 transient late-stint rotor/pad glazing from extreme skin heat spikes
+    std::array<double, 4> prev_ring_fz_{};     // previous sub-step vertical load per wheel for 6-DOF belt curb excitation
 
     double steer_angle(int wheel) const;
     double roll_centre(int wheel) const;      // roll centre height of the wheel's axle, m (migrates with heave)
