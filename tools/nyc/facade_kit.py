@@ -20,7 +20,8 @@ import bmesh
 import bpy
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-DATA = json.load(open(os.path.join(ROOT, "data", "cities", "facades.json"), encoding="utf-8"))
+DATA_FILE = os.path.join(ROOT, "data", "cities", "facades.json")
+DATA = json.load(open(DATA_FILE, encoding="utf-8"))
 
 
 class Piece:
@@ -657,6 +658,9 @@ def ue(city):
     """The sizes to build come from the exporter (tools/ue5/export_facades_for_ue.mjs writes facades/pieces.json first)."""
     folder = os.path.join(ROOT, "ue5", "Import", "Cities", city, "facades")
     for name, d in sorted(json.load(open(os.path.join(folder, "pieces.json"), encoding="utf-8"))["pieces"].items()):
+        made = os.path.join(folder, name + ".glb")
+        if os.path.exists(made) and os.path.getmtime(made) > max(os.path.getmtime(q) for q in (os.path.abspath(__file__), DATA_FILE, os.path.join(ROOT, "data", "cities", "shops.json"))):
+            continue                                                                       # built before from the same recipe
         bpy.ops.wm.read_factory_settings(use_empty=True)
         p = Piece(d["w"], d["h"], True)
         p.text = d.get("text", "")

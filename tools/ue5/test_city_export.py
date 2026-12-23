@@ -185,10 +185,12 @@ def _verify_facades(city, x, y):
         bad = []
         for tile in index["tiles"]:
             parts = _glb(os.path.join(out, f"walls_{tile}.glb"))
-            pos, nor, tri = parts["wall"]
-            a, b, c = pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]]
-            face = np.cross(b - a, c - a)
-            _check(bool((np.einsum("ij,ij->i", face, nor[tri[:, 0]]) > 0).all()), f"{city} {tile}: all {len(tri)} wall triangles face the street")
+            walls = [v for k, v in parts.items() if k.startswith("wall_")]
+            _check(len(walls) > 0 and set(parts) <= {"wall_brick", "wall_stone", "wall_plaster", "wall_panel", "monument", "roof"}, f"{city} {tile}: material slots {sorted(parts)}")
+            a, b, c = (np.concatenate([pos[tri[:, k]] for pos, _, tri in walls]) for k in range(3))
+            first = np.concatenate([nor[tri[:, 0]] for _, nor, tri in walls])
+            face, tri = np.cross(b - a, c - a), a
+            _check(bool((np.einsum("ij,ij->i", face, first) > 0).all()), f"{city} {tile}: all {len(tri)} wall triangles face the street")
             with open(os.path.join(out, f"place_{tile}.json"), encoding="utf-8") as f:
                 place = json.load(f)
             _check(place["origin"] == [int(tile.split("_")[0]) * 25600, -int(tile.split("_")[1]) * 25600, 0], f"{city} {tile}: origin is the tile's corner in Unreal centimetres")

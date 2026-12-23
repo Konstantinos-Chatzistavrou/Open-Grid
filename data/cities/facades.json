@@ -11,6 +11,12 @@
   {"name": "civic", "floor": 4.2, "bay": 3.4, "win_w": 0.7, "win_h": 0.68, "ground": 4.8},
   {"name": "landmark", "floor": 4.0, "bay": 2.6, "win_w": 0.55, "win_h": 0.62, "ground": 4.8}
  ],
+ "bricks": {
+  "_comment": "colour a city's reddish walls are pulled to, how far (0..1), and the green/red share under which a dark wall is brick",
+  "paris": [0.56, 0.5, 0.4, 0.92, 0.8], "london": [0.25, 0.15, 0.115, 0.75, 0.87], "amsterdam": [0.2, 0.115, 0.09, 0.6, 0.8], "tokyo": [0.4, 0.37, 0.33, 0.6, 0.8],
+  "seoul": [0.33, 0.24, 0.2, 0.6, 0.8], "lisbon": [0.55, 0.44, 0.36, 0.5, 0.8], "singapore": [0.5, 0.42, 0.35, 0.6, 0.8], "nyc": [0.25, 0.14, 0.105, 0.75, 0.8],
+  "toronto": [0.28, 0.165, 0.125, 0.45, 0.82], "other": [0.28, 0.165, 0.125, 0.45, 0.8]
+ },
  "cities": {
   "nyc": {
    "scale": [1, 1, 1, 1],

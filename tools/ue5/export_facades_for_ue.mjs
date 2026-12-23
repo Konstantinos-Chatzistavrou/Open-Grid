@@ -7,7 +7,7 @@
 //   blender -b --factory-startup -P tools/nyc/shop_rooms.py -- ue                 and the rooms (shared by all cities)
 //
 // -> ue5/Import/Cities/<city>/facades/
-//      walls_<tile>.glb     one mesh per 256 m tile, origin at the tile's corner on height 0; slots `wall`, `monument`, `roof`; vertex colour = the wall's tint, UV in metres
+//      walls_<tile>.glb     one mesh per 256 m tile, origin at the tile's corner on height 0; slots `wall_brick`, `wall_stone`, `wall_plaster`, `wall_panel`, `monument`, `roof`; vertex colour = the wall's tint, UV in metres
 //      pieces.json          {pieces: {name: {model, w, h}}}: sizes (m) to build once; `rooms`: names used from Cities/_shared/rooms
 //      place_<tile>.json    {origin: [X, Y, Z] cm, pieces: {name: [[X, Y, Z, yaw, scaleX, scaleY, scaleZ, vary, r, g, b], ...]}}   (Unreal axes, cm, degrees)
 //      index.json           tiles and totals
@@ -90,6 +90,23 @@ function sized(model, w, h) {
   return [name, w > 0 ? w / W : 1, h > 0 ? h / H : 1];
 }
 
+const mix = (a, b, t) => a + (b - a) * t, step01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, light = (c) => c[0] * 0.3 + c[1] * 0.5 + c[2] * 0.2;
+/** the wall's colour as the browser shows it by day (web/src/scene/nyc/facade.ts cityTint) */
+export function cityTint(c, city) {
+  const B = FACADES.bricks[city] ?? FACADES.bricks.other, red = step01(0.74, 0.62, c[1] / Math.max(c[0], 0.01)) * B[3], k = Math.min(1.25, Math.max(0.8, light(c) / 0.25));
+  const blue = city === 'nyc' ? 0 : step01(1.4, 2.4, c[2] / Math.max(c[0], 0.01)) * 0.85, g = light(c) * 1.5 + 0.03;
+  return [0.98, 1, 1.03].map((h, i) => mix(mix(c[i], B[i] * k, red), h * g, blue));
+}
+/** brick, cut stone, plaster or smooth panels: the browser's rules, one material per building */
+export function wallOf(kind, era, seed, c, city) {
+  const B = FACADES.bricks[city] ?? FACADES.bricks.other;
+  if (kind > 5.5) return 'wall_stone';
+  if (kind === 2 || kind === 3) return 'wall_panel';
+  if (city === 'nyc' ? kind === 0 || (kind === 1 && era < 0.55) || (kind === 4 && era < 0.45) : c[0] < 0.505 && c[0] / Math.max(c[2], 0.01) > 1.5 && c[1] / Math.max(c[0], 0.01) < B[4]) return 'wall_brick';
+  return (Math.abs(seed) * 57.31) % 1 < FACADES.cities[city].plaster ? 'wall_plaster' : 'wall_stone';
+}
+const SLOTS = ['wall_brick', 'wall_stone', 'wall_plaster', 'wall_panel', 'monument', 'roof'];
+
 export function exportCity(city, { radius = Infinity, at = null, to = null } = {}) {
   const base = path.join(ROOT, 'web/public/assets', city === 'nyc' ? 'nyc' : `cities/${city}`), tiles = path.join(base, 'tiles'), out = to ?? path.join(ROOT, 'ue5/Import/Cities', city, 'facades');
   const index = JSON.parse(fs.readFileSync(path.join(tiles, 'index.json'))), sp = at ?? [index.spawn?.x ?? 0, index.spawn?.y ?? 0];
@@ -103,12 +120,12 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
     };
   }
   fs.mkdirSync(out, { recursive: true });
-  for (const f of fs.readdirSync(out)) if (/^(walls|place)_.*\.(glb|json)$/.test(f) || /_\d+x\d+\.glb$/.test(f)) fs.unlinkSync(path.join(out, f));   // an earlier export of this folder
+  for (const f of fs.readdirSync(out)) if (/^(walls|place)_.*\.(glb|json)$/.test(f)) fs.unlinkSync(path.join(out, f));   // an earlier export of this folder
   const words = SHOPS.signs[SHOPS.language[city] ?? 'en'], c = FACADES.cities[city], style = c.casement ? 'window_casement' : 'window_sash', done = [], total = { walls: 0, pieces: 0, openings: 0, shops: 0, triangles: 0 };
   for (const f of fs.readdirSync(tiles).filter((q) => q.endsWith('.bld.glb')).sort()) {
     const key = f.slice(0, -8), [ix, iy] = key.split('_').map(Number);
     if (Math.hypot((ix + 0.5) * TILE - sp[0], (iy + 0.5) * TILE - sp[1]) > radius + TILE * 0.71) continue;
-    const parts = readGlb(path.join(tiles, f)), mesh = { wall: new Mesh(), monument: new Mesh(), roof: new Mesh() }, place = {}, origin = [ix * TILE, 0, -iy * TILE];
+    const parts = readGlb(path.join(tiles, f)), mesh = Object.fromEntries(SLOTS.map((k) => [k, new Mesh()])), place = {}, origin = [ix * TILE, 0, -iy * TILE];
     const roof = parts.find((p) => p.name === 'roof');
     const copy = (p, to, skip) => {
       const n = p.index ? p.index.length : p.pos.length / 3, map = new Map();
@@ -123,6 +140,7 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
     for (const p of parts) {
       if (p.name === 'roof') { copy(p, mesh.roof); continue; }
       const uv = Float64Array.from(p.uv), runs = fitFacade({ pos: p.pos, uv, bld: p.bld, col: p.col.v, colSize: p.col.k, index: p.index }, city, ground), covered = new Set(runs.flatMap((r) => r.verts));
+      for (const r of runs) { r.slot = wallOf(r.kind, r.era, r.seed, cityTint(r.tint, city), city); r.tint = cityTint(r.tint, city); }
       copy(p, mesh.monument, covered);
       const near = []; for (let i = ix - 1; i <= ix + 1; i++) for (let k = iy - 1; k <= iy + 1; k++) near.push(...(shops[`${i}_${k}`] ?? []));
       const around = surroundings(runs, roof && { pos: roof.pos, index: roof.index });
@@ -183,7 +201,7 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
         for (const e of r.edges) {
           const l = e.s1 - e.s0; if (l < 0.01) continue;
           const dx = (e.bx - e.ax) / l, dz = (e.bz - e.az) / l, mine = list.filter((o) => o[0] >= e.s0 && o[1] <= e.s1), cuts = (a, b, q) => [...new Set([a, ...q, b].map(r4))].sort((m, n) => m - n);
-          const xs = cuts(e.s0, e.s1, mine.flatMap((o) => [o[0], o[1]])), ys = cuts(bottom, r.high, mine.flatMap((o) => [o[2], o[3]])), W = mesh.wall, id = new Map();
+          const xs = cuts(e.s0, e.s1, mine.flatMap((o) => [o[0], o[1]])), ys = cuts(bottom, r.high, mine.flatMap((o) => [o[2], o[3]])), W = mesh[r.slot], id = new Map();
           const at = (i, j) => { const q = i * 10000 + j; let v = id.get(q); if (v === undefined) id.set(q, (v = W.vert(e.ax + dx * (xs[i] - e.s0), r.groundY + ys[j], e.az + dz * (xs[i] - e.s0), -dz, 0, dx, xs[i], ys[j], r.tint))); return v; };
           for (let i = 0; i + 1 < xs.length; i++) { const mx = (xs[i] + xs[i + 1]) / 2, col = mine.filter((o) => mx > o[0] && mx < o[1]); for (let j = 0; j + 1 < ys.length; j++) { const my = (ys[j] + ys[j + 1]) / 2; if (col.some((o) => my > o[2] && my < o[3])) continue; W.tri(at(i, j), at(i + 1, j), at(i + 1, j + 1)); W.tri(at(i, j), at(i + 1, j + 1), at(i, j + 1)); } }
         }
@@ -191,10 +209,11 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
       }
     }
     writeGlb(path.join(out, `walls_${key}.glb`), `walls_${key}`, mesh, origin);
-    total.triangles += (mesh.wall.i.length + mesh.monument.i.length + mesh.roof.i.length) / 3;
+    total.triangles += SLOTS.reduce((n, k) => n + mesh[k].i.length, 0) / 3;
     fs.writeFileSync(path.join(out, `place_${key}.json`), JSON.stringify({ origin: [origin[0] * 100, origin[2] * 100, 0], pieces: place }));
     done.push(key);
   }
+  for (const f of fs.readdirSync(out)) if (f.endsWith('.glb') && !f.startsWith('walls_') && !pieces[f.slice(0, -4)]) fs.unlinkSync(path.join(out, f));   // built pieces no wall needs any more
   fs.writeFileSync(path.join(out, 'pieces.json'), JSON.stringify({ pieces: Object.fromEntries(Object.entries(pieces).sort()), rooms: [...rooms].sort() }, null, 1));
   fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ city, units: 'cm', axes: 'Unreal: X east, Y south, Z up', data: ['vary', 'r', 'g', 'b'], tiles: done, total }, null, 1));
   return { tiles: done.length, pieces: Object.keys(pieces).length, rooms: rooms.size, ...total };

@@ -45,10 +45,7 @@ const styleWall = uniform(new THREE.Vector2(0, 0.8));
 /** window frames: colour, w 1 = casements (centre post and a transom) instead of sashes */
 const styleFrame = uniform(new THREE.Vector4(0.05, 0.052, 0.055, 0));
 const styleBrick = uniform(new THREE.Vector4(0.3, 0.17, 0.125, 0));
-const BRICKS: Record<string, [number, number, number, number]> = {
-  paris: [0.56, 0.5, 0.4, 0.92], london: [0.25, 0.15, 0.115, 0.75], amsterdam: [0.2, 0.115, 0.09, 0.6], tokyo: [0.4, 0.37, 0.33, 0.6], seoul: [0.33, 0.24, 0.2, 0.6],
-  lisbon: [0.55, 0.44, 0.36, 0.5], singapore: [0.5, 0.42, 0.35, 0.6],
-};
+const BRICKS = facadesJson.bricks as unknown as Record<string, number[]>;
 export function cityTint(c: any) {
   const red = smoothstep(0.74, 0.62, c.g.div(max(c.r, 0.01)));
   const target = styleBrick.xyz.mul(dot(c, vec3(0.3, 0.5, 0.2)).div(0.25).clamp(0.8, 1.25));
@@ -66,8 +63,8 @@ export function setCityStyle(id: string) {
   styleDeco.value.set(c.balcony, c.shutters, c.plaster, c.bands);
   shutterCol.value.setRGB(c.shutter_col[0], c.shutter_col[1], c.shutter_col[2]);
   styleFrame.value.set(c.frame[0], c.frame[1], c.frame[2], c.casement);
-  styleWall.value.set(known ? 1 : 0, id === 'london' ? 0.87 : id === 'toronto' ? 0.82 : 0.8);
-  const brick = BRICKS[id] ?? (known ? [0.28, 0.165, 0.125, 0.45] : [0.25, 0.14, 0.105, 0.75]);
+  const brick = BRICKS[known ? id : 'nyc'] ?? BRICKS.other;
+  styleWall.value.set(known ? 1 : 0, brick[4]);
   styleBrick.value.set(brick[0], brick[1], brick[2], brick[3]);
 }
 const pulse = (x: any, a: any, b: any, w: any) => cov(x.sub(a), w).mul(cov(b.sub(x), w));
