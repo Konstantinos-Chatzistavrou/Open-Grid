@@ -149,7 +149,7 @@ export function surroundings(runs: Run[], roof?: { pos: ArrayLike<number>; index
   };
 }
 
-const OFFICE = shopsJson.kinds.indexOf('office'), CLOSED = shopsJson.kinds.indexOf('closed');
+const OFFICE = shopsJson.kinds.indexOf('office'), CLOSED = shopsJson.kinds.indexOf('closed'), FILL = 0.1, OPEN_PLAN = shopsJson.kinds.length + shopsJson.homes.indexOf('openplan');   // FILL: offices nobody mapped, without a sign
 /** Gives every real shop (x, y in game metres, kind, tables outside; tools/nyc/shops.py) to the nearest shopfront. Walls that get none are marked in
  *  `bld` (floors + 0.5): facade.ts paints flats there instead of shops. */
 export function assignShops(runs: Run[], shops: number[][], around: Surroundings, city: string, bld?: { [i: number]: number }) {
@@ -174,7 +174,7 @@ export function assignShops(runs: Run[], shops: number[][], around: Surroundings
   for (const [, k, j] of pairs) { const s = slots[j]; if (placed.has(k) || s.r.shops![s.i] >= 0) continue; placed.add(k); s.r.shops![s.i] = shops[k][2] + (shops[k][3] ? 0.5 : 0); }
   // (New York keeps the painted shopfronts of its approved look where the map shows no shop)
   if (city !== 'nyc') for (const r of runs) {
-    if (!r.shops?.some((k) => k >= 0)) r.shops = r.kind === 2 || r.kind === 3 ? r.shops?.map(() => OFFICE) ?? null : null;
+    if (!r.shops?.some((k) => k >= 0)) r.shops = r.kind === 2 || r.kind === 3 ? r.shops?.map(() => OFFICE + FILL) ?? null : null;
     if (bld && !r.shops && r.low < 0.6 && r.kind < 5) for (const v of new Set(r.verts)) bld[v * 4 + 1] = Math.floor(bld[v * 4 + 1]) + 0.5;
   }
   return placed.size;
@@ -234,14 +234,14 @@ export function placeModules(runs: Run[], city: string, around: Surroundings, em
     if (r.low < 0.6 && r.high > gf + 0.1) {
       for (const e of r.edges) put(solid ? 'belt' : 'slab_edge', (e.s0 + e.s1) / 2, gf - 0.28 * k, e.s1 - e.s0, 0.3 * k);
       if (r.shops) for (let i = 0; i < r.shops.length; i++) {
-        const s = (2 * i + 1) * rb, w = 2 * rb * (1 - 2 * pierOf(r.kind, r.seed)), q = r.seed * 61.7 + i * 0.309, v = 0.98 * (q - Math.floor(q)), kind = Math.floor(r.shops[i]), glass = (D.ground - 1.16) * k;
+        const s = (2 * i + 1) * rb, w = 2 * rb * (1 - 2 * pierOf(r.kind, r.seed)), q = r.seed * 61.7 + i * 0.309, fill = Math.abs((r.shops[i] % 1) - FILL) < 0.01, v = 0.98 * (fill ? pick(r.seed, 61.7) : q - Math.floor(q)), kind = Math.floor(r.shops[i]), glass = (D.ground - 1.16) * k;
         if (!free(s, 2, 2.7) || buried(s)) continue;
         if (kind < 0 && city === 'nyc') { put(solid ? kit.shop : 'shop_modern', s, 0, w, (D.ground - 0.3) * k, v); continue; }
         if (kind < 0 && v < 0.5) { put('house_door', s, 0, w, (D.ground - 0.3) * k, v); continue; }
         put(solid ? kit.shop : 'shop_modern', s, 0, w, (D.ground - 0.3) * k, v);
-        put('shop_sign', s, glass + 0.02, w * (solid ? 1.1 : 1), 0.72 * k, (kind < 0 ? CLOSED : kind) + v);
+        if (!fill) put('shop_sign', s, glass + 0.02, w * (solid ? 1.1 : 1), 0.72 * k, (kind < 0 ? CLOSED : kind) + v);
         if (kind < 0 || kind === CLOSED) { put('shop_shutter', s, 0, w, glass, v); continue; }
-        put('shop_pane', s, 0, w, glass, kind + v);
+        put('shop_pane', s, 0, w, glass, (fill ? [kind, OPEN_PLAN, kind, OPEN_PLAN + 1][(i + Math.floor(r.seed * 97)) % 4] : kind) + v);
         const a = v * 7.13 - Math.floor(v * 7.13);
         if (solid && a < kit.awnings && free(s, 2, 4)) put('awning', s, (D.ground - 1.2) * k, w, 0, v);
         if (r.shops[i] % 1 > 0.2 && free(s, 1, 6)) { const p = at(s), y = ground ? ground(p.x - p.dz * 1.35, p.z + p.dx * 1.35) - r.groundY : 0; if (Math.abs(y) < 0.7) put('terrace', s, y + 0.02, 0, 0, v); }

@@ -105,7 +105,8 @@ export class FacadeKit {
       // the shop's room behind the glass: the view ray in the shopfront's own axes
       const V = positionWorld.sub(cameraPosition), wide = b.y, depth = clamp(wide.mul(ROOM.depth / ROOM.width), 3.5, 7), o = vec2(x.div(wide).add(0.5), y.div(3.2)).toVarying();
       const hit = roomHit(o, vec3(dot(V, vec3(a.w, 0, b.x)).div(wide), V.y.div(3.2), dot(V, vec3(b.x, 0, a.w.negate())).div(depth)).normalize());
-      const room = roomAt(floor(b.w.add(0.001)), hit.x, hit.y, hit.z, dFdx(o), dFdy(o)).mul(step(2.5, look.w));
+      const turn = step(0.5, fract(a.x.mul(0.37).add(a.z.mul(0.53)))), across = mix(hit.x, float(1).sub(hit.x), turn);   // half of the rooms mirrored
+      const room = roomAt(floor(b.w.add(0.001)), across, hit.y, hit.z, dFdx(o), dFdy(o)).mul(step(2.5, look.w));
       m.emissiveNode = (m.emissiveNode as any).add(room.mul(mix(0.42, 0.85, facadeNight)));
     }
     if (name === 'shop_sign') {

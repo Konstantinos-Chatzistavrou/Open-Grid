@@ -53,7 +53,9 @@ export function cityTint(c: any) {
   const red = smoothstep(0.74, 0.62, c.g.div(max(c.r, 0.01)));
   const target = styleBrick.xyz.mul(dot(c, vec3(0.3, 0.5, 0.2)).div(0.25).clamp(0.8, 1.25));
   // New York's night look was tuned on the baked brick: there the correction fades out after dark
-  return mix(c, target, red.mul(styleBrick.w).mul(mix(float(1), styleWall.x, facadeNight)));
+  // deep blue and teal are the colour of the towers' glass, not of walls and frames: those are grey stone, metal and concrete
+  const blue = smoothstep(1.4, 2.4, c.b.div(max(c.r, 0.01))).mul(styleWall.x).mul(0.85), grey = vec3(0.98, 1, 1.03).mul(dot(c, vec3(0.3, 0.5, 0.2)).mul(1.5).add(0.03));
+  return mix(mix(c, target, red.mul(styleBrick.w).mul(mix(float(1), styleWall.x, facadeNight))), grey, blue);
 }
 const shutterCol = uniform(new THREE.Color(0.2, 0.26, 0.2));
 type CityStyle = [dims: [number, number, number, number], deco: [number, number, number, number], shutter: [number, number, number]];
@@ -329,14 +331,15 @@ function facadeGraph() {
     const nonBrickRough = mix(stArm.g, plRough, plasterW);
     const nonBrickNor = mix(stNor, plNor, plasterW);
     const scanDiff = mix(nonBrickDiff, bkDiff, isBrick);
-    const scanAo = mix(nonBrickAo, bkArm.r, isBrick);
-    const scanRough = mix(nonBrickRough, bkArm.g, isBrick);
+    // (the rubble scan belongs to New York's old walls; cut stone, render and concrete elsewhere are smooth)
+    const scanAo = mix(mix(nonBrickAo, plAo, styleWall.x), bkArm.r, isBrick);
+    const scanRough = mix(mix(nonBrickRough, plRough, styleWall.x), bkArm.g, isBrick);
     const scanNor = mix(nonBrickNor, bkNor, isBrick);
     // Keep per-building tint diversity while bringing scanned brick, stone and plaster detail + AO.
     const tintedScan = mix(scanDiff, tint.mul(scanDiff.mul(2.1)), 0.55).mul(mix(0.68, 1.0, scanAo));
     // other cities: the colour is the palette's, the scans bring only their relief of light and dark (divided by their mean colour,
     // measured on the shipped textures); smooth cut stone and render share the plaster grain, the joints above mark the stone
-    const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), bkDiff.div(v3(0.282, 0.136, 0.089)), isBrick);
+    const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), mix(vec3(dot(bkDiff, vec3(0.3, 0.5, 0.2)).div(0.17)), bkDiff.div(v3(0.282, 0.136, 0.089)), 0.2), isBrick);   // mortar stays grey
     const cityScan = tint.mul(mix(vec3(1), grain, 0.85)).mul(mix(0.74, 1.0, scanAo)).mul(float(1).sub(joint.mul(0.2))).mul(0.92);
     wallLit = mix(wallLit, mix(tintedScan, cityScan, max(styleWall.x, float(1).sub(facadeNight))), mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
     kitWallRough = scanRough;
@@ -461,7 +464,8 @@ function facadeGraph() {
       If(styleWall.x.greaterThan(0.5).or(facadeNight.lessThan(0.5)), () => {
         const flat = floor(E0.h2.mul(5.99)), work = select(E0.h2.greaterThan(0.8), float(7), float(6));
         const kindAt = select(g.greaterThan(0.5), floor(E0.hs.mul(15.99)), select(E0.office.greaterThan(0.5), work, flat).add(HOME0));
-        const room = roomAt(kindAt, E.hitX, E.hitY, E.hitZ, gradX, gradY).toVar();
+        const turn = step(0.5, fract(E0.h1.mul(7.0).add(E0.h2.mul(3.0)))), across = mix(E.hitX, float(1).sub(E.hitX), turn);   // half of the rooms mirrored
+        const room = roomAt(kindAt, across, E.hitY, E.hitZ, gradX, gradY).toVar();
         const lamp = mix(E0.litFrac, mix(float(0.1), float(1), E0.litOn), E0.dfade);
         eU.assign(room.mul(E0.win).mul(mix(float(0.42), lamp.mul(WINDOW_EM).mul(0.6), facadeNight)).mul(float(1).sub(E0.rail.mul(0.9))));
         eG.assign(room.mul(E0.shopGlass).mul(E0.frame).mul(mix(float(0.42), SHOP_EM.mul(0.68), facadeNight))
