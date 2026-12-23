@@ -28,6 +28,7 @@ import { AI_DIFFICULTY_PRESETS, difficultyProfile } from './aiPlanner';
 import { AVATAR_PRESETS, loadDriverAvatarProfile, saveDriverAvatarProfile, type DriverAvatarProfile } from './scene/garage/avatarCustomizer';
 import type { CarPartToggle, GarageCarPartsState } from './scene/garage/carDoors';
 import { clearGate, markGate } from './gate';
+import { slideChoices } from './ui/kit';
 import { Backdrop, carPicture, cityPicture } from './ui/backdrop';
 import { BRAND_NAME } from './ui/brandIcons';
 import { cities, showCity } from './ui/cities';
@@ -550,6 +551,7 @@ export class Menu {
       const mem = this.scrollMem.get(el.dataset.scroll!);
       if (mem) { el.scrollTop = mem.top; el.scrollLeft = mem.left; }
     }
+    slideChoices(this.view);
     this.picture();
     if (keep?.id) {
       const el = document.getElementById(keep.id) as HTMLInputElement | null;

@@ -19,7 +19,8 @@ export const choices = (act: string, list: Choice[], k?: string) => `<div class=
 
 /** A settings row: name and one sentence at the left, the values at the right. */
 export const row = (name: string, value: string, note = '') => `<div class="opt"><div class="opt-name"><b>${name}</b>${note ? `<small>${note}</small>` : ''}</div><div class="opt-val">${value}</div></div>`;
-export const onOff = (act: string, on: boolean, k?: string) => choices(act, [{ v: '1', label: L('On'), on }, { v: '0', label: L('Off'), on: !on }], k);
+/** A switch: a press sends the other value. */
+export const onOff = (act: string, on: boolean, k?: string) => `<button type="button" class="toggle${on ? ' on' : ''}" role="switch" aria-checked="${on}" ${attrs(act, on ? '0' : '1', k)}><i aria-hidden="true"></i></button>`;
 
 /** The parts of a screen as words in a line; the open one is lit. */
 export const tabs = (act: string, list: { v: string; label: string }[], cur: string, cls = '') =>
@@ -31,6 +32,20 @@ export const note = (text: string, kind: 'ok' | 'bad' | '' = '') => (text ? `<p 
 export const verdict = (text: string) => note(esc(text.replace(/^✓\s*/, '')), text ? (text.startsWith('✓') ? 'ok' : 'bad') : '');
 export const section = (title: string, body: string, side = '') => `<section class="sec"><h2>${title}${side ? `<small>${side}</small>` : ''}</h2>${body}</section>`;
 export const wait = (text: string) => `<p class="wait"><i class="spin" aria-hidden="true"></i>${text}</p>`;
+
+const spots = new Map<string, string>();
+/** After a redraw: every group of choices gets its highlight under the chosen one, and it slides there from where it was. */
+export function slideChoices(root: HTMLElement) {
+  for (const seg of root.querySelectorAll<HTMLElement>('.seg')) {
+    const on = seg.querySelector<HTMLElement>(':scope > .on'), first = seg.querySelector<HTMLElement>('button');
+    if (!on || !first || !on.offsetWidth) continue;
+    const id = `${first.dataset.act}|${first.dataset.k ?? ''}|${seg.childElementCount}`, at = `--x:${on.offsetLeft}px;--y:${on.offsetTop}px;--w:${on.offsetWidth}px;--h:${on.offsetHeight}px`, was = spots.get(id);
+    seg.classList.add('lit');
+    if (was && was !== at) { seg.style.cssText = was; void seg.offsetWidth; seg.classList.add('go'); } else seg.classList.remove('go');
+    seg.style.cssText = at;
+    spots.set(id, at);
+  }
+}
 
 /** What the keys / pad buttons do here. Only the device in use shows (body[data-in]); nothing on touch. */
 export const prompts = (extra: [key: string, pad: string, text: string][] = []) => `<div class="prompts" aria-hidden="true">${([['Enter', 'A', L('Choose')], ['Esc', 'B', L('Back')], ...extra] as [string, string, string][])

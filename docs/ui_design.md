@@ -19,8 +19,8 @@ Everything else is quiet.
 2. No text under 16 px at 1080p (units below are 1080p pixels and scale with the height of the window; on phones with its width). Played from a wheel or a sofa.
 3. Sentence case. No all-capital labels, no wide tracking, no tag pills, no emoji, no slogans or technical boasts ("400 Hz", "WebGPU", "1:1 open world").
 4. Red means "this is where you are / this goes": the focus bar and the one main action. Nothing else is red (except flags and damage in the race).
-5. No boxes around things that spacing can separate. Panels only where text must be read over a picture: a smooth darkening from the edge, not a card.
-6. Square edges, no chamfers, no leaning shapes, no glow, no gradients on buttons.
+5. Group what belongs together on one soft translucent dark panel (`#14171a`, 85 %) with a hairline light edge and generous spacing; no panel inside a panel. Over a picture without a panel: a smooth darkening from the edge.
+6. Rounded edges: 8 (swatches, key caps, inputs), 12 (buttons, rows), 18 (cards, panels, pictures), full (tabs, segmented choices, switches, slider knobs). One of several = a segmented control whose light part slides to the chosen one (200 ms); on/off = a switch. No chamfers, no leaning shapes, no glow, no gradients on buttons.
 7. Every screen works with keyboard, gamepad, wheel buttons, mouse and touch; the focused item is always visible; `Esc`/B always goes back one step.
 8. Nothing that exists today is lost. Rarely used things move deeper; all actions keep working, in all languages of `i18n.ts`.
 
@@ -81,3 +81,12 @@ roads first. With "reduce motion" everything appears at once. No other movement.
   `{"v":1,"id":"paris","km":412,"size":[1000,h],"roads":[[c,[x,y,x,y,...]],...],"route":[x,y,...],"water":[[x,y,...],...]}`. Integers, y down, width 1000; class c 0 = main
   road, 1 = street, 2 = lane; sorted by c; under 60 KB a city. Unreal reads the same files, copied to `ue5/Content/UI/Grids/`.
 - Fonts: `web/public/fonts/*.woff2`; the same faces as `.ttf` in `ue5/Content/UI/Fonts/`.
+
+## Phones (web)
+
+A phone is held on its side: 844x390, 740x360 and 932x430 are the sizes to design for. Upright, a page asks to turn it (a tap on it goes to full screen, sideways where the browser allows that); tablets and narrow desktop windows may stay upright.
+- Height is scarce: title and tabs share one line, the list is on one side and the picture, map or car on the other, the main button is always in view. Targets 44 px or more, text 14 px or more, `dvh` and safe areas.
+- Home and pause are tiles in two columns at the right; the car stands free at the left. In the garage the parts are a panel at the right.
+- With the on-screen keyboard open the menu shrinks to what is left and shows only the form.
+- Race display: speed, map, position and lap, steering, pedals, camera and pause. Everything else is behind Pause, More.
+- Pictures: `<id>_s.webp` (1280 px cities, 960 px cars).

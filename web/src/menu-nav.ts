@@ -84,6 +84,7 @@ export class MenuNav {
       at.dispatchEvent(new Event('input', { bubbles: true }));
       return;
     }
+    if (dx && at.matches('.toggle')) { if ((dx > 0) !== at.classList.contains('on')) at.click(); return; }
     if (dx) {
       const step = at.closest('[data-lr]')?.querySelector<HTMLElement>(`.step[data-v="${dx}"]`);
       if (step) { step.click(); return; }

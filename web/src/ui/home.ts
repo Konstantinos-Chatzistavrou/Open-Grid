@@ -3,6 +3,7 @@ import type { Menu } from '../menu';
 import { fmt, fmtXp } from '../career';
 import { todayCalendarEvent } from '../careerEvents';
 import { levelOf } from '../progression';
+import { cityPicture } from './backdrop';
 import { btn, esc, prompts } from './kit';
 import { L } from './text';
 
@@ -18,10 +19,10 @@ export function me(m: Menu) {
 export function home(m: Menu) {
   const cs = m.hooks.cities?.(), city = cs?.list.find((c) => c.id === m.homeCity) ?? cs?.list.find((c) => c.id === cs.current);
   const off = m.tuning;
-  const entry = (label: string, act: string, about: string, v = '') =>
-    `<li><button type="button" class="entry" data-act="${act}"${v ? ` data-v="${v}"` : ''}${off ? ' disabled' : ''}><b>${label}</b><small>${about}</small></button></li>`;
+  const entry = (label: string, act: string, about: string, wide = false) =>
+    `<li${wide ? ' class="wide"' : ''}><button type="button" class="entry" data-act="${act}"${off ? ' disabled' : ''}><b>${label}</b><small>${about}</small></button></li>`;
   const step = (d: number) => `<button type="button" class="step" data-act="home-city" data-v="${d}" aria-label="${d < 0 ? L('Previous city') : L('Next city')}"${off ? ' disabled' : ''}><svg viewBox="0 0 12 20" aria-hidden="true"><path d="${d < 0 ? 'M10 2 2 10l8 8' : 'm2 2 8 8-8 8'}" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></button>`;
-  const drive = `<li class="drive" data-lr="home-city"><button type="button" class="entry primary" data-act="home-drive" data-v="${city?.id ?? ''}"${off ? ' disabled' : ''}><b>${L('Drive')}</b><em>${city ? L('in {city}', { city: esc(city.name) }) : ''}</em></button>${cs && !m.party ? `<span class="steps">${step(-1)}${step(1)}</span>` : ''}</li>`;
+  const drive = `<li class="drive" data-lr="home-city"${city ? ` style="--pic:url('${cityPicture(city.id, true)}')"` : ''}><button type="button" class="entry primary" data-act="home-drive" data-v="${city?.id ?? ''}"${off ? ' disabled' : ''}><b>${L('Drive')}</b><em>${city ? L('in {city}', { city: esc(city.name) }) : ''}</em></button>${cs && !m.party ? `<span class="steps">${step(-1)}${step(1)}</span>` : ''}</li>`;
   const ev = todayCalendarEvent();
   const invite = m.invite && !m.party ? `<div class="msg"><p>${m.inviteKind === 'garage' ? L('You are invited to a friend’s garage: {code}', { code: esc(m.invite) }) : L('You are invited to the party {code}', { code: esc(m.invite) })}</p>${btn(L('Join'), 'invite', { off })}${btn(L('Not now'), 'noinvite', { quiet: true })}</div>` : '';
   const last = m.sp.last ?? m.mp.last;
@@ -38,7 +39,7 @@ export function home(m: Menu) {
       ${entry(L('Garage'), 'garage-open', `${esc(m.car().name)}: ${L('paint, parts and tuning')}`)}
       ${entry(L('Market'), 'shop-open', L('Buy and sell cars'))}
       ${entry(L('Career'), 'profile-open', L('Level, licence, friends and account'))}
-      ${entry(L('Settings'), 'settings-open', L('Picture, sound, controls and driving help'))}
+      ${entry(L('Settings'), 'settings-open', L('Picture, sound, controls and driving help'), true)}
     </ul></main>
     <footer class="scr-foot">${prompts([['← →', 'LR', L('Other city')]])}<button type="button" class="week" data-act="cal-go" data-v="${ev.dayIdx}"${off ? ' disabled' : ''}><small>${L('Today')}</small> ${esc(L(ev.title))} <b class="gain">+${ev.bonusXp.toLocaleString('en-US')} XP</b></button></footer>
   </div>`;

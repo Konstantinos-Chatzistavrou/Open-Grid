@@ -3,7 +3,7 @@
 export type Shade = 'left' | 'full' | 'soft' | 'none';
 
 const small = () => Math.max(innerWidth, innerHeight) * Math.min(2, devicePixelRatio || 1) <= 1400 || matchMedia('(pointer: coarse) and (max-width: 1000px), (pointer: coarse) and (max-height: 500px)').matches;
-export const cityPicture = (id: string) => `${import.meta.env.BASE_URL}ui/cities/${id}${small() ? '_s' : ''}.webp`;
+export const cityPicture = (id: string, thumb = false) => `${import.meta.env.BASE_URL}ui/cities/${id}${thumb || small() ? '_s' : ''}.webp`;
 export const carPicture = (id: string, thumb = false) => `${import.meta.env.BASE_URL}ui/cars/${id}${thumb || small() ? '_s' : ''}.webp`;
 
 export class Backdrop {
