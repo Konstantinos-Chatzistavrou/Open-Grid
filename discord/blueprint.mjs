@@ -6,7 +6,6 @@ export const OPEN_GRID_LINKS = {
   invite: 'https://discord.gg/RhKdTvAdf',
   guildId: '1575169206687760457',
   cloudApi: 'https://opengrid.opengrid-racing.workers.dev',
-  patreon: 'https://www.patreon.com/Open_Grid',
   github: 'https://github.com/Konstantinos-Chatzistavrou/Open-Grid',
 };
 
@@ -84,14 +83,6 @@ export const ROLES = [
     ),
   },
   {
-    key: 'supporter',
-    name: 'Patreon Supporter',
-    color: 0xfbbf24,
-    hoist: true,
-    mentionable: false,
-    permissions: '0',
-  },
-  {
     key: 'creator',
     name: 'Content Creator',
     color: 0xa855f7,
@@ -155,7 +146,6 @@ export const LICENSE_ROLES = {
 // Channel access presets resolved into Discord permission_overwrites during setup
 // - 'readonly'  : @everyone can view + read history + react, cannot send; Staff can send
 // - 'community' : @everyone can view + chat (standard public channel)
-// - 'supporter' : hidden from @everyone; Patreon Supporter + Staff can view + chat
 // - 'staff'     : hidden from @everyone; Stewards & Mods + Founder only
 export const CATEGORIES = [
   {
@@ -260,23 +250,6 @@ export const CATEGORIES = [
         type: CHANNEL_TYPE.GUILD_TEXT,
         access: 'community',
         topic: 'Submit incident reports and replay links with /report for restorative DR/SR review.',
-      },
-    ],
-  },
-  {
-    name: '⭐ SUPPORTERS',
-    channels: [
-      {
-        name: 'supporter-lounge',
-        type: CHANNEL_TYPE.GUILD_TEXT,
-        access: 'supporter',
-        topic: 'Thank you for supporting Open Grid on Patreon! Hang out and preview upcoming work.',
-      },
-      {
-        name: 'supporter-polls',
-        type: CHANNEL_TYPE.GUILD_TEXT,
-        access: 'supporter',
-        topic: 'Supporter voting on upcoming cars, tracks, features, and community events.',
       },
     ],
   },
@@ -423,7 +396,6 @@ export function buildWelcomePayload() {
         fields: [
           { name: '🌐 Cloud Network', value: `[Live API Status](${OPEN_GRID_LINKS.cloudApi}/v1)`, inline: true },
           { name: '💻 Open Source', value: `[GitHub Repo](${OPEN_GRID_LINKS.github})`, inline: true },
-          { name: '⭐ Optional Support', value: `[Patreon (Supporter Role + Vote)](${OPEN_GRID_LINKS.patreon})`, inline: true },
         ],
         footer: { text: 'Open Grid — 100% Free & Ad-Free for Every Driver' },
       },
@@ -444,12 +416,6 @@ export function buildWelcomePayload() {
             style: 5, // LINK
             label: 'GitHub',
             url: OPEN_GRID_LINKS.github,
-          },
-          {
-            type: 2,
-            style: 5, // LINK
-            label: 'Patreon',
-            url: OPEN_GRID_LINKS.patreon,
           },
         ],
       },
@@ -486,8 +452,8 @@ export function buildRulesPayload() {
             value: 'No unsolicited ads, scam links, self-promo spam, or NSFW content. Use **#lfg-and-lobbies** for party codes and **#livery-and-media** for clips.',
           },
           {
-            name: '6. Free Forever Policy',
-            value: 'Never pay anyone for Open Grid access, cars, or mods. Open Grid is 100% free and open source; optional Patreon support only grants the Discord Supporter role & roadmap vote.',
+            name: '6. No Selling',
+            value: 'Never pay anyone for Open Grid access, cars, or mods. This edition of Open Grid is free and open source.',
           },
         ],
         footer: { text: 'By participating in this server you agree to Discord ToS and these rules.' },
@@ -522,7 +488,6 @@ export function buildRolePickerPayload() {
           ...optInRoles.map((r) => `• ${r.emoji} **${r.name}**`),
           '',
           '**License Roles (`R → PRO`):** Run `/license <tier>` in any channel to display your current Open Grid License class!',
-          `**Patreon Supporters:** Link Discord on [Patreon](${OPEN_GRID_LINKS.patreon}) to receive the **Patreon Supporter** role and access **#supporter-polls**.`,
         ].join('\n'),
         footer: { text: 'Click a button again anytime to remove the role.' },
       },

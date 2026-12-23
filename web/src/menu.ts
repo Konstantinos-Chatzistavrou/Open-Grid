@@ -159,8 +159,6 @@ export interface MenuHooks {
   joinOfficialSplit?(eventKey: string): void;
   refreshSchedule?(): void;
   refreshHubTab?(tab: 'splits' | 'champs' | 'hotlaps' | 'leagues', seriesId?: string): void;
-  connectPatreon?(): void;
-  refreshSubscription?(): void;
   createTeam?(name: string, tag: string): void;
   createLeague?(spec: { name: string; description?: string; seriesRules?: string; password?: string }): void;
   joinLeague?(code: string, password?: string): void;
@@ -259,7 +257,6 @@ export class Menu {
   officialEvents: OfficialSeriesEvent[] = [];
   officialSeason = '';
   officialNote = '';
-  patreonInfo: { patreonUrl?: string | null; patreonConnected?: boolean; patreonOAuthEnabled?: boolean; proMinUsd?: number; teamMinUsd?: number; daysLeft?: number } | null = null;
   oauthProviders: OAuthProvidersStatus = { google: false, github: false, discord: false };
   lobbyTab: 'splits' | 'champs' | 'hotlaps' | 'leagues' | 'friends' = 'splits';
   champSeries = 'gt3_championship';
@@ -1099,8 +1096,6 @@ export class Menu {
       case 'official-reg': this.hooks.registerOfficialSeries?.(v); break;
       case 'official-join': this.hooks.joinOfficialSplit?.(v); break;
       case 'official-refresh': if (this.lobbyTab !== 'friends') this.hooks.refreshHubTab?.(this.lobbyTab, this.champSeries); this.hooks.refreshSchedule?.(); break;
-      case 'patreon-connect': this.hooks.connectPatreon?.(); break;
-      case 'patreon-refresh': this.hooks.refreshSubscription?.(); break;
       case 'lobby-tab':
         this.lobbyTab = (v as typeof this.lobbyTab) || 'splits';
         this.officialNote = this.friendNote = '';

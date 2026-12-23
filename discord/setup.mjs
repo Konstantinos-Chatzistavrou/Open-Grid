@@ -66,7 +66,7 @@ async function discordRequest(method, route, body) {
 }
 
 export function buildOverwrites(access, ids) {
-  const { everyoneId, founderId, stewardsId, supporterId, botId } = ids;
+  const { everyoneId, founderId, stewardsId, botId } = ids;
   const overwrites = [];
 
   if (access === 'readonly') {
@@ -91,31 +91,6 @@ export function buildOverwrites(access, ids) {
         id: botId,
         type: 1,
         allow: bits(PERM.VIEW_CHANNEL, PERM.SEND_MESSAGES, PERM.EMBED_LINKS, PERM.MANAGE_MESSAGES),
-        deny: '0',
-      });
-    }
-  } else if (access === 'supporter') {
-    overwrites.push({
-      id: everyoneId,
-      type: 0,
-      allow: '0',
-      deny: bits(PERM.VIEW_CHANNEL),
-    });
-    for (const rid of [founderId, stewardsId, supporterId]) {
-      if (rid) {
-        overwrites.push({
-          id: rid,
-          type: 0,
-          allow: bits(PERM.VIEW_CHANNEL, PERM.SEND_MESSAGES, PERM.READ_MESSAGE_HISTORY, PERM.ADD_REACTIONS, PERM.EMBED_LINKS, PERM.ATTACH_FILES),
-          deny: '0',
-        });
-      }
-    }
-    if (botId) {
-      overwrites.push({
-        id: botId,
-        type: 1,
-        allow: bits(PERM.VIEW_CHANNEL, PERM.SEND_MESSAGES, PERM.EMBED_LINKS),
         deny: '0',
       });
     }
@@ -226,7 +201,6 @@ async function run() {
     everyoneId: GUILD_ID,
     founderId: roleByKey.get('founder'),
     stewardsId: roleByKey.get('stewards'),
-    supporterId: roleByKey.get('supporter'),
     botId: me.id,
   };
 

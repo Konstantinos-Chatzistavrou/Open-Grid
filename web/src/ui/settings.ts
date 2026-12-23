@@ -61,7 +61,7 @@ const access = (m: Menu) => opts(
 const link = (name: string, href: string, about: string) => `<div class="opt"><div class="opt-name"><b>${name}</b><small>${about}</small></div><div class="opt-val"><a class="source-link" href="${href}" target="_blank" rel="noopener noreferrer">${L('Open')}</a></div></div>`;
 const about = (m: Menu) => page(`<p>${L('Open Grid is a free racing simulator without advertising. Its source is open to everybody.')}</p>`, opts(
   link('Discord', 'https://discord.gg/RhKdTvAdf', L('Talk to other drivers and to us')), link('YouTube', 'https://youtube.com/@open_grid_motorsport', L('Films from the game')),
-  link('GitHub', 'https://github.com/Konstantinos-Chatzistavrou/Open-Grid', L('Source, bugs and ideas')), link('Patreon', 'https://www.patreon.com/Open_Grid', L('Help to pay for the servers')),
+  link('GitHub', 'https://github.com/Konstantinos-Chatzistavrou/Open-Grid', L('Source, bugs and ideas')),
   link(L('Privacy'), '/privacy.html', L('What we store and why')), link(L('Terms'), '/terms.html', L('The rules of the service')),
   link(L('Credits'), 'https://github.com/Konstantinos-Chatzistavrou/Open-Grid/blob/main/CREDITS.md', L('Maps © OpenStreetMap contributors; cars, sounds and fonts'))),
 section(L('Telemetry'), opts(row('SimHub', choices('simhub', [{ v: '1', label: L('On'), on: m.simhubOn }, { v: '0', label: L('Off'), on: !m.simhubOn }]), L('Sends the car’s data to a dashboard on this computer')),
