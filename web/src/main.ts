@@ -63,7 +63,8 @@ import { RankedLink } from './ranked';
 import { FREE_ROAM_XP_PER_KM, STARTER_CAR, copBustPenalty, raceReward } from './progression';
 import { DrivingLine } from './driving-line';
 import { Minimap, type Blip } from './minimap';
-import { LOAD_TIPS, Loader, steadyFrames } from './loading';
+import { Loader, steadyFrames } from './loading';
+import { L } from './ui/text';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { RemoteCars } from './net';
 import { Party, cleanCode, type GarageEventNetMsg, type GarageStateNetMsg, type Progress } from './party';
@@ -176,26 +177,9 @@ enterEl?.addEventListener('touchend', enter, { once: true });
 // automation gets past the gate (no user gesture to give); ?gate=1 forces it, ?gate=0 skips it everywhere
 const auto = navigator.webdriver || /HeadlessChrome/i.test(navigator.userAgent) || params.get('gate') === '0';
 if (auto && params.get('gate') !== '1') enter();
-const loadFill = document.getElementById('load-fill');
-const loadMsg = document.getElementById('load-msg');
-const loadPct = document.getElementById('load-pct');
-const loadTip = document.getElementById('load-tip');
-let bootTipIdx = Math.floor(Math.random() * LOAD_TIPS.length);
-const rotateBootTip = () => {
-  if (!loadTip) return;
-  bootTipIdx = (bootTipIdx + 1) % LOAD_TIPS.length;
-  loadTip.textContent = 'Tip · ' + LOAD_TIPS[bootTipIdx];
-};
-rotateBootTip();
-const bootTipTimer = window.setInterval(rotateBootTip, 4200);
-const say = (s: string, pct?: number) => {
-  if (loadMsg) loadMsg.textContent = s; else loading.textContent = s;
-  if (pct !== undefined) {
-    const p = Math.round(Math.max(4, Math.min(100, pct)));
-    if (loadFill) loadFill.style.width = `${p}%`;
-    if (loadPct) loadPct.textContent = `${p}%`;
-  }
-};
+const bootLoader = new Loader(loading);
+/** progress of the start-up (0..100), or an error text */
+const say = (s: string, pct?: number) => { if (pct === undefined) void bootLoader.show(L('That did not work'), s); else bootLoader.progress(pct); };
 
 /**
  * Load profile: what each stage of the start-up cost (ms since navigation, render pipelines compiled so far).
@@ -226,9 +210,7 @@ async function main() {
         forceWebGL = true;
         noWebGPU = true;
       } else {
-        loading.innerHTML = `<div style="max-width:560px;text-align:left;letter-spacing:0;text-transform:none;line-height:1.6">
-          <b style="color:#f4f1ea">Neither WebGPU nor WebGL 2 is enabled in this browser.</b><br>
-          Enable Hardware Acceleration in your browser settings or update your graphics driver to play OpenGrid.</div>`;
+        void bootLoader.show(L('This browser cannot draw the game'), L('Turn on hardware acceleration in its settings, or update the graphics driver.'));
         if (import.meta.env.DEV) fetch('/__telemetry', { method: 'POST', body: 'NO WEBGPU OR WEBGL2 - stopped' }).catch(() => {});
         return;
       }
@@ -389,7 +371,6 @@ async function main() {
   // Fullscreen shortcut (KeyF) is handled below once session state is ready so Free Roam can use [F] for headlight flash wagers.
 
   // --- physics + content (parallel prefetch for fast startup) ---------------------------------
-  say('Loading physics & track…', 12);
   const DEFAULT_VISUAL = 'cars/vela_gt.visual.json';
   const visualCfgCache = new Map<string, Promise<CarVisualConfig>>();
   const fetchVisualCfg = (path: string) => {
@@ -413,6 +394,8 @@ async function main() {
   const useNyc = params.get('city') !== 'old';
   // the real-scale city of this session (cities.ts: New York, London, Paris, Tokyo, Los Angeles); `useNyc` = streamed city tiles
   let cityInfo = currentCity(params);
+  bootLoader.city = () => cityInfo.id;
+  void bootLoader.show(cityInfo.name, '', 12);
   setGroundGrid(cityInfo.grid);
   setGroundCity(cityInfo.id);
   setSignCity(cityInfo.id);
@@ -571,7 +554,7 @@ async function main() {
   };
   let capFps = computeCapFps(PRESET_ORDER[presetIdx]);
   let capInterval = capFps > 0 ? 1000 / capFps : 0;
-  say('Loading car…', 65);
+  say('', 65);
   const loadedCar = await carLoadP;
   let visualCfg = loadedCar.cfg;
   let visual = loadedCar.vis;
@@ -1311,11 +1294,11 @@ async function main() {
 
   let worldLoaded = false;
   let worldLoadP: Promise<void> | null = null;
-  const ensureWorldLoaded = (onProg?: (msg: string, pct: number) => void): Promise<void> => {
+  const ensureWorldLoaded = (onProg?: (pct: number) => void): Promise<void> => {
     if (worldLoaded) return Promise.resolve();
     if (worldLoadP) return worldLoadP;
     worldLoadP = (async () => {
-      onProg?.(`Streaming ${cityInfo.name}…`, 25);
+      onProg?.(25);
       const nextNyc = useNyc ? new NycStreamer(scene, renderer, pw, camera, {
         base: cityInfo.base,
         surfaces: core.info.surfaces,
@@ -1326,7 +1309,7 @@ async function main() {
         facadeKit: !potato && params.get('fronts') !== '0',
         ...(potato || params.get('sunshadow') === '0' ? {} : { sun: moon }),
         ...(potato ? { nearLoad: num('near', 300), nearKeep: num('nearkeep', 380), treeDensity: num('trees', 0.4) } : {}),
-        onProgress: (f) => onProg?.(`Streaming ${cityInfo.name}… ${Math.round(f * 100)}%`, 25 + f * 45),
+        onProgress: (f) => onProg?.(25 + f * 45),
       }) : null;
       nyc = nextNyc;
       if (nyc) {
@@ -1354,7 +1337,7 @@ async function main() {
       startYaw = Math.atan2(Math.cos(s0.heading), -Math.sin(s0.heading));
       streetProps = nyc?.streetProps ?? null;
       obstacles = streetProps && params.get('solidprops') !== '0' ? new StreetObstacles(pw, streetProps) : null;
-      city = nyc ? nycCityShim() : await loadCity(scene, pw, core.info.surfaces, (f) => onProg?.(`Loading city… ${Math.round(f * 100)}%`, 25 + f * 45), webgpu && num('bundle', 1) === 1);
+      city = nyc ? nycCityShim() : await loadCity(scene, pw, core.info.surfaces, (f) => onProg?.(25 + f * 45), webgpu && num('bundle', 1) === 1);
       cityLights = new CityLighting(scene, city.lights, webgpu, num('lights', 12));
       wireCityImpactCallbacks();
 
@@ -1387,7 +1370,7 @@ async function main() {
 
       pw.world.step();
       if (aiCount > 0) {
-        onProg?.('Loading rivals…', 75);
+        onProg?.(75);
         ai = await AiTraffic.create(scene, pw, defaultCfg, route.samples, aiCount, params.get('blackcar') === '1', physics.vela_gt ?? physics[catalog[0].id], route.closed !== false);
         ai.setDifficulty(sel.aiDiff, sel.aiAdaptive);
         ai.onWreck = (name) => { hud.toast('RIVAL OUT', `${name} WRECKED`); };
@@ -1397,7 +1380,7 @@ async function main() {
       if (visualPath === DEFAULT_VISUAL && authoredP) await authoredP;
       post.onPreset?.(post.preset);
 
-      onProg?.('Compiling shaders…', 88);
+      onProg?.(88);
       spawn();
       syncPose();
       rig.update(1, pos, quat, new THREE.Vector3(), car.out);
@@ -1601,7 +1584,7 @@ async function main() {
     gfxBusy = true;
     try {
       if (dramatic) {
-        await loader.show(`Applying ${g.toUpperCase()} graphics…`, `${g.toUpperCase()} PRESET`, 25);
+        await loader.show(L('Picture'), L('The quality is being changed'), 25);
       }
       // If we booted in potato-only mode and are leaving potato, restore full PRESET_ORDER in-place (zero reload!)
       if (!nextPotato && PRESET_ORDER.length === 1 && PRESET_ORDER[0] === 'potato') {
@@ -1617,13 +1600,13 @@ async function main() {
       camera.updateProjectionMatrix();
       nyc?.setQualityMode(potato, isTouch);
 
-      if (dramatic) loader.text('Reconfiguring WebGPU pipelines…', 58);
+      if (dramatic) loader.progress(58);
       if (g === 'auto') {
         adaptive = true;
         presetPinned = false;
         post.ensurePreset(defaultPreset);
         setPreset(PRESET_ORDER.indexOf(defaultPreset));
-        if (dramatic) { await steadyFrames(3, 68, 1600); loader.text('Ready!', 100); loader.hide(); }
+        if (dramatic) { await steadyFrames(3, 68, 1600); loader.progress(100); loader.hide(); }
         startTuning(true);
         return;
       }
@@ -1644,9 +1627,9 @@ async function main() {
       menu.setTuning(false, g === 'potato' ? POTATO_NOTE : `Graphics fixed: ${g}`);
       setExtra();
       if (dramatic) {
-        loader.text('Stabilizing frame pacing…', 86);
+        loader.progress(86);
         await steadyFrames(3, 68, 1800);
-        loader.text('Ready!', 100);
+        loader.progress(100);
         loader.hide();
       }
     } finally {
@@ -1731,8 +1714,8 @@ async function main() {
     const returnScreen: Screen = menu.screen === 'settings' ? 'settings' : 'title';
     const keepIdx = presetIdx, keepAdaptive = adaptive;
     if (!worldLoaded) {
-      await loader.show('Preparing Benchmark…', cityInfo.name.toUpperCase(), 15);
-      await ensureWorldLoaded((msg, pct) => loader.text(msg, pct));
+      await loader.show(cityInfo.name, L('Measuring this device'), 15);
+      await ensureWorldLoaded((p) => loader.progress(p));
       loader.hide();
     }
     adaptive = false;
@@ -1841,16 +1824,16 @@ async function main() {
       // Seamless car swap (stays in fullscreen, never reloads): sleek determinate loader covers the GLB/shader settle
       const swap = visualPathOf(sel.car) !== visualPath;
       const carLabel = catalog.find((c) => c.id === sel.car)?.name ?? 'Vehicle';
-      if (swap) await loader.show(`Loading ${carLabel}…`, carLabel.toUpperCase(), 28);
+      if (swap) await loader.show(carLabel, '', 28);
       await showCar();
-      if (swap) loader.text('Applying paint & telemetry…', 82);
+      if (swap) loader.progress(82);
       visual.setPaint(paintOf(sel, catalog), sel.finish);
       applyLook();
       party?.updateMe(meForParty());
       broadcastGarageState(swap ? `Switched to ${carLabel}` : `Updated paint (${sel.finish})`);
       if (swap) {
         await steadyFrames(3, 68, 2200);
-        loader.text('Ready!', 100);
+        loader.progress(100);
         loader.hide();
       }
     })(); },
@@ -1858,8 +1841,9 @@ async function main() {
     playSplit: (mode, layout, carId) => void startSplitScreen(mode, layout, carId),
     // Seamless in-place city switching: disposes the previous city streamer & swaps tiles/roads/minimap/landmarks
     // right behind the loading overlay — ZERO page reload, stays in Fullscreen!
-    city: (id) => { void switchCity(id); },
+    city: (id) => switchCity(id),
     cities: () => ({ list: CITIES, current: cityInfo.id }),
+    routeKm: () => route.length_m / 1000,
     gfx: (g2) => { void applyGfx(g2); },
     fpsCap: (cap) => { applyFpsCap(cap); },
     bench: () => { void runBench(); },
@@ -1873,9 +1857,9 @@ async function main() {
       if (sc === 'garage') {
         preloadGarageCars();
         if (!garage && !potato) {
-          void loader.show('Opening Garage…', 'SHOWROOM', 35).then(() => ensureGarageLoaded()).then(() => {
+          void loader.show(L('Garage'), '', 35).then(() => ensureGarageLoaded()).then(() => {
             if (menu.screen === 'garage') { setGarage(true); menu.render(); }
-            loader.text('Ready!', 100);
+            loader.progress(100);
             loader.hide();
           });
         }
@@ -2444,6 +2428,7 @@ async function main() {
   menu.fpsCap = userFpsCap;
   menu.audioEngineMode = audio.audioEngineMode;
   const loader = new Loader();
+  loader.city = () => cityInfo.id;
   menu.loader = loader;
   menu.sp = sp;
   menu.mp = mp;
@@ -3315,7 +3300,7 @@ async function main() {
         citySwitching = false;
         return;
       }
-      await loader.show(`Switching to ${nextCity.name}…`, `${nextCity.name.toUpperCase()} · ${nextCity.district.toUpperCase()}`, 8);
+      await loader.show(nextCity.name, nextCity.district, 8);
       saveCity(nextCity.id);
       try {
         const u = new URL(location.href);
@@ -3354,7 +3339,7 @@ async function main() {
       minimap.setLandmarks(cityInfo.landmarks);
       minimap.setTileBase(cityInfo.base);
 
-      loader.text(`Loading ${cityInfo.name} street network…`, 22);
+      loader.progress(22);
       const [newRoute, newMap, newAreas] = await Promise.all([
         fetch(cityInfo.route).then((r) => r.json()),
         fetch(cityInfo.base + 'map.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -3366,7 +3351,7 @@ async function main() {
       if (newMap) minimap.addGraph(newMap);
       minimap.setAreas(newAreas);
 
-      loader.text(`Streaming ${cityInfo.name} 1:1 tiles…`, 32);
+      loader.progress(32);
       const nextStreamer = new NycStreamer(scene, renderer, pw, camera, {
         base: cityInfo.base,
         surfaces: core.info.surfaces,
@@ -3377,7 +3362,7 @@ async function main() {
         facadeKit: !potato && params.get('fronts') !== '0',
         ...(potato || params.get('sunshadow') === '0' ? {} : { sun: moon }),
         ...(potato ? { nearLoad: num('near', 300), nearKeep: num('nearkeep', 380), treeDensity: num('trees', 0.4) } : {}),
-        onProgress: (f) => loader.text(`Streaming ${cityInfo.name}… ${Math.round(f * 100)}%`, 32 + f * 48),
+        onProgress: (f) => loader.progress(32 + f * 48),
       });
       nyc = nextStreamer;
       await nextStreamer.ready();
@@ -3407,7 +3392,7 @@ async function main() {
       grid = { ds: 0, lat: 0 };
 
       // Rebind AI, cops, driving line, zones & race nodes to the new city's roads
-      loader.text('Syncing traffic, zones & reflections…', 84);
+      loader.progress(84);
       ai.setRoute(route.samples, route.closed !== false);
       cops.setLane(new Lane(route.samples, route.closed !== false));
       drivingLine.setCar(applyMods(physics[sel.car], modsOf(sel)));
@@ -3494,10 +3479,10 @@ async function main() {
       } else {
         menu.render();
       }
-      loader.text(`Welcome to ${cityInfo.name}!`, 96);
+      loader.progress(96);
       citySwitching = false;
       await steadyFrames(3, 68, 2200);
-      loader.text('Ready!', 100);
+      loader.progress(100);
       loader.hide();
       hud.toast(`🌍 ${cityInfo.name.toUpperCase()}`, `${cityInfo.district} · 1:1 Open World`);
     } catch (e) {
@@ -3636,20 +3621,19 @@ async function main() {
     if (mode === 'online' && splitActive) teardownSplitScreen();
     sel.mode = mode;
     setState('busy');
-    const modeTitle = splitActive
-      ? (mode === 'race' ? `2P SPLIT-SCREEN RACE · ${sel.laps} LAPS` : '2P SPLIT-SCREEN FREE ROAM')
-      : mode === 'online' ? 'MULTIPLAYER SESSION' : mode === 'race' ? `RACE · ${sel.laps} LAPS` : sp.testingMode ? 'TESTING FREE ROAM' : 'FREE ROAM';
+    const racing = mode === 'race' || (mode === 'online' && party?.mode !== 'free'), laps = L('Race, {n} laps', { n: mode === 'online' ? party?.laps ?? 0 : sel.laps });
+    const what = splitActive ? (racing ? L('Race for two') : L('Free roam for two')) : mode === 'online' ? (racing ? laps : L('Free roam with the party')) : racing ? laps : L('Free roam');
     // Paint the opaque loader over the still-visible menu before closing it. Keep the loader
     // alive during the hand-off so the car/empty scene is never exposed while the city loads.
-    await loader.show(mode === 'online' ? 'Syncing party session…' : `Preparing ${cityInfo.name}…`, `${cityInfo.name.toUpperCase()} · ${modeTitle}`, 18);
+    await loader.show(cityInfo.name, what, 18);
     menu.show('none', '', { keepLoader: true });
-    await ensureWorldLoaded((m, p) => loader.text(m, p));
+    await ensureWorldLoaded((p) => loader.progress(p));
     if (mode === 'online' && cloud.available) {
       // online: drive only what the online account owns (the race room checks it), from a fresh profile
       await mp.refresh();
       mp.fit(sel);
     }
-    loader.text('Staging vehicle & physics…', 48);
+    loader.progress(48);
     await showCar();
     visual.setPaint(paintOf(sel, catalog), sel.finish);
     if (carKey() !== builtKey) rebuildPlayer();
@@ -3728,7 +3712,7 @@ async function main() {
       remote.warmup(false);
     } else await sleep(60);          // brief settle for any fullscreen transition
     if (splitActive) {
-      loader.text('Staging Player 2 vehicle…', 66);
+      loader.progress(66);
       await setupSplitP2(splitP2CarId);
       hud.hide();
       splitHud.show(splitLayout);
@@ -3742,7 +3726,7 @@ async function main() {
     if (mode === 'online' && !rejoin) {
       if (!party) { quitSession('lobby'); return; }
       resetCar();
-      loader.text('Waiting for the other drivers…', 82);
+      loader.progress(82);
       party.ready();
       if (partyGo || party.phase === 'driving') { partyGo = false; await beginRace(); }
       return;
@@ -3790,9 +3774,9 @@ async function main() {
     prev = performance.now(); acc = 0; lastRenderAt = 0;
     setState('countdown');           // parked on the grid (no input) while the view warms up
     if (loader.hold) {
-      loader.text('Streaming street ahead…', 90);
+      loader.progress(90);
       await steadyFrames(4, 68, 3500);   // tiles around the start stream in, shaders compile: behind the screen
-      loader.text('Ready!', 100);
+      loader.progress(100);
       loader.hold = false;
       loader.hide();
       await sleep(220);
@@ -4183,7 +4167,7 @@ async function main() {
   };
   wireCityImpactCallbacks();
   if (!deferWorldBoot) {
-    await ensureWorldLoaded((m, p) => say(m, p));
+    await ensureWorldLoaded((p) => say('', p));
     await ensureGarageLoaded();
     pipelinesAtStart = pipelineCount();
     setExtra();
@@ -4207,8 +4191,7 @@ async function main() {
 
   // Boot into the title (or, for the test tools with ?menu=0, straight into a free run).
   gameReady = true;
-  clearInterval(bootTipTimer);
-  say('Ready!', 100);
+  say('', 100);
   { const l = document.getElementById('loading'); if (l) { l.classList.add('out'); setTimeout(() => l.remove(), 450); } }   // fade, not a cut
   if (params.get('menu') === '0') {
     sel.mode = 'free';

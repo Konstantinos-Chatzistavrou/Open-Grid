@@ -1,119 +1,84 @@
-// Seamless transition loading screen for everything after boot: switching cities (no page reload, stays fullscreen!),
-// starting a session, or swapping cars in the garage.
-// Ultra-lightweight by construction (phone-friendly): every motion uses GPU-compositor-only CSS transforms/opacity
-// (no JS animation loop, no canvas, no heavy blur filters) so it stays silky smooth even during shader/mesh uploads.
-export const LOAD_TIPS = [
-  'Every city is built 1:1 from real street networks: New York, London, Paris, Tokyo & Los Angeles.',
-  'Use Testing Purposes in Play → Free Roam to unlock every car, Stage 3 upgrade, turbo & engine swap for free.',
-  'High-speed impacts shatter storefront corners and glass — drive straight through buildings into modeled interiors.',
-  '2,400 Hz rigid-ring tire belt physics + 3-zone tire temperatures reward smooth trail-braking and throttle control.',
-  'Press [Tab] or click the minimap to open the full interactive city GPS with real-life landmarks & click waypoints.',
-  'Flash headlights [F] near rivals in Free Roam for instant 1v1 Cash or Pink Slip street drags.',
-  'Assists can be changed any time from the pause menu without altering underlying tire or aero physics.',
-  'Press [P] for 4K Photo Mode, [T] for Instant Replay, or [C] to cycle Chase, Drift, Hood & Cinematic cameras.',
-  'The driving line turns red where you need to brake from your live speed and grip level.',
-  'Controllers, force-feedback wheels and touch phones all work — tune bindings in Settings → Controls.',
+// The loading screen, at start-up and for everything after it (another city, a session, another car): the street grid of
+// the city fills in with the progress, its name, and one hint. Two pictures a second at most, so it costs nothing next to
+// the work behind it.
+import { StreetGrid } from './ui/streetGrid';
+import { L } from './ui/text';
+
+const TIPS: [text: string, where: 'keys' | 'touch' | 'all'][] = [
+  ['Brake in a straight line, then turn in: a tyre that brakes and steers at once has less of both.', 'all'],
+  ['The driving line turns red where you have to brake at your present speed.', 'all'],
+  ['Cold tyres slide. Give them a few corners before you push.', 'all'],
+  ['A crash bends the steering and the suspension. Repair the car in the garage.', 'all'],
+  ['Driving help can be changed at any time from the pause page.', 'all'],
+  ['Shop windows and house corners break. A lamp post costs you the front of the car.', 'all'],
+  ['Rain needs earlier braking and a softer right foot.', 'all'],
+  ['Tab opens the map. A click on it sets a destination.', 'keys'],
+  ['Hold F behind a rival in free roam to challenge them.', 'keys'],
+  ['P takes a photo, T plays back the last five minutes, C changes the camera.', 'keys'],
+  ['A controller or a steering wheel works as soon as you press a button on it.', 'keys'],
+  ['Hold the brake when standing still to reverse.', 'touch'],
+  ['You can steer by tilting the phone: Settings, Controls.', 'touch'],
 ];
 
 export class Loader {
-  private el: HTMLDivElement;
-  private msg: HTMLElement;
-  private badge: HTMLElement;
-  private pctEl: HTMLElement;
-  private fillEl: HTMLElement;
-  private barEl: HTMLElement;
+  private el: HTMLElement;
+  private grid = new StreetGrid();
+  private title: HTMLElement;
+  private line: HTMLElement;
   private tip: HTMLElement;
-  private tipTimer = 0;
   private hideTimer = 0;
-  private tipIdx = Math.floor(Math.random() * LOAD_TIPS.length);
+  private n = Math.floor(Math.random() * TIPS.length);
+  private at = 0;
   shown = false;
   /** while set, hide() requests are ignored (the game is still warming up behind the screen) */
   hold = false;
+  /** whose streets are drawn (main.ts: the city on show) */
+  city = () => 'nyc';
 
-  constructor() {
-    this.el = document.createElement('div');
-    this.el.id = 'loader';
-    this.el.hidden = true;
-    this.el.innerHTML = `
-      <div class="ld-bg" aria-hidden="true"><div class="ld-grid"></div><i class="ld-streak s1"></i><i class="ld-streak s2"></i></div>
-      <div class="load-box">
-        <div class="load-brand">OPEN<span>GRID</span></div>
-        <div class="load-sub">The ultimate driving and racing experience</div>
-        <div class="ld-tach" aria-hidden="true">
-          <svg viewBox="0 0 120 120"><circle class="t-track" cx="60" cy="60" r="50"/><circle class="t-arc" cx="60" cy="60" r="50"/><circle class="t-arc2" cx="60" cy="60" r="40"/></svg>
-          <b class="ld-pct">•••</b>
-        </div>
-        <div class="ld-badge" hidden></div>
-        <div class="load-meta"><span class="load-msg"></span><span class="ld-tag">SEAMLESS TRANSITION</span></div>
-        <div class="ld-bar"><i class="ld-fill"></i></div>
-        <div class="ld-tip"></div>
-      </div>`;
-    document.body.appendChild(this.el);
-    this.msg = this.el.querySelector('.load-msg')!;
-    this.badge = this.el.querySelector('.ld-badge')!;
-    this.pctEl = this.el.querySelector('.ld-pct')!;
-    this.fillEl = this.el.querySelector('.ld-fill')!;
-    this.barEl = this.el.querySelector('.ld-bar')!;
-    this.tip = this.el.querySelector('.ld-tip')!;
+  /** `el`: the one that is already in the page at start-up (index.html) */
+  constructor(el?: HTMLElement) {
+    this.shown = !!el && !el.hidden;
+    this.el = el ?? document.createElement('div');
+    if (!el) { this.el.id = 'loader'; this.el.hidden = true; document.body.appendChild(this.el); }
+    this.el.className = 'ld';
+    this.el.innerHTML = '<div class="ld-streets"></div><div class="wordmark">OPEN <span>GRID</span></div><div class="ld-text"><h1></h1><p class="ld-line"></p></div><p class="ld-tip"></p>';
+    [this.title, this.line, this.tip] = ['h1', '.ld-line', '.ld-tip'].map((q) => this.el.querySelector<HTMLElement>(q)!);
   }
 
-  /** Show (or retitle) the seamless loading overlay. Resolves after two paint frames so heavy work runs behind it. */
-  show(text: string, badge = '', pct?: number): Promise<void> {
+  /** Show it, or change its texts. Resolves after two frames, so heavy work can start behind it. */
+  show(title: string, line = '', pct = 0): Promise<void> {
     clearTimeout(this.hideTimer);
-    this.msg.textContent = text;
-    if (badge) { this.badge.textContent = badge; this.badge.hidden = false; }
-    else if (!this.shown) { this.badge.hidden = true; }
-    this.progress(pct);
+    this.title.textContent = title;
+    this.line.textContent = line;
     if (!this.shown) {
       this.shown = true;
+      this.at = 0;
       this.el.hidden = false;
       this.el.classList.remove('out');
-      void this.el.offsetWidth;
-      this.el.classList.add('in');
-      this.nextTip();
-      clearInterval(this.tipTimer);
-      this.tipTimer = window.setInterval(() => this.nextTip(), 4200);
     }
+    if (!this.tip.textContent || !this.at) {
+      const touch = document.body.classList.contains('touch') || matchMedia('(pointer: coarse)').matches;
+      do this.n = (this.n + 1) % TIPS.length; while (TIPS[this.n][1] === (touch ? 'keys' : 'touch'));
+      this.tip.textContent = L(TIPS[this.n][0]);
+    }
+    this.grid.place(this.el.querySelector('.ld-streets'));
+    this.progress(pct);
     return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   }
 
-  /** Update message and optional determinate percentage (0..100). */
-  text(t: string, pct?: number) {
-    this.msg.textContent = t;
-    if (pct !== undefined) this.progress(pct);
+  /** 0..100; never runs backwards while the screen is up */
+  progress(pct: number) {
+    this.at = Math.max(this.at, Math.min(100, pct));
+    this.el.dataset.pct = String(Math.round(this.at));
+    void this.grid.show(this.city(), 0.04 + 0.96 * (this.at / 100));
   }
 
-  /** Switch bar between determinate progress (0..100) and smooth indeterminate shimmer (undefined). */
-  progress(pct?: number) {
-    if (pct === undefined) {
-      this.barEl.classList.remove('det');
-      this.fillEl.style.width = '';
-      this.pctEl.textContent = 'LIVE';
-    } else {
-      const p = Math.max(0, Math.min(100, Math.round(pct)));
-      this.barEl.classList.add('det');
-      this.fillEl.style.width = `${p}%`;
-      this.pctEl.textContent = `${p}%`;
-    }
-  }
-
-  private nextTip() {
-    this.tipIdx = (this.tipIdx + 1) % LOAD_TIPS.length;
-    this.tip.textContent = 'Tip · ' + LOAD_TIPS[this.tipIdx];
-  }
-
-  /** Fade out smoothly (unless held). */
+  /** Fade out (unless held). */
   hide() {
     if (!this.shown || this.hold) return;
     this.shown = false;
-    clearInterval(this.tipTimer);
-    this.el.classList.remove('in');
     this.el.classList.add('out');
-    this.hideTimer = window.setTimeout(() => {
-      this.el.hidden = true;
-      this.badge.hidden = true;
-      this.barEl.classList.remove('det');
-    }, 340);
+    this.hideTimer = window.setTimeout(() => { this.el.hidden = true; }, 240);
   }
 }
 

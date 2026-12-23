@@ -365,10 +365,10 @@ export class FrenetPlanner {
 export type AiDifficultyPresetId = 'rookie' | 'amateur' | 'pro' | 'alien' | 'adaptive';
 
 export const AI_DIFFICULTY_PRESETS: { id: AiDifficultyPresetId; label: string; pct: number; desc: string }[] = [
-  { id: 'rookie',   label: 'Rookie (70%)',   pct: 70,  desc: 'Earlier braking, wider lines, relaxed reaction times — ideal for learning circuits.' },
-  { id: 'amateur',  label: 'Amateur (82%)',  pct: 82,  desc: 'Competitive club pace with clean overtakes and realistic human braking mistakes.' },
-  { id: 'pro',      label: 'Pro (94%)',      pct: 94,  desc: 'Sharp minimum-curvature apexes, slipstream drafting, late braking & clean defense.' },
-  { id: 'alien',    label: 'Alien (108%)',   pct: 108, desc: '99% tyre friction-circle utilization, instant reactions & relentless wheel-to-wheel pace.' },
+  { id: 'rookie',   label: 'Rookie',   pct: 70,  desc: 'Earlier braking, wider lines, relaxed reaction times — ideal for learning circuits.' },
+  { id: 'amateur',  label: 'Amateur',  pct: 82,  desc: 'Competitive club pace with clean overtakes and realistic human braking mistakes.' },
+  { id: 'pro',      label: 'Pro',      pct: 94,  desc: 'Sharp minimum-curvature apexes, slipstream drafting, late braking & clean defense.' },
+  { id: 'alien',    label: 'Alien',   pct: 108, desc: '99% tyre friction-circle utilization, instant reactions & relentless wheel-to-wheel pace.' },
   { id: 'adaptive', label: 'Adaptive',       pct: 88,  desc: 'Automatically measures your sector pace and tunes AI skill cleanly to match you.' },
 ];
 
