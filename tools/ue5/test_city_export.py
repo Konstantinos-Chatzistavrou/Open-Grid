@@ -186,7 +186,7 @@ def _verify_facades(city, x, y):
         for tile in index["tiles"]:
             parts = _glb(os.path.join(out, f"walls_{tile}.glb"))
             walls = [v for k, v in parts.items() if k.startswith("wall_")]
-            _check(len(walls) > 0 and set(parts) <= {"wall_brick", "wall_stone", "wall_plaster", "wall_panel", "monument", "roof"}, f"{city} {tile}: material slots {sorted(parts)}")
+            _check(len(walls) > 0 and set(parts) <= set(index["slots"]), f"{city} {tile}: material slots {sorted(parts)}")
             a, b, c = (np.concatenate([pos[tri[:, k]] for pos, _, tri in walls]) for k in range(3))
             first = np.concatenate([nor[tri[:, 0]] for _, nor, tri in walls])
             face, tri = np.cross(b - a, c - a), a
@@ -202,10 +202,12 @@ def _verify_facades(city, x, y):
                 arr = np.asarray(rows)
                 if name.startswith("sign_word") and (np.ptp(arr[:, 4:7], axis=1) > 1e-3).any():
                     bad.append(f"{name}: letters out of proportion")
-                if not name.startswith(("room_", "sign_word")) and ((arr[:, [4, 6]] < 0.85) | (arr[:, [4, 6]] > 1.17)).any():
+                if not name.startswith(("room_", "sign_word")) and ((arr[:, [4, 6]] < [0.0 if known and need["pieces"][name]["w"] < 0.2 else 0.85, 0.85]) | (arr[:, [4, 6]] > 1.17)).any():     # (slivers of wall under 20 cm share the narrowest piece)
                     bad.append(f"{name} stretched")
                 if (arr[:, 8:11] < 0).any() or (arr[:, 8:11] > 1.001).any():
                     bad.append(f"{name} colour")
+                if len(rows[0]) != (16 if name.startswith("window_") else 11):          # windows also say which room lies behind (test_landmark_export.py)
+                    bad.append(f"{name}: {len(rows[0])} numbers")
                 if name.startswith("window_"):
                     holes += len(rows)
                     h = need["pieces"][name]["h"]

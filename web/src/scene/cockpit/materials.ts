@@ -59,7 +59,7 @@ const RECIPES: Record<string, () => Tex> = {
   web: () => make((x, y) => tri(y / N * 24) * 0.6 + tri(x / N * 40) * 0.4, 1.2, (x, y, h) => 0.7 + 0.3 * h, { rough: 0.8, size: 0.05 }),
 };
 /** scanned surfaces: kit folder, file suffix, roughness, sheen, metres one tile covers */
-const SCANS: Record<string, [string, string, number, number, number]> = {
+export const SCANS: Record<string, [string, string, number, number, number]> = {
   leather: ['leather_037', '', 0.46, 0.05, 0.10], suede: ['leather_026', '', 0.92, 0.7, 0.16], perforated: ['leather_037', '_perforated', 0.48, 0.05, 0.10], ribbed: ['leather_037', '_ribbed', 0.46, 0.05, 0.12],
   quilted: ['leather_034c', '', 0.46, 0.05, 0.24], cloth: ['fabric_030', '', 0.93, 0.35, 0.16], houndstooth: ['fabric_061', '', 0.92, 0.3, 0.14], carpet: ['carpet_016', '', 1, 0.25, 0.16], headliner: ['fabric_030', '', 0.97, 0.3, 0.11],
 };

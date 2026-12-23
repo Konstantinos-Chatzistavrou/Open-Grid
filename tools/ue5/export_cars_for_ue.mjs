@@ -10,17 +10,17 @@
 //      - 6 directional crash crumple zones (`crush_front`, `crush_rear`, `crush_left`, `crush_right`, `crush_top`,
 //        `crush_hood`) matching `web/src/scene/dents.ts` (with wheel-well arch keep-out masks so tyres never clip),
 //      - 2 seamless widebody swell targets (`widebody_street`, `widebody_race`) matching `web/src/scene/parts/widebody.ts`.
-//   4. Offline modular aftermarket part meshes (`ue5/Import/<car>/parts/*.glb`) sampled directly from the car's actual
-//      3D body contour (`BodyFit` port from `web/src/scene/parts/{fit,widebody,wings,rims}.ts`):
-//      `widebody_street.glb`, `widebody_gt.glb`, `wing_gt.glb`, `wing_ducktail.glb`, `splitter_race.glb`,
-//      `diffuser_race.glb`, `skirts_aero.glb`, `rim_5spoke.glb`, `rim_mesh.glb`, `rim_te37.glb`.
+//   4. Every part the garage offers for the car (bumpers, bonnets, doors, boot lids, roofs, wings, splitters, diffusers,
+//      skirts, canards, tailpipes, tyres), its cabin (dashboards, door cards, cages, dials) and what all cars share (rims,
+//      steering wheels, seats, levers, pedals, the driver). They come from the browser game's own code, run in a page
+//      without a window (car_page.mjs), so both engines show the same parts. Needs Chrome and `npm install` in web/.
+//   A body slot `<material>__<panel>` belongs to a panel a part can replace: hide it when the part goes on.
 //
 //   cd tools/ue5 && npm install
 //   node export_cars_for_ue.mjs                  every car in data/cars/*.visual.json
-//   node export_cars_for_ue.mjs kestrel_gt       one car (the .visual.json base name)
-import { execFileSync } from 'node:child_process';
+//   node export_cars_for_ue.mjs kestrel_gt       one car (the .visual.json base name), or several
+//   node export_cars_for_ue.mjs --shared         only what all cars share
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Document, Logger, NodeIO } from '@gltf-transform/core';
@@ -28,6 +28,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dequantize, prune, textureCompress, transformPrimitive } from '@gltf-transform/functions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import sharp from 'sharp';
+import { openCarPage } from './car_page.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -49,28 +50,13 @@ function usesKtx2(file) {
   return (json.extensionsUsed || []).includes('KHR_texture_basisu');
 }
 
-function findBasisu() {
-  const basisu = path.join(REPO, 'web', 'node_modules', 'basis_universal', 'bin', process.platform === 'win32' ? 'basisu.exe' : 'basisu');
-  if (!fs.existsSync(basisu)) return null;
-  if (process.platform !== 'win32') { try { fs.accessSync(basisu, fs.constants.X_OK); } catch { fs.chmodSync(basisu, 0o755); } }
-  return basisu;
-}
-
-function decodeKtx2Textures(doc, basisu) {
-  let decoded = 0;
-  for (const tex of doc.getRoot().listTextures()) {
-    if (tex.getMimeType() !== 'image/ktx2') continue;
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ue5-ktx2-'));
-    fs.writeFileSync(path.join(work, 'in.ktx2'), tex.getImage());
-    execFileSync(basisu, ['-unpack', 'in.ktx2'], { cwd: work, stdio: 'ignore' });
-    const pngs = fs.readdirSync(work).filter((f) => f.endsWith('.png'))
-      .map((f) => ({ f, s: fs.statSync(path.join(work, f)).size })).sort((a, b) => b.s - a.s);
-    if (!pngs.length) throw new Error(`basisu produced no PNG for texture "${tex.getName()}"`);
-    tex.setImage(fs.readFileSync(path.join(work, pngs[0].f))).setMimeType('image/png');
-    fs.rmSync(work, { recursive: true, force: true });
-    decoded++;
-  }
-  return decoded;
+const png = (item, data) => sharp(data.subarray(item.raw[0], item.raw[0] + item.raw[1]), { raw: { width: item.w, height: item.h, channels: 4 } }).png({ compressionLevel: 6 }).toBuffer();
+let page = null;
+/** the packed pictures of a model file as PNG, by their number (decoded once by the browser game's own decoder) */
+async function carPictures(doc, visual) {
+  const out = new Map();
+  for (const [i, tex] of doc.getRoot().listTextures().entries()) if (tex.getMimeType() === 'image/ktx2') { const r = await page.run(`ogCar.then((o) => o.modelPicture(${JSON.stringify(visual)}, ${i}))`); out.set(i, await png(r.items[0], r.data)); }
+  return out;
 }
 
 const smoother = (a, b, x) => {
@@ -428,264 +414,94 @@ function addBodyMorphTargets(doc, bodyMesh, fit) {
   return TARGET_DEFS.map((d) => d.name);
 }
 
-/** Build a standalone single-mesh glTF Document from positions, normals, indices, and PBR color/rough/metal. */
-function makePartDoc(name, positions, normals, indices, baseColor = [0.06, 0.06, 0.065, 1.0], roughness = 0.32, metallic = 0.15) {
-  const doc = new Document();
-  doc.setLogger(quiet);
-  const buf = doc.createBuffer();
-  const mat = doc.createMaterial(name + '_mat')
-    .setBaseColorFactor(baseColor)
-    .setRoughnessFactor(roughness)
-    .setMetallicFactor(metallic)
-    .setDoubleSided(true);
-  const posAcc = doc.createAccessor('POSITION').setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buf);
-  const nrmAcc = doc.createAccessor('NORMAL').setType('VEC3').setArray(new Float32Array(normals)).setBuffer(buf);
-  const idxAcc = doc.createAccessor('INDICES').setType('SCALAR').setArray(new Uint32Array(indices)).setBuffer(buf);
-  const prim = doc.createPrimitive().setMaterial(mat).setAttribute('POSITION', posAcc).setAttribute('NORMAL', nrmAcc).setIndices(idxAcc);
-  const mesh = doc.createMesh(name).addPrimitive(prim);
-  const node = doc.createNode(name).setMesh(mesh);
-  doc.createScene('Scene').addChild(node);
-  return doc;
-}
-
-/** Geometry builder helper: append a deformed/oriented box or quad strip with flat/smooth normals. */
-class GeoBuilder {
-  constructor() { this.pos = []; this.nrm = []; this.idx = []; }
-  addQuad(p0, p1, p2, p3) {
-    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
-    const vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    const base = this.pos.length / 3;
-    this.pos.push(...p0, ...p1, ...p2, ...p3);
-    for (let i = 0; i < 4; i++) this.nrm.push(nx, ny, nz);
-    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
-  addBox(cx, cy, cz, hx, hy, hz, rx = 0, ry = 0) {
-    const crx = Math.cos(rx), srx = Math.sin(rx), cry = Math.cos(ry), sry = Math.sin(ry);
-    const pt = (lx, ly, lz) => {
-      const y1 = ly * crx - lz * srx, z1 = ly * srx + lz * crx;
-      const x2 = lx * cry + z1 * sry, z2 = -lx * sry + z1 * cry;
-      return [cx + x2, cy + y1, cz + z2];
-    };
-    const v = [
-      pt(-hx, -hy, -hz), pt(hx, -hy, -hz), pt(hx, hy, -hz), pt(-hx, hy, -hz),
-      pt(-hx, -hy, hz),  pt(hx, -hy, hz),  pt(hx, hy, hz),  pt(-hx, hy, hz),
-    ];
-    this.addQuad(v[4], v[5], v[6], v[7]);
-    this.addQuad(v[1], v[0], v[3], v[2]);
-    this.addQuad(v[3], v[7], v[6], v[2]);
-    this.addQuad(v[0], v[1], v[5], v[4]);
-    this.addQuad(v[1], v[2], v[6], v[5]);
-    this.addQuad(v[0], v[4], v[7], v[3]);
-  }
-}
-
-/** Generate and write offline modular UE 5.8 aftermarket part GLBs (`ue5/Import/<car>/parts/*.glb`). */
-async function exportModularParts(outDir, fit) {
-  const partsDir = path.join(outDir, 'parts');
-  fs.mkdirSync(partsDir, { recursive: true });
-  const written = {};
-  const save = async (name, builder, col, rough, metal) => {
-    const doc = makePartDoc(name, builder.pos, builder.nrm, builder.idx, col, rough, metal);
-    const p = path.join(partsDir, `${name}.glb`);
-    await io.write(p, doc);
-    written[`parts/${name}`] = { triangles: builder.idx.length / 3, bytes: fs.statSync(p).size };
+/** what the generated parts are made of, until ue5_import_cabins.py gives them their real materials: colour, metal, roughness */
+const GENERATED = {
+  og_paint: ['#c0160f', 0.1, 0.25], og_aero: ['#101215', 0.2, 0.3], og_rim: ['#9aa0aa', 1, 0.2], og_exhaust: ['#e8eaee', 1, 0.05], og_bore: ['#060607', 0.2, 0.9], og_detail: ['#8c1512', 0.3, 0.5], og_black: ['#050506', 0.1, 0.12],
+};
+const blank = () => new Document().setLogger(quiet);
+const RIM_R = 0.24, RIM_W = 0.24;       // the shared rims are built in this size and scaled to the car's wheels
+const findKey = (o, k) => { if (!o || typeof o !== 'object') return null; if (k in o) return o[k]; for (const v of Object.values(o)) { const r = findKey(v, k); if (r !== null) return r; } return null; };
+const lin = (h) => [1, 3, 5].map((k) => { const c = parseInt(h.slice(k, k + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+/** Unreal makes "_" of most signs in a slot name: the names are made plain here, so that they still match there */
+const plainName = (n) => (n || 'unnamed').replace(/[^A-Za-z0-9_]/g, '_');
+/**
+ * The page's pieces as glTF meshes. `mats`: the source file's materials by name (textures and all); any other slot gets a
+ * plain material of that name. A slot `<material>__<panel>` is the same material kept apart, so that the panel can be hidden.
+ */
+function addMeshes(doc, name, item, data, mats = new Map()) {
+  const buf = doc.getRoot().listBuffers()[0] || doc.createBuffer(), mesh = doc.createMesh(name), made = new Map(), F = (r) => new Float32Array(data.buffer.slice(data.byteOffset + r[0], data.byteOffset + r[0] + r[1] * 4));
+  const material = (slot) => {
+    let m = made.get(slot); if (m) return m; const [base, panel] = slot.split('__'), src = mats.get(base);
+    if (src) m = panel || base === 'og_paint' ? src.clone() : src; else { const [c, me, ro] = GENERATED[base] ?? ['#808080', 0, 0.6]; m = doc.createMaterial().setBaseColorFactor([...lin(c), 1]).setMetallicFactor(me).setRoughnessFactor(ro); }
+    m.setName(plainName(base) + (panel ? `__${panel}` : '')); made.set(slot, m); return m;
   };
-
-  // 1 & 2. Sculpted body-conforming widebody fender flare sets (widebody_street & widebody_gt)
-  for (const [name, flareW, lipH, reach] of [['widebody_street', 0.048, 0.065, 0.42], ['widebody_gt', 0.092, 0.095, 0.54]]) {
-    const b = new GeoBuilder();
-    for (const w of fit.wheels) {
-      const s = w.x >= 0 ? 1 : -1;
-      const segs = 24, rIn = w.r + 0.04, rOut = rIn + lipH;
-      for (let i = 0; i < segs; i++) {
-        const a0 = -0.12 * Math.PI + (i / segs) * 1.24 * Math.PI;
-        const a1 = -0.12 * Math.PI + ((i + 1) / segs) * 1.24 * Math.PI;
-        const z0 = w.z + Math.cos(a0) * rIn, y0 = Math.max(fit.ground + 0.08, w.y + Math.sin(a0) * rIn);
-        const z1 = w.z + Math.cos(a1) * rIn, y1 = Math.max(fit.ground + 0.08, w.y + Math.sin(a1) * rIn);
-        const z0o = w.z + Math.cos(a0) * rOut, y0o = Math.max(fit.ground + 0.08, w.y + Math.sin(a0) * rOut);
-        const z1o = w.z + Math.cos(a1) * rOut, y1o = Math.max(fit.ground + 0.08, w.y + Math.sin(a1) * rOut);
-        const xBody0 = s * (fit.bodySideAt(y0o, z0o, s) - 0.008);
-        const xBody1 = s * (fit.bodySideAt(y1o, z1o, s) - 0.008);
-        const taper0 = Math.sin(((i + 0.5) / segs) * Math.PI) ** 0.55;
-        const taper1 = Math.sin(((i + 1.5) / segs) * Math.PI) ** 0.55;
-        const xLip0 = s * (Math.abs(xBody0) + flareW * taper0);
-        const xLip1 = s * (Math.abs(xBody1) + flareW * taper1);
-        b.addQuad([xBody0, y0o, z0o], [xLip0, y0, z0], [xLip1, y1, z1], [xBody1, y1o, z1o]);
-        b.addQuad([xLip0, y0, z0], [xBody0, y0 - 0.02, z0], [xBody1, y1 - 0.02, z1], [xLip1, y1, z1]);
-      }
-      void reach;
-    }
-    await save(name, b, [0.12, 0.12, 0.13, 1.0], 0.25, 0.2);
+  const list = [...item.meshes].sort((a, b) => b.slot.startsWith('og_paint') - a.slot.startsWith('og_paint'));   // the paint is slot 0
+  for (const { slot, attrs, index } of list) {
+    const pr = doc.createPrimitive().setMaterial(material(slot)), ix = new Uint32Array(F(index).buffer);
+    pr.setIndices(doc.createAccessor().setType('SCALAR').setArray(ix).setBuffer(buf));
+    if (slot === 'driver_helmet') { const p = F(attrs.position), n = p.length / 3, uv = (f) => doc.createAccessor().setType('VEC2').setArray(Float32Array.from({ length: n * 2 }, (_, i) => f(Math.floor(i / 2) * 3, i % 2))).setBuffer(buf);      // the helmet's designs are drawn by place: x, y, z of the head's own frame travel as UVs
+      pr.setAttribute('TEXCOORD_1', uv((i, k) => p[i + k])).setAttribute('TEXCOORD_2', uv((i, k) => (k ? 0 : p[i + 2]))); }
+    const T = { position: 'POSITION', normal: 'NORMAL', uv: 'TEXCOORD_0', uv1: 'TEXCOORD_1', uv2: 'TEXCOORD_2', uv3: 'TEXCOORD_3', color: 'COLOR_0' };
+    for (const [k, r] of Object.entries(attrs)) { const a = F(r); if (k === 'uv' && /^gauge_(face|pod)|^cabin_mirror/.test(slot)) for (let i = 1; i < a.length; i += 2) a[i] = 1 - a[i];   // pictures drawn from the top: v runs down
+      pr.setAttribute(T[k], doc.createAccessor().setType(['', 'SCALAR', 'VEC2', 'VEC3', 'VEC4'][r[2]]).setArray(a).setBuffer(buf)); }
+    mesh.addPrimitive(pr);
   }
-
-  // 3. Front contour race splitter + tie rods (`splitter_race.glb`)
-  {
-    const b = new GeoBuilder();
-    const N = 28, hw = fit.halfWidth * 0.96, protrude = 0.095, thick = 0.016;
-    for (let i = 0; i < N; i++) {
-      const x0 = -hw + (2 * hw * i) / N, x1 = -hw + (2 * hw * (i + 1)) / N;
-      const n0 = fit.nose(x0), n1 = fit.nose(x1);
-      const y0 = Math.min(n0.y, fit.ground + 0.16), y1 = Math.min(n1.y, fit.ground + 0.16);
-      const z0In = n0.z - 0.16, z1In = n1.z - 0.16;
-      const z0Out = n0.z + protrude * (1 - 0.25 * (x0 / hw) ** 2);
-      const z1Out = n1.z + protrude * (1 - 0.25 * (x1 / hw) ** 2);
-      b.addQuad([x0, y0, z0In], [x1, y1, z1In], [x1, y1, z1Out], [x0, y0, z0Out]);
-      b.addQuad([x0, y0 - thick, z0Out], [x1, y1 - thick, z1Out], [x1, y1 - thick, z1In], [x0, y0 - thick, z0In]);
-      b.addQuad([x0, y0 - thick, z0Out], [x0, y0, z0Out], [x1, y1, z1Out], [x1, y1 - thick, z1Out]);
-    }
-    for (const s of [-1, 1]) {
-      const xr = s * hw * 0.36, nr = fit.nose(xr);
-      b.addBox(xr, Math.min(nr.y, fit.ground + 0.16) + 0.055, nr.z + 0.04, 0.005, 0.06, 0.005, -0.35, 0);
-    }
-    await save('splitter_race', b, [0.05, 0.05, 0.055, 1.0], 0.35, 0.15);
+  return mesh;
+}
+/** the page's piece `item` in place of everything `doc` drew; its materials stay (`paint`: the one the player colours) */
+function fromPage(doc, name, item, data, paint) {
+  const root = doc.getRoot(), mats = new Map(root.listMaterials().map((m) => [m.getName(), m])), scene = root.getDefaultScene() || root.listScenes()[0] || doc.createScene();
+  if (paint && mats.has(paint)) mats.set('og_paint', mats.get(paint)); for (const x of [...root.listSkins(), ...root.listAnimations(), ...root.listNodes(), ...root.listMeshes()]) x.dispose(); root.setDefaultScene(scene);
+  const mesh = addMeshes(doc, name, item, data, mats), node = doc.createNode(name).setMesh(mesh); scene.addChild(node); return { node, mesh, prims: mesh.listPrimitives().length };
+}
+/** the corrections the browser makes to a cabin that came as flat or wrong colours (cockpit/stock.ts) */
+function dressMaterials(doc, looks) {
+  for (const m of doc.getRoot().listMaterials()) { const l = looks.get(m.getName()); if (!l) continue; if (l.plain) m.setBaseColorTexture(null).setNormalTexture(null).setMetallicRoughnessTexture(null); if (l.color) m.setBaseColorFactor([...lin(l.color), 1]); if (l.is !== 'as is') m.setMetallicFactor(0); }
+}
+/** cabin.json: the page's measurements in Unreal's axes, for UOpenGridCabinComponent */
+function cabinForUnreal(c) {
+  const at = (p) => (p ? pose(p) : null), frame = (n) => { if (!n) return null; const [x, y, z] = n.n, l = Math.hypot(x, y, z), Z = [x / l, y / l, z / l], h = Math.hypot(Z[2], Z[0]), X = [Z[2] / h, 0, -Z[0] / h], Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]]; return pose([...X, 0, ...Y, 0, ...Z, 0, ...n.c, 1]); };
+  const styles = Object.fromEntries(Object.entries(c.styles).map(([k, s]) => [k, { built: !!s.built, ...Object.fromEntries(['cluster', 'shifter', 'pedals', 'mirror', 'hanger', 'toy'].map((n) => [n, at(s[n])])), pods: s.pods.map(at), nav: frame(s.nav) }]));
+  return { units: 'cm, degrees; X forward, Y right, Z up', built: c.built, factory: c.factory, eye: pt(c.eye), floor_cm: c.floor * 100, roof_cm: c.roof * 100, hips: c.hips.map(pt), column: at(c.column), cluster_cm: [c.cluster.w * 100, c.cluster.h * 100], styles, looks: c.looks ?? null, gauges: c.gauges, stars: c.stars ? Array.from({ length: c.stars.length / 3 }, (_, i) => pt(c.stars.slice(i * 3, i * 3 + 3))) : [],
+    driver: { root: at(c.driver.root), body: at(c.driver.body), head: at(c.driver.head), limbs: c.driver.limbs.map((l) => ({ side: l.side, S: pt(l.S), E: pt(l.E), W: pt(l.W), off: pt(l.off) })) } };
+}
+/**
+ * Unreal reads glTF (x, y, z) as (x, z, y): a nose on +z would end on Unreal's +Y. Everything of a car is turned a quarter
+ * about its height here, (x, y, z) -> (z, y, -x), so that it arrives nose on +X, left on -Y, with no rotation to set.
+ */
+function turnForUnreal(doc) {
+  const seen = new Set(), turn = (a) => { if (!a || seen.has(a)) return; seen.add(a); const v = []; for (let i = 0; i < a.getCount(); i++) { a.getElement(i, v); const x = v[0]; v[0] = v[2]; v[2] = -x; a.setElement(i, v); } };
+  for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) { p.setAttribute('TANGENT', null); for (const t of [p, ...p.listTargets()]) for (const k of ['POSITION', 'NORMAL']) turn(t.getAttribute(k)); }
+  for (const n of doc.getRoot().listNodes()) { const [x, y, z] = n.getTranslation(); n.setTranslation([z, y, -x]); }
+}
+/** a point and a placement (three's column matrix) in Unreal's axes and centimetres */
+const pt = ([x, y, z]) => [z * 100, -x * 100, y * 100].map((v) => +v.toFixed(3));
+function pose(m) {
+  const s = Math.hypot(m[0], m[1], m[2]), col = (k, g) => { const a = [m[k * 4] / s, m[k * 4 + 1] / s, m[k * 4 + 2] / s]; return [a[2] * g, -a[0] * g, a[1] * g]; }, X = col(2, 1), Y = col(0, -1), Z = col(1, 1);
+  const t = X[0] + Y[1] + Z[2]; let q; if (t > 0) { const w = Math.sqrt(t + 1) * 2; q = [(Y[2] - Z[1]) / w, (Z[0] - X[2]) / w, (X[1] - Y[0]) / w, w / 4]; }
+  else if (X[0] > Y[1] && X[0] > Z[2]) { const w = Math.sqrt(1 + X[0] - Y[1] - Z[2]) * 2; q = [w / 4, (Y[0] + X[1]) / w, (Z[0] + X[2]) / w, (Y[2] - Z[1]) / w]; }
+  else if (Y[1] > Z[2]) { const w = Math.sqrt(1 + Y[1] - X[0] - Z[2]) * 2; q = [(Y[0] + X[1]) / w, w / 4, (Z[1] + Y[2]) / w, (Z[0] - X[2]) / w]; }
+  else { const w = Math.sqrt(1 + Z[2] - X[0] - Y[1]) * 2; q = [(Z[0] + X[2]) / w, (Z[1] + Y[2]) / w, w / 4, (X[1] - Y[0]) / w]; }
+  return { p: pt([m[12], m[13], m[14]]), q: q.map((v) => +v.toFixed(6)), s: +s.toFixed(5) };
+}
+/** the cabin's own trim gets its leather, cloth and plastic from the shared scans: laid on in metres along each face, as in the browser (cockpit/stock.ts) */
+function addScanUV(mesh, looks) {
+  for (const p of mesh.listPrimitives()) {
+    const look = looks.get(p.getMaterial().getName()); if (!look || look.is === 'as is') continue; const ix = p.getIndices(), n = ix.getCount(), old = new Map(p.listSemantics().map((k) => [k, p.getAttribute(k)])), buf = ix.getBuffer(), v = [], uv = new Float32Array(n * 2), P = old.get('POSITION'), N = old.get('NORMAL');
+    for (const [k, a] of old) { const w = a.getElementSize(), o = new Float32Array(n * w); for (let i = 0; i < n; i++) { a.getElement(ix.getScalar(i), v); for (let j = 0; j < w; j++) o[i * w + j] = v[j]; } old.set(k, p.getAttribute(k).clone().setArray(o)); }
+    for (let i = 0; i < n; i += 3) { const s = [0, 0, 0]; for (let j = 0; j < 3; j++) { N.getElement(ix.getScalar(i + j), v); for (let k = 0; k < 3; k++) s[k] += Math.abs(v[k]); } for (let j = i; j < i + 3; j++) { P.getElement(ix.getScalar(j), v); const [a, b] = s[0] > s[1] && s[0] > s[2] ? [v[2], v[1]] : s[1] > s[2] ? [v[0], v[2]] : [v[0], v[1]]; uv[j * 2] = a; uv[j * 2 + 1] = b; } }
+    for (const [k, a] of old) if (!/^TEXCOORD_[1-9]/.test(k)) p.setAttribute(k, a); else p.setAttribute(k, null);
+    if (!old.has('TEXCOORD_0')) p.setAttribute('TEXCOORD_0', p.getAttribute('POSITION').clone().setType('VEC2').setArray(new Float32Array(n * 2)));
+    p.setAttribute('TEXCOORD_1', p.getAttribute('TEXCOORD_0').clone().setArray(uv).setBuffer(buf)); p.setIndices(ix.clone().setArray(Uint32Array.from({ length: n }, (_, i) => i)));
+    p.getMaterial().setOcclusionTexture(null);       // its coordinates made way; the cabin has its own shade
   }
-
-  // 4. Rear underbody finned diffuser (`diffuser_race.glb`)
-  {
-    const b = new GeoBuilder();
-    const N = 24, hw = fit.halfWidth * 0.82, depth = 0.34, thick = 0.014;
-    for (let i = 0; i < N; i++) {
-      const x0 = -hw + (2 * hw * i) / N, x1 = -hw + (2 * hw * (i + 1)) / N;
-      const t0 = fit.tail(x0), t1 = fit.tail(x1);
-      const y0Out = Math.min(t0.y + 0.02, fit.ground + 0.20), y1Out = Math.min(t1.y + 0.02, fit.ground + 0.20);
-      const y0In = Math.max(fit.ground + 0.08, y0Out - 0.06), y1In = Math.max(fit.ground + 0.08, y1Out - 0.06);
-      const z0Out = t0.z - 0.03, z1Out = t1.z - 0.03;
-      const z0In = t0.z + depth, z1In = t1.z + depth;
-      b.addQuad([x0, y0In, z0In], [x1, y1In, z1In], [x1, y1Out, z1Out], [x0, y0Out, z0Out]);
-      b.addQuad([x0, y0Out - thick, z0Out], [x1, y1Out - thick, z1Out], [x1, y1In - thick, z1In], [x0, y0In - thick, z0In]);
-    }
-    for (const f of [-0.65, -0.32, 0.0, 0.32, 0.65]) {
-      const xf = f * hw, tf = fit.tail(xf), yf = Math.min(tf.y + 0.02, fit.ground + 0.20);
-      b.addBox(xf, yf - 0.045, tf.z + 0.10, 0.006, 0.048, 0.14, 0.16, 0);
-    }
-    await save('diffuser_race', b, [0.05, 0.05, 0.055, 1.0], 0.36, 0.15);
-  }
-
-  // 5. Left & right aero side skirt blades (`skirts_aero.glb`)
-  {
-    const b = new GeoBuilder();
-    const zF = fit.wheels.length ? Math.max(...fit.wheels.map((w) => w.z)) - 0.42 : 0.95;
-    const zR = fit.wheels.length ? Math.min(...fit.wheels.map((w) => w.z)) + 0.42 : -0.95;
-    const N = 20, flare = 0.038, thick = 0.014;
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < N; i++) {
-        const z0 = zR + ((zF - zR) * i) / N, z1 = zR + ((zF - zR) * (i + 1)) / N;
-        const s0 = fit.sill(z0, s), s1 = fit.sill(z1, s);
-        const x0In = s * (s0.x - 0.08), x1In = s * (s1.x - 0.08);
-        const x0Out = s * (s0.x + flare), x1Out = s * (s1.x + flare);
-        const y0 = Math.min(s0.y, fit.ground + 0.15), y1 = Math.min(s1.y, fit.ground + 0.15);
-        b.addQuad([x0In, y0, z0], [x0Out, y0, z0], [x1Out, y1, z1], [x1In, y1, z1]);
-        b.addQuad([x1In, y1 - thick, z1], [x1Out, y1 - thick, z1], [x0Out, y0 - thick, z0], [x0In, y0 - thick, z0]);
-      }
-      const sEnd = fit.sill(zR + 0.04, s);
-      b.addBox(s * (sEnd.x + flare), Math.min(sEnd.y, fit.ground + 0.15) + 0.045, zR + 0.06, 0.005, 0.05, 0.08);
-    }
-    await save('skirts_aero', b, [0.05, 0.05, 0.055, 1.0], 0.35, 0.15);
-  }
-
-  // 6 & 7. Deck-anchored GT Swan-Neck Wing (`wing_gt.glb`) & Ducktail (`wing_ducktail.glb`)
-  // Exported relative to SOCKET_Wing ([wm.x, wm.y, wm.z]) so attaching to SOCKET_Wing in UE 5.8 places them flush!
-  {
-    const wm = fit.wingMount;
-    const span = Math.min(1.88, wm.span);
-    const gt = new GeoBuilder();
-    const h = 0.24, chord = 0.26;
-    gt.addBox(0, h, -0.04, span * 0.5, 0.012, chord * 0.5, -0.14, 0);
-    gt.addBox(0, h + 0.035, -0.14, span * 0.49, 0.008, chord * 0.22, -0.26, 0);
-    for (const s of [-1, 1]) {
-      gt.addBox(s * span * 0.5, h + 0.01, -0.06, 0.007, 0.11, chord * 0.62);
-      gt.addBox(s * span * 0.28, h * 0.52, 0.02, 0.012, h * 0.56, 0.045, 0.12, 0);
-      gt.addBox(s * span * 0.28, h + 0.04, -0.01, 0.012, 0.045, 0.07, -0.25, 0);
-    }
-    await save('wing_gt', gt, [0.04, 0.04, 0.045, 1.0], 0.28, 0.2);
-
-    const dt = new GeoBuilder();
-    dt.addBox(0, 0.045, -0.02, span * 0.44, 0.016, 0.11, -0.48, 0);
-    await save('wing_ducktail', dt, [0.06, 0.06, 0.065, 1.0], 0.28, 0.2);
-
-    // 7b. Towering RS Swan-Neck DRS Wing (`wing_swan_rs.glb`, Reel 5 GT3 RS style)
-    const rs = new GeoBuilder();
-    const hRs = 0.38, chRs = 0.28;
-    rs.addBox(0, hRs, -0.05, span * 0.52, 0.014, chRs * 0.5, -0.14, 0);
-    rs.addBox(0, hRs + 0.055, -0.15, span * 0.51, 0.009, chRs * 0.24, -0.26, 0);
-    rs.addBox(0, 0.035, 0.04, span * 0.44, 0.014, 0.08, -0.38, 0);
-    for (const s of [-1, 1]) {
-      rs.addBox(s * span * 0.52, hRs + 0.02, -0.08, 0.008, 0.135, chRs * 0.72);
-      rs.addBox(s * span * 0.18, hRs * 0.52, 0.02, 0.013, hRs * 0.56, 0.05, 0.16, 0);
-      rs.addBox(s * span * 0.18, hRs + 0.045, -0.02, 0.013, 0.05, 0.08, -0.28, 0);
-    }
-    await save('wing_swan_rs', rs, [0.04, 0.04, 0.045, 1.0], 0.26, 0.22);
-
-    // 7c. Group-B Fender-to-Fender Bridge Wing (`wing_bridge_037.glb`, Reel 2 Kimera EVO37 style)
-    const br = new GeoBuilder();
-    br.addBox(0, 0.22, -0.02, span * 0.49, 0.016, 0.13, -0.12, 0);
-    for (const s of [-1, 1]) {
-      br.addBox(s * span * 0.48, 0.11, 0.02, 0.018, 0.125, 0.20, 0.14, 0);
-    }
-    await save('wing_bridge_037', br, [0.76, 0.79, 0.82, 1.0], 0.22, 0.45);
-
-    // 7d. High-Angle Tilted Rally Roof Spoiler (`wing_rally_roof.glb`, Reel 6 Ice Blue Delta style)
-    const rr = new GeoBuilder();
-    const roofLift = Math.max(0.28, (fit.max[1] - wm.y) + 0.06);
-    rr.addBox(0, roofLift, 0.22, span * 0.39, 0.015, 0.12, -0.54, 0);
-    for (const s of [-1, 1]) {
-      rr.addBox(s * span * 0.38, roofLift - 0.03, 0.24, 0.013, 0.075, 0.14, -0.45, 0);
-    }
-    await save('wing_rally_roof', rr, [0.48, 0.64, 0.76, 1.0], 0.22, 0.42);
-  }
-
-  // 8..11. Custom 3D Alloy Rims (`rim_5spoke.glb`, `rim_mesh.glb`, `rim_te37.glb`, `rim_turbofan.glb`) centred on hub origin
-  const rRim = (fit.wheels[0]?.r ?? 0.34) * 0.72, wRim = 0.24;
-  for (const [name, spokes, split, col, turbofan] of [
-    ['rim_5spoke', 5, false, [0.78, 0.80, 0.83, 1.0], false],
-    ['rim_mesh', 10, true, [0.72, 0.58, 0.24, 1.0], false],
-    ['rim_te37', 6, false, [0.18, 0.16, 0.14, 1.0], false],
-    ['rim_turbofan', 16, false, [0.94, 0.96, 0.98, 1.0], true],
-  ]) {
-    const b = new GeoBuilder();
-    const segs = 28;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * 2 * Math.PI, a1 = ((i + 1) / segs) * 2 * Math.PI;
-      const y0 = Math.sin(a0) * rRim, z0 = Math.cos(a0) * rRim;
-      const y1 = Math.sin(a1) * rRim, z1 = Math.cos(a1) * rRim;
-      b.addQuad([-wRim * 0.5, y0, z0], [wRim * 0.5, y0, z0], [wRim * 0.5, y1, z1], [-wRim * 0.5, y1, z1]);
-      if (turbofan) {
-        const y0i = Math.sin(a0) * rRim * 0.22, z0i = Math.cos(a0) * rRim * 0.22;
-        const y1i = Math.sin(a1) * rRim * 0.22, z1i = Math.cos(a1) * rRim * 0.22;
-        const y0o = Math.sin(a0) * rRim * 0.84, z0o = Math.cos(a0) * rRim * 0.84;
-        const y1o = Math.sin(a1) * rRim * 0.84, z1o = Math.cos(a1) * rRim * 0.84;
-        b.addQuad([wRim * 0.26, y0i, z0i], [wRim * 0.30, y0o, z0o], [wRim * 0.30, y1o, z1o], [wRim * 0.26, y1i, z1i]);
-      }
-    }
-    b.addBox(wRim * 0.18, 0, 0, 0.035, rRim * 0.24, rRim * 0.24);
-    for (let i = 0; i < spokes; i++) {
-      const a = (i / spokes) * 2 * Math.PI;
-      if (split) {
-        for (const da of [-0.09, 0.09]) {
-          const ym = Math.sin(a + da) * rRim * 0.56, zm = Math.cos(a + da) * rRim * 0.56;
-          b.addBox(wRim * 0.22, ym, zm, 0.014, 0.012, rRim * 0.42, -(a + da * 1.6), 0);
-        }
-      } else {
-        const ym = Math.sin(a) * rRim * 0.54, zm = Math.cos(a) * rRim * 0.54;
-        b.addBox(wRim * 0.22, ym, zm, 0.016, turbofan ? 0.014 : 0.024, rRim * 0.44, -a, 0);
-      }
-    }
-    await save(name, b, col, turbofan ? 0.20 : 0.22, turbofan ? 0.35 : 0.88);
-  }
-  return written;
 }
 
 async function exportCar(id) {
   const visual = JSON.parse(fs.readFileSync(path.join(DATA, `${id}.visual.json`), 'utf8'));
   const src = modelFile(visual.model);
   if (!fs.existsSync(src)) return { id, error: `model not found: ${src}` };
-  const ktx2 = usesKtx2(src);
-  const basisu = ktx2 ? findBasisu() : null;
-  if (ktx2 && !basisu) return { id, error: 'KTX2 textures and no basisu: run `npm i --no-save basis_universal` in web/ and export again' };
-  const note = ktx2 ? 'KTX2 textures decoded to PNG' : null;
+  const note = usesKtx2(src) ? 'KTX2 textures decoded to PNG' : null, spec = JSON.parse(fs.readFileSync(path.join(DATA, `${id}.json`), 'utf8')), redline = findKey(spec, 'redline_rpm') ?? 7500;
 
   const nodes = visual.wheel_nodes || {};
   const wheelNames = WHEELS.map((w) => nodes[w.toLowerCase()] || `wheel_${w}`);
@@ -708,6 +524,8 @@ async function exportCar(id) {
   const probe = await io.read(src);
   probe.setLogger(quiet);
   await probe.transform(dequantize());
+  const pictures = await carPictures(probe, visual), readSource = async () => { const d = await io.read(src); d.setLogger(quiet); for (const [i, b] of pictures) d.getRoot().listTextures()[i].setImage(b).setMimeType('image/png'); await d.transform(dequantize()); return d; };
+  const built = await page.run(`ogCar.then((o) => o.exportCar(${JSON.stringify(id)}, ${JSON.stringify(visual)}, ${redline}))`), pieces = new Map(built.items.map((i) => [i.file, i])), info = built.info;
   const allNodes = new Map();
   for (const n of probe.getRoot().listNodes()) if (n.getName()) allNodes.set(n.getName(), n);
 
@@ -733,37 +551,23 @@ async function exportCar(id) {
 
   let fit = null;
   const finalizeAndWrite = async (doc, outName, addExtras = null) => {
-    if (basisu) decodeKtx2Textures(doc, basisu);
     await doc.transform(
       textureCompress({ encoder: sharp, targetFormat: 'png', slots: /.*/ }),
-      prune(),
+      prune({ keepAttributes: true }),
     );
     if (addExtras) addExtras(doc);
+    turnForUnreal(doc);
     for (const ext of doc.getRoot().listExtensionsUsed()) {
       if (['EXT_meshopt_compression', 'KHR_mesh_quantization', 'EXT_texture_webp', 'KHR_texture_basisu'].includes(ext.extensionName)) ext.dispose();
     }
-    const out = path.join(outDir, `${outName}.glb`);
+    const out = path.join(outDir, `${outName}.glb`); fs.mkdirSync(path.dirname(out), { recursive: true });
     await io.write(out, doc);
     return fs.statSync(out).size;
   };
 
   // 1. Export body.glb (with 6 crash morph targets, 2 widebody morph targets, and SOCKET_* child nodes)
   {
-    const doc = await io.read(src);
-    doc.setLogger(quiet);
-    await doc.transform(dequantize());
-    const { node: bodyNode, mesh: bodyMesh, prims } = isolateTree(
-      doc,
-      (n, anc) => {
-        if (excludeFromBody.has(n.getName())) return false;
-        // Walk up ancestors to skip children of wheel/caliper/wing subtrees
-        let p = n.getParentNode();
-        while (p) { if (excludeFromBody.has(p.getName())) return false; p = p.getParentNode(); }
-        return true;
-      },
-      'body',
-      null,
-    );
+    const doc = await readSource(), { node: bodyNode, mesh: bodyMesh, prims } = fromPage(doc, 'body', pieces.get('body'), built.data, info.paint);
     fit = sampleBodyFit(bodyMesh, wheelFit);
     const wm = fit.wingMount;
     const noseMid = fit.nose(0), tailMid = fit.tail(0);
@@ -807,9 +611,7 @@ async function exportCar(id) {
       if (!movingNames.has(targetName)) continue;
       const outKey = `${prefix}_${WHEELS[i]}`;
       const hub = manifest.hubs_m[outKey] || manifest.hubs_m[`wheel_${WHEELS[i]}`] || [0, 0, 0];
-      const doc = await io.read(src);
-      doc.setLogger(quiet);
-      await doc.transform(dequantize());
+      const doc = await readSource();
       const { prims } = isolateTree(
         doc,
         (n) => {
@@ -829,9 +631,7 @@ async function exportCar(id) {
 
   // 3. Export stock_wing.glb (if present, recentred to SOCKET_Wing so UE 5.8 can toggle/replace it cleanly)
   if (hasStockWing) {
-    const doc = await io.read(src);
-    doc.setLogger(quiet);
-    await doc.transform(dequantize());
+    const doc = await readSource();
     const { prims } = isolateTree(
       doc,
       (n) => {
@@ -848,27 +648,58 @@ async function exportCar(id) {
     }
   }
 
-  // 4. Export modular aftermarket part meshes (parts/*.glb)
-  const partFiles = await exportModularParts(outDir, fit);
-  Object.assign(manifest.files, partFiles);
+  // 4. Every part the garage offers for this car, and the pieces of its cabin (car_page_script.js)
+  for (const d of ['parts', 'cabin']) fs.rmSync(path.join(outDir, d), { recursive: true, force: true });      // an earlier export of this car
+  const looks = new Map(Object.entries(info.cabin?.looks ?? {}).map(([k, v]) => [plainName(k), v])), wing = manifest.sockets_m.SOCKET_Wing, wings = new Set(info.parts.wing ?? []);
+  for (const [file, item] of pieces) {
+    if (file === 'body') continue; fs.mkdirSync(path.join(outDir, path.dirname(file)), { recursive: true });
+    if (item.png) { fs.writeFileSync(path.join(outDir, `${file}.png`), built.data.subarray(item.png[0], item.png[0] + item.png[1])); continue; }
+    // a part made from the car's own panels names their materials; only the body and the factory cabin carry the pictures
+    const own = file.startsWith('cabin/stock_') && item.meshes.some((m) => !m.slot.startsWith('cabin_')), doc = own ? await readSource() : blank(), { node, mesh, prims } = fromPage(doc, path.basename(file), item, built.data, own ? info.paint : null);
+    if (/^cabin\/stock_(dash|seats)$/.test(file)) { dressMaterials(doc, looks); addScanUV(mesh, looks); }
+    if (wings.has(path.basename(file)) && file.startsWith('parts/')) node.setTranslation(wing.map((v) => -v));       // a wing hangs on its socket
+    manifest.files[file] = { primitives: prims, bytes: await finalizeAndWrite(doc, file) };
+  }
+  manifest.parts = info.parts; manifest.panels = [...new Set(pieces.get('body').meshes.map((m) => m.slot.split('__')[1]).filter(Boolean))]; manifest.notes.push(...new Set(info.warn));
+  manifest.wheel_slots = Object.fromEntries(Object.entries(info.wheel_slots).map(([k, v]) => [k, v.map(plainName)]));
+  manifest.rims = info.rims.map((r) => ({ offset_cm: +(-r.x * 100).toFixed(2), scale: [r.r / RIM_R, r.w / RIM_W, r.r / RIM_R].map((v) => +v.toFixed(4)) }));
+  for (let i = 0; i < 4; i++) { const a = manifest.hubs_m[`wheel_${WHEELS[i]}`], b = info.hubs[i]; if (a && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.02) manifest.notes.push(`wheel ${WHEELS[i]}: hub ${a.map((v) => v.toFixed(3))} here, ${b.map((v) => v.toFixed(3))} in the game`); }
+  fs.writeFileSync(path.join(outDir, 'fit.json'), JSON.stringify({ parts: manifest.parts, panels: manifest.panels, wheel_slots: manifest.wheel_slots, rims: manifest.rims }, null, 1));       // what UOpenGridCustomizationComponent needs to put parts on this car
+  if (info.cabin) fs.writeFileSync(path.join(outDir, 'cabin.json'), JSON.stringify(cabinForUnreal(info.cabin), null, 1));
 
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
   return { id, files: Object.keys(manifest.files).length, morphs: manifest.morph_targets.length, notes: manifest.notes };
 }
 
-const only = process.argv[2];
-const ids = fs.readdirSync(DATA).filter((f) => f.endsWith('.visual.json')).map((f) => f.replace('.visual.json', ''))
-  .filter((id) => !only || id === only);
-if (ids.length === 0) { console.error(`no car "${only}" in data/cars`); process.exit(2); }
-let failed = 0;
-for (const id of ids) {
-  try {
-    const r = await exportCar(id);
-    if (r.error) { failed++; console.log(`✗ ${id}: ${r.error}`); }
-    else console.log(`✓ ${id}: ${r.files} glTFs (${r.morphs} morph targets, 16 sockets) -> ue5/Import/${id}/${r.notes.length ? '  (' + r.notes.join('; ') + ')' : ''}`);
-  } catch (e) {
-    failed++;
-    console.log(`✗ ${id}: ${e.message}`);
+/** ue5/Import/_shared/cabin and /rims: what every car can wear, built once */
+async function exportShared() {
+  const visual = JSON.parse(fs.readFileSync(path.join(DATA, 'vela_gt.visual.json'), 'utf8')), r = await page.run(`ogCar.then((o) => o.exportShared(${JSON.stringify(visual)}))`), out = path.join(OUT, '_shared'), i = r.info;
+  for (const d of ['cabin', 'rims', 'driver']) { fs.rmSync(path.join(out, d), { recursive: true, force: true }); fs.mkdirSync(path.join(out, d), { recursive: true }); }
+  const write = async (doc, file) => { turnForUnreal(doc); await io.write(path.join(out, `${file}.glb`), doc); };
+  for (const item of r.items) {
+    if (item.png) fs.writeFileSync(path.join(out, `${item.file}.png`), r.data.subarray(item.png[0], item.png[0] + item.png[1])); else if (item.raw) fs.writeFileSync(path.join(out, `${item.file}.png`), await png(item, r.data));
+    else { const doc = blank(); fromPage(doc, path.basename(item.file), item, r.data, null); await write(doc, item.file); }
   }
+  // the arms keep their bones
+  const doc = await io.read(path.join(REPO, 'web', 'public', 'assets', 'kit', 'models', 'driver', 'model.glb')); doc.setLogger(quiet); await doc.transform(dequantize()); const root = doc.getRoot(), scene = root.getDefaultScene() || root.listScenes()[0], rig = root.listNodes().find((n) => n.getName() === 'arm_rig'), arms = root.listNodes().find((n) => n.getSkin());
+  const keep = new Set([arms]); rig.traverse((n) => keep.add(n)); for (const n of root.listNodes()) if (!keep.has(n)) n.dispose();
+  const turn = doc.createNode('driver_arms').setRotation([0, Math.SQRT1_2, 0, Math.SQRT1_2]); for (const n of [...scene.listChildren()]) { scene.removeChild(n); turn.addChild(n); } scene.addChild(turn); await doc.transform(prune({ keepAttributes: true }));      // the quarter turn of turnForUnreal, on the rig as a whole
+  for (const ext of root.listExtensionsUsed()) ext.dispose(); await io.write(path.join(out, 'driver', 'arms.glb'), doc);
+  const v3 = (a) => (a ? pt(a) : null), lib = { units: 'cm; X forward, Y right, Z up', rims: i.rims, rim_size_m: [RIM_R, RIM_W], wheels: Object.fromEntries(Object.entries(i.wheels).map(([k, w]) => [k, { r: w.r * 100, grips: w.grips.map(pt), screen_cm: w.screen?.map((v) => v * 100) ?? null, fixed_hands: w.fixed_hands }])), seats: i.seats,
+    shifters: Object.fromEntries(Object.entries(i.shifters).map(([k, s]) => [k, { ...s, stick: v3(s.stick), brake: v3(s.brake) }])), pedals: Object.fromEntries(Object.entries(i.pedals).map(([k, p]) => [k, Object.fromEntries(Object.entries(p).map(([n, a]) => [n, v3(a)]))])), hangers: i.hangers, toys: Object.fromEntries(Object.entries(i.toys).map(([k, t]) => [k, { head: v3(t.head) }])), belts: i.belts, patterns: i.patterns, defaults: i.options.defaults, rules: i.options.rules, driver: i.driver };
+  fs.writeFileSync(path.join(out, 'cabin', 'library.json'), JSON.stringify(lib, null, 1)); return r.items.length + 1;
 }
+
+const args = process.argv.slice(2), only = args.filter((a) => !a.startsWith('--')), sharedOnly = args.includes('--shared');
+const ids = fs.readdirSync(DATA).filter((f) => f.endsWith('.visual.json')).map((f) => f.replace('.visual.json', '')).filter((id) => !only.length || only.includes(id));
+for (const id of only) if (!ids.includes(id)) { console.error(`no car "${id}" in data/cars`); process.exit(2); }
+let failed = 0; page = await openCarPage();
+try {
+  if (sharedOnly || !only.length || !fs.existsSync(path.join(OUT, '_shared', 'cabin', 'library.json'))) console.log(`✓ shared: ${await exportShared()} rims, wheels, seats, levers, pedals and driver pieces -> ue5/Import/_shared/`);
+  if (!sharedOnly) for (const id of ids) {
+    try {
+      const r = await exportCar(id); if (r.error) { failed++; console.log(`✗ ${id}: ${r.error}`); } else console.log(`✓ ${id}: ${r.files} glTFs (${r.morphs} morph targets, 16 sockets) -> ue5/Import/${id}/${r.notes.length ? '  (' + r.notes.join('; ') + ')' : ''}`);
+    } catch (e) { failed++; console.log(`✗ ${id}: ${process.env.OG_DEBUG ? e.stack : e.message}`); }
+  }
+} finally { page.close(); }
 process.exit(failed ? 1 : 0);

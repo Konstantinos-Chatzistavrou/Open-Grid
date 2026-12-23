@@ -51,7 +51,7 @@ function drawDial(g: CanvasRenderingContext2D, s: Style, d: Dial, max: number, r
   }
 }
 /** a pointer: long thin plate with a hub, glowing */
-function pointer(r: number, color: string, bright = 1.6) {
+export function pointer(r: number, color: string, bright = 1.6) {
   const s = new THREE.Shape(); s.moveTo(-r * 0.16, -r * 0.022); s.lineTo(r * 0.86, -r * 0.008); s.lineTo(r * 0.86, r * 0.008); s.lineTo(-r * 0.16, r * 0.022); s.closePath();
   const g = new THREE.Group(), n = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({ reflectivity: 0, color: new THREE.Color(color).multiplyScalar(bright), side: THREE.DoubleSide, toneMapped: false })), h = new THREE.Mesh(new THREE.CircleGeometry(r * 0.10, 20), new THREE.MeshBasicMaterial({ reflectivity: 0, color: 0x0b0c0e }));
   h.position.z = 0.0006; g.add(n, h); return g;

@@ -15,6 +15,7 @@ class UEnhancedInputComponent;
 class UInputAction;
 class UInputMappingContext;
 class UOpenGridMetaSoundComponent;
+class UOpenGridCabinComponent;
 class UOpenGridCustomizationComponent;
 class UOpenGridDamageComponent;
 class UOpenGridVfxComponent;
@@ -89,6 +90,14 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="OpenGrid|Customization")
     TObjectPtr<UOpenGridCustomizationComponent> Customization;
+
+    /** Dashboard, seats, steering wheel, dials, pedals and the driver (ue5/Import/<car>/cabin). */
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="OpenGrid|Cabin")
+    TObjectPtr<UOpenGridCabinComponent> Cabin;
+
+    /** Chase camera or the driver's seat (C, or the right stick pressed). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Camera")
+    void ToggleCockpitCamera();
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="OpenGrid|Damage")
     TObjectPtr<UOpenGridDamageComponent> Damage;
@@ -197,6 +206,7 @@ private:
     void OnShiftUp();
     void OnShiftDown();
     void OnRecover();
+    void PlaceCamera();
 
     UPROPERTY(Transient)
     TObjectPtr<UInputMappingContext> InputContext;
@@ -212,6 +222,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UInputAction> ShiftUpAction;
     UPROPERTY(Transient) TObjectPtr<UInputAction> ShiftDownAction;
     UPROPERTY(Transient) TObjectPtr<UInputAction> RecoverAction;
+    UPROPERTY(Transient) TObjectPtr<UInputAction> CameraAction;
 
     UPROPERTY(Transient)
     TObjectPtr<UEnhancedInputComponent> BoundInput;

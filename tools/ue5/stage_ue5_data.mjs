@@ -70,4 +70,7 @@ for (const rel of ALLOWLIST) {
   if (!fs.existsSync(src)) continue;
   totalFiles += copyRecursive(src, path.join(dstData, rel));
 }
+// measurements the car exporter wrote (export_cars_for_ue.mjs): cabins/<car>.json, fit/<car>.json and cabins/_library.json
+const imported = path.join(root, 'ue5', 'Import');
+for (const id of fs.existsSync(imported) ? fs.readdirSync(imported) : []) for (const [from, to] of [['cabin.json', `cabins/${id}.json`], ['fit.json', `fit/${id}.json`], ['cabin/library.json', 'cabins/_library.json']]) if ((id === '_shared') === (from === 'cabin/library.json') && fs.existsSync(path.join(imported, id, from))) totalFiles += copyRecursive(path.join(imported, id, from), path.join(dstData, to));
 console.log(`Staged ${totalFiles} clean runtime data files into ue5/Content/OpenGridData/ (LGPL validation data excluded).`);
