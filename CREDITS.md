@@ -195,6 +195,9 @@ represents or is endorsed by any real manufacturer.
 ## Fonts
 - **Barlow** and **Barlow Condensed** by Jeremy Tribby, SIL Open Font License 1.1
   (https://github.com/jpt/barlow). Latin subsets in `web/public/fonts/`, unmodified.
+- **Archivo** by The Archivo Project Authors (Omnibus-Type), SIL Open Font License 1.1 (https://github.com/Omnibus-Type/Archivo).
+  Variable width and weight, latin and latin-ext woff2 from the `@fontsource-variable/archivo` 5.3.1 package in
+  `web/public/fonts/`, unmodified, licence text next to them.
 - **Roboto** by The Roboto Project Authors, SIL Open Font License 1.1 (https://github.com/googlefonts/roboto-classic).
   Latin 400 / 500 / 700 woff2 from the `@fontsource/roboto` 5.3.0 package in `web/public/fonts/`, unmodified, licence text
   alongside. Used only for the in-car navigation screen.
@@ -365,6 +368,7 @@ CC0 1.0 (no credit required; listed with thanks):
   - **Shelby GT500 (2012) - engine and exhaust sound (YouTube Zc3gxBIXnXU).opus** by LUNI Classic Cars (YouTube) (https://commons.wikimedia.org/wiki/File:Shelby_GT500_(2012)_-_engine_and_exhaust_sound_(YouTube_Zc3gxBIXnXU).opus), CC BY 3.0.
 
 ## Fonts (SIL Open Font License 1.1)
+- **Archivo** (`web/public/fonts/Archivo-*.woff2`, licence in `web/public/fonts/LICENSE-Archivo-OFL.txt`) by The Archivo Project Authors (Omnibus-Type), SIL OFL 1.1.
 - **Barlow & Barlow Condensed** (`web/public/fonts/Barlow*.woff2`) by Jeremy Tribby, SIL OFL 1.1.
 - **JetBrains Mono** (`web/public/fonts/JetBrainsMono-*.woff2`, licence in `web/public/fonts/LICENSE-JetBrainsMono-OFL.txt`) by JetBrains s.r.o., https://github.com/JetBrains/JetBrainsMono, SIL OFL 1.1.
 - **Roboto** (`web/public/fonts/roboto-*.woff2`, licence in `web/public/fonts/LICENSE-Roboto-OFL.txt`) by Christian Robertson / Google, SIL OFL 1.1.
