@@ -273,12 +273,45 @@ def kabuki_gate(k):                  # Kabukicho Ichibangai: the red neon street
 # ================================================================================================ columns, obelisks, statues
 def _hitr(k, r, h=6): k.hit(-r, r, -r, r, h)
 
-def obelisk(k, h=22.9, base=9.1, w=2.5, rgb=(.42, .24, .17), tip=GOLD, ped=GRANITE):     # Luxor Obelisk: 23 m red granite on a 9 m pedestal, gilded tip
+# simple outlines of common signs (x -.5..5, z 0..1): sun disc, reed leaf, mouth, water, bread, basket, bolt, house, bird, ankh, stool, feather
+_disc = [(.42 * math.cos(t), .5 + .42 * math.sin(t)) for t in np.linspace(0, 2 * PI, 9)[:-1]]
+_box = lambda x0, x1, z0, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+SIGNS = [[_disc], [[(-.06, 0), (.06, 0), (.2, .55), (.08, 1), (-.12, .6)]], [[(-.5, .5), (0, .34), (.5, .5), (0, .66)]],
+         [[(-.5 + i * .25, .42 + .16 * (i % 2)), (-.25 + i * .25, .58 - .16 * (i % 2)), (-.25 + i * .25, .7 - .16 * (i % 2)), (-.5 + i * .25, .54 + .16 * (i % 2))] for i in range(4)],
+         [[(-.3, .3), (.3, .3), (.2, .55), (0, .64), (-.2, .55)]], [[(-.5, .6), (-.3, .36), (.3, .36), (.5, .6)]], [_box(-.5, .5, .45, .55), _box(-.12, .12, .36, .64)],
+         [_box(-.45, .45, .7, .82), _box(-.45, -.33, .2, .7), _box(.33, .45, .2, .7)], [[(-.45, .3), (.05, .22), (.3, .62), (.12, .8), (-.05, .55)], _box(.0, .06, 0, .24), [(.12, .74), (.4, .78), (.3, .92), (.14, .92)]],
+         [_box(-.06, .06, 0, .55), _box(-.3, .3, .5, .6), [(-.05, .6), (.05, .6), (.2, .82), (0, 1), (-.2, .82)]], [_box(-.3, .3, .3, .75)], [[(-.05, 0), (.05, 0), (.22, .7), (.1, .96), (-.06, .9)]]]
+
+def inscription(k, z0, z1, w0, w1, rgb, cols=3, pitch=.78):
+    """columns of carved signs between ruled lines on the four faces of a tapering shaft (typical signs, not the monument's text)"""
+    if k.far: return
+    rng, n = np.random.default_rng(7), int((z1 - z0 - .8) / pitch)
+    for f in range(4):
+        def at(u, z):                                               # u = -1..1 across the face
+            r = (w0 + (w1 - w0) * (z - z0) / (z1 - z0)) / 2; a, b = u * r, -(r + .012)
+            for _ in range(f): a, b = -b, a
+            return (a, b, z)
+        put = lambda pts: [k.tri(at(*pts[0]), at(*pts[i]), at(*pts[i + 1]), rgb) for i in range(1, len(pts) - 1)]
+        cw = 1.8 / cols
+        for c in range(cols + 1):
+            u = -.9 + c * cw; put([(u - .012, z0 + .3), (u + .012, z0 + .3), (u + .012, z1 - .3), (u - .012, z1 - .3)])
+        for c in range(cols):
+            for i in range(n):
+                z = z0 + .5 + i * pitch; two = rng.random() < .4
+                for half in ((-.24, .24) if two else (0,)):
+                    s = SIGNS[rng.integers(len(SIGNS))]; m = -1 if c == cols - 1 else 1
+                    for poly in s:
+                        q = [(-.9 + (c + .5) * cw + (half + x * m * (.42 if two else .7)) * cw, z + y * pitch * (.62 if two else .84)) for x, y in poly]
+                        put(q if m > 0 else q[::-1])
+
+def obelisk(k, h=22.9, base=9.1, w=2.5, rgb=(.37, .27, .215), tip=GOLD, ped=GRANITE, signs=True):     # Luxor Obelisk: 23 m red granite on a 9 m pedestal, gilded tip
     k.steps(5.2, 1.2, 3, ped); k.stone(-2.6, 2.6, -2.6, 2.6, 1.2, 5.2, ped); k.stone(-1.9, 1.9, -1.9, 1.9, 5.2, base, ped); _hitr(k, 3.4)
-    k.box(-w / 2, w / 2, -w / 2, w / 2, base, base + h - 1.6, rgb, top=(w * .16, w * .16)); q = w * .34; k.box(-q, q, -q, q, base + h - 1.6, base + h, tip, LIT, top=(q - .02, q - .02))
+    k.box(-w / 2, w / 2, -w / 2, w / 2, base, base + h - 1.6, rgb, top=(w * .16, w * .16));
+    if signs: inscription(k, base, base + h - 1.6, w, w * .68, tuple(v * .5 for v in rgb))
+    q = w * .34; k.box(-q, q, -q, q, base + h - 1.6, base + h, tip, LIT, top=(q - .02, q - .02))
 
 def restauradores(k):                # Monumento aos Restauradores: 30 m obelisk, bronze Victory and Independence at its foot
-    k.steps(7, 1.5, 3, WHITE); obelisk(k, 21.5, 8.5, 2.6, WHITE, WHITE, WHITE); k.figure(0, -3.4, 5.2, 3.6, BRONZE, arm=1, wings=True); k.figure(0, 3.4, 5.2, 3.6, BRONZE, arm=1, wings=True)
+    k.steps(7, 1.5, 3, WHITE); obelisk(k, 21.5, 8.5, 2.6, WHITE, WHITE, WHITE, signs=False); k.figure(0, -3.4, 5.2, 3.6, BRONZE, arm=1, wings=True); k.figure(0, 3.4, 5.2, 3.6, BRONZE, arm=1, wings=True)
 
 def column(k, H=44.3, r=1.8, base=5.6, ped=7.0, rgb=(.13, .17, .12), code=COPPER, fig=3.8, prgb=None, steps=2, spiral=True, frgb=None, square=True):
     """triumphal column: stepped base, pedestal, shaft with a spiral band, capital, figure; H = to the top of the figure"""
