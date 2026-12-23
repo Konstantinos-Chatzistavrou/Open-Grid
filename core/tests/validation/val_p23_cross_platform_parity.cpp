@@ -1,7 +1,7 @@
 // Apache-2.0 — PR-P23 Unified UE 5.8 <-> WebGPU Cross-Platform Parity Suite:
 //   Verifies that every shared system works across BOTH Unreal Engine 5.8 (ue5_plugin/) and WebGPU (web/):
 //     1. Tactical Police Pursuit AI (rs::TacticalCopSystem) Free-Roam exclusion invariant & UE5 coordinate parity
-//     2. UE 5.8 cross-platform subsystems (UOpenGridOnlineSubsystem, UOpenGridPoliceSubsystem, UOpenGridRadioSubsystem)
+//     2. UE 5.8 cross-platform subsystems (UOpenGridCloudSubsystem, UOpenGridPoliceSubsystem, UOpenGridRadioSubsystem)
 //        + HTTP/Json Build.cs wiring + modular showroom panel controls on UOpenGridVehicleComponent
 //     3. WebGPU <-> UE 5.8 cockpit immersion parity (web/wasm/bridge.cpp rs_cockpit_immersion + windshieldRain.ts)
 //     4. Shared runtime catalogs (data/radio.json & data/dialogue/spotter_and_crew.json) readable by both targets
@@ -50,15 +50,15 @@ RS_VAL_TEST(validation_p23_cross_platform_parity) {
     // 2. Verify all 3 new UE 5.8 cross-platform subsystems + HTTP/Json Build.cs + Showroom panel controls
     const fs::path ue_pub = repo / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Public";
     const fs::path ue_prv = repo / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Private";
-    check("UE 5.8 UOpenGridOnlineSubsystem (shared Cloudflare Workers/D1 backend) exists",
-          fs::exists(ue_pub / "OpenGridOnlineSubsystem.h") && fs::exists(ue_prv / "OpenGridOnlineSubsystem.cpp"));
+    check("UE 5.8 UOpenGridCloudSubsystem (shared Cloudflare Workers/D1 backend) exists",
+          fs::exists(ue_pub / "OpenGridCloudSubsystem.h") && fs::exists(ue_prv / "OpenGridCloudSubsystem.cpp"));
     check("UE 5.8 UOpenGridPoliceSubsystem (wrapping core/include/rs/cops.hpp) exists",
           fs::exists(ue_pub / "OpenGridPoliceSubsystem.h") && fs::exists(ue_prv / "OpenGridPoliceSubsystem.cpp"));
     check("UE 5.8 UOpenGridRadioSubsystem (shared radio.json + rs::CrewChiefEngine) exists",
           fs::exists(ue_pub / "OpenGridRadioSubsystem.h") && fs::exists(ue_prv / "OpenGridRadioSubsystem.cpp"));
 
     const std::string build_cs = slurp(repo / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/OpenGridPhysics.Build.cs");
-    check("OpenGridPhysics.Build.cs links HTTP, Json & JsonUtilities for UOpenGridOnlineSubsystem",
+    check("OpenGridPhysics.Build.cs links HTTP, Json & JsonUtilities for UOpenGridCloudSubsystem",
           build_cs.find("\"HTTP\"") != std::string::npos && build_cs.find("\"Json\"") != std::string::npos);
 
     const std::string veh_h = slurp(ue_pub / "OpenGridVehicleComponent.h");
