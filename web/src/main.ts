@@ -14,7 +14,7 @@ import { CarProbe } from './fx/carProbe';
 import { nightEnvTexture } from './fx/nightEnv';
 import { KitSky, kitHdriOn } from './fx/kitHdri';
 import { kitMaterialsOn, setKitMaterialsEnabled } from './fx/kitMaterials';
-import { ForzaVfxController, type ForzaVfxFrameInput } from './fx/forzaVfx';
+import { VehicleVfxController, type VehicleVfxFrameInput } from './fx/vehicleVfx';
 import { Garage } from './scene/garage';
 import { GarageVisitors } from './scene/garageVisitors';
 import {
@@ -100,7 +100,7 @@ import { CityTraffic } from './cityTraffic';
 import { CityPeople } from './cityPeople';
 import { RoadGraph, drivesOnLeft } from './roadGraph';
 import { TIERS, tierFor } from './tiers';
-import { AUCTION_LOTS, ENGINE_SWAPS, applyNightRunnersToPhysics, engineOf, loadNightRunners, saveNightRunners, stanceOf, tickEngineAndNos } from './nightRunners';
+import { AUCTION_LOTS, ENGINE_SWAPS, applyStreetTuningToPhysics, engineOf, loadStreetTuning, saveStreetTuning, stanceOf, tickEngineAndNos } from './streetTuning';
 import { PARTY_BONUS_MUL, advanceChallenge, loadRetention, saveRetention, triggerPrestigeReset } from './retention';
 import { VoiceChat } from './voice';
 import { RadioComms, FREE_ROAM_RADIO_RANGE_M } from './radioComms';
@@ -442,7 +442,7 @@ async function main() {
   const a11y = loadAccessibility();
   applyAccessibility(a11y);
   const maint = loadMaintenance();
-  const nr = loadNightRunners();
+  const nr = loadStreetTuning();
   const ret = loadRetention();
   const worldClock = new WorldClock();
   { const w = params.get('weather'); if (w === 'dry' || w === 'rain') worldClock.setWeather(w); }   // screenshots: a fixed sky
@@ -486,7 +486,7 @@ async function main() {
   let activeAcademyId = '';
   const penalties = new PenaltyTracker();
   const coreJson = () => specClass ? JSON.stringify(physics[sel.car])
-    : JSON.stringify(applyNightRunnersToPhysics(applyMods(physics[sel.car], modsOf(sel)), engineOf(nr, sel.car), stanceOf(nr, sel.car)));
+    : JSON.stringify(applyStreetTuningToPhysics(applyMods(physics[sel.car], modsOf(sel)), engineOf(nr, sel.car), stanceOf(nr, sel.car)));
   const carKey = () => specClass ? `${sel.car}|spec` : `${sel.car}|${JSON.stringify(modsOf(sel))}|${JSON.stringify(stanceOf(nr, sel.car))}|${engineOf(nr, sel.car).turbo}|${engineOf(nr, sel.car).manifold}|${engineOf(nr, sel.car).swap}`;
   const turboStageOf = () => {
     if (specClass) return 0;
@@ -603,7 +603,7 @@ async function main() {
   const screenNone = () => menu.screen === 'none';
   // Forza Horizon 6 Real-Time VFX Director: 4-wheel tyre smoke, wet-road rooster-tail spray, bouncing titanium sparks,
   // high-speed rain streaks, physical 4-wheel brake rotor thermals, and curb/landing suspension thump detector.
-  const forzaVfx = new ForzaVfxController(scene, { particles: webgpu, lowPower: isTouch || potato });
+  const vehicleVfx = new VehicleVfxController(scene, { particles: webgpu, lowPower: isTouch || potato });
   const forzaWheelRadii: [number, number, number, number] = [0.34, 0.34, 0.34, 0.34];
   const syncForzaWheelRadii = () => {
     for (let i = 0; i < 4; i++) forzaWheelRadii[i] = visual.wheel(i)?.radius || 0.34;
@@ -851,7 +851,7 @@ async function main() {
   let freeRoamM = 0;      // metres driven in free roam this session (paid on leaving)
   toToggles(assistSet, input.assists);
   input.onAssistKey = () => { fromToggles(assistSet, input.assists); toToggles(assistSet, input.assists); saveAssists(assistSet); };
-  const forzaInput: ForzaVfxFrameInput = {
+  const vfxInput: VehicleVfxFrameInput = {
     dt: 0,
     active: false,
     out: car.out,
@@ -872,7 +872,7 @@ async function main() {
       const sy = lp && (lp[0] !== 0 || lp[1] !== 0 || lp[2] !== 0) ? lp[1] : pos.y;
       const sz = lp && (lp[0] !== 0 || lp[1] !== 0 || lp[2] !== 0) ? lp[2] : pos.z;
       const sparkInt = Math.min(1.5, 0.45 + kj * 0.045);
-      forzaVfx.emitSparks(sx, sy, sz, visual.velocity.x, visual.velocity.y, visual.velocity.z, 8 + kj * 0.85, sparkInt, pos.y - visual.cg.y);
+      vehicleVfx.emitSparks(sx, sy, sz, visual.velocity.x, visual.velocity.y, visual.velocity.z, 8 + kj * 0.85, sparkInt, pos.y - visual.cg.y);
     }
     if (state === 'race' && kj > 3) raceImpacts++;
     if (state === 'race' && ranked && kj > 4.5 && performance.now() - lastIncidentAt > 2500) {
@@ -982,7 +982,7 @@ async function main() {
   };
   const resetCar = () => {
     car.body.setEnabled(true);   // paused while spectating (the city streams around the watched car then)
-    spawn(); core.repair(); physWorker?.repair(); damage.repair(); forzaVfx.reset(true); input.hold = true; settledShowroom = 0;
+    spawn(); core.repair(); physWorker?.repair(); damage.repair(); vehicleVfx.reset(true); input.hold = true; settledShowroom = 0;
     syncPose();
     ai.reset();
     race = new CoreRace(routeJson, raceLaps());
@@ -1012,7 +1012,7 @@ async function main() {
     car.place(p, Math.atan2(Math.cos(q.heading), -Math.sin(q.heading)));
     car.settle();
     ranked?.reset();
-    core.repair(); physWorker?.repair(); damage.repair(); forzaVfx.reset(false); input.hold = true;
+    core.repair(); physWorker?.repair(); damage.repair(); vehicleVfx.reset(false); input.hold = true;
     syncPose();
     remote?.kick();
   };
@@ -1397,7 +1397,7 @@ async function main() {
       nyc?.breaches.warmup(true, pos);
       damage.warmup(true);
       visual.warmup(true);
-      forzaVfx.warmup(true);
+      vehicleVfx.warmup(true);
       visual.update(pos, quat, car.out);
       if (ai.cars.length && !potato) {
         ai.stage(pos.clone().setY(pos.y - core.info.cgHeight - 0.05), startYaw);
@@ -1433,7 +1433,7 @@ async function main() {
       nyc?.endWarm();
       damage.warmup(false);
       visual.warmup(false);
-      forzaVfx.warmup(false);
+      vehicleVfx.warmup(false);
       city.update(camera, true);
       if (webgpu) await (renderer.backend as unknown as { device: GPUDevice }).device.queue.onSubmittedWorkDone();
       worldLoaded = true;
@@ -1651,7 +1651,7 @@ async function main() {
     if (!document.hidden) { frameTimes.length = 0; if (tuning) winStart = performance.now() + 1000; prev = performance.now(); }
   });
   let frameNo = 0;
-  g.__game = { city, nyc, ai, visual, audio, rig, damage, forzaVfx, trace, input, renderer, camera, scene, post, THREE, grade: GRADE, heat, setHeat, cops, worldClock, setGroundWetness, stats: () => frameStats(scene, renderer), texStats: () => sceneTextureStats(scene, 0),
+  g.__game = { city, nyc, ai, visual, audio, rig, damage, vehicleVfx, trace, input, renderer, camera, scene, post, THREE, grade: GRADE, heat, setHeat, cops, worldClock, setGroundWetness, stats: () => frameStats(scene, renderer), texStats: () => sceneTextureStats(scene, 0),
     get car() { return car; }, get core() { return core; }, get state() { return state; }, ticksNow: () => ticks, routeSamples: route.samples, menu: () => menu, sel,
     get party() { return party; }, get remote() { return remote; }, streetProps, obstacles, standings: () => standings(), get lap() { return lap; },
     setPreset: (name: PresetName) => { setPreset(PRESET_ORDER.indexOf(name)); setExtra(); },
@@ -2202,7 +2202,7 @@ async function main() {
       menu.render();
     },
     nrChanged: () => {
-      saveNightRunners(nr);
+      saveStreetTuning(nr);
       const st = stanceOf(nr, sel.car);
       visual.setStance(st.camberFront, st.camberRear);
       syncAudioEngine();
@@ -2219,7 +2219,7 @@ async function main() {
       eng.health = lot.startHealth;
       eng.mileageKm = lot.mileageKm;
       eng.tags = [...lot.tags];
-      saveNightRunners(nr);
+      saveStreetTuning(nr);
       recordRaceDamage(maint, lot.carId, lot.startDamage, false);
       sel.car = lot.carId;
       saveSelection(sel);
@@ -3760,7 +3760,7 @@ async function main() {
     loader.hide();
     if (freeRoamM > 50 && sel.mode === 'free') sp.earn(freeRoamM / 1000 * FREE_ROAM_XP_PER_KM, `free roam · ${(freeRoamM / 1000).toFixed(1)} km`);
     freeRoamM = 0;
-    saveNightRunners(nr);
+    saveStreetTuning(nr);
     ranked?.close(); ranked = null;
     if (remote) party?.sendGone();
     remote?.clear(); remote = null;
@@ -3821,7 +3821,7 @@ async function main() {
         towFeeXp = towFeeOf(true, insured).xp;
       }
     }
-    saveNightRunners(nr);
+    saveStreetTuning(nr);
     setState('results');
     audio.muted = true;
     if (raceLaps() > 0 && !myDnf) audio.triggerFinishSwell();
@@ -4079,14 +4079,14 @@ async function main() {
     if (!mine) { obstacles?.release(h.pole); return; }
     core.contact(h.point, h.impulse, ++contactId);
     audio.impact(Math.max(15, h.impulse / 400), false, 'pole');
-    forzaVfx.emitSparks(h.point.x, h.point.y, h.point.z, visual.velocity.x, visual.velocity.y, visual.velocity.z, 16, 1.15, pos.y - visual.cg.y);
+    vehicleVfx.emitSparks(h.point.x, h.point.y, h.point.z, visual.velocity.x, visual.velocity.y, visual.velocity.z, 16, 1.15, pos.y - visual.cg.y);
     party?.sendPole(h.pole.x, h.pole.y, h.vx, h.vz);
   };
   /** We broke through a building wall: the front takes the energy the car lost; the party sees the hole. */
   const wallHit = (w: WallHit) => {
     core.contact(w.point, w.impulse, ++contactId);
     audio.impact(Math.max(60, (w.impulse * w.impulse) / (2 * core.info.mass) / 1000), w.storefront, 'wall');
-    forzaVfx.emitSparks(w.point.x, w.point.y, w.point.z, visual.velocity.x, visual.velocity.y, visual.velocity.z, 24, 1.35, pos.y - visual.cg.y);
+    vehicleVfx.emitSparks(w.point.x, w.point.y, w.point.z, visual.velocity.x, visual.velocity.y, visual.velocity.z, 24, 1.35, pos.y - visual.cg.y);
     party?.sendBreach(w.spec);
   };
   // Wire falling pole & heavy collapsing building rubble impacts to localized car denting, chassis damage, suspension jolt & audio.
@@ -4096,7 +4096,7 @@ async function main() {
       streetProps.onLand = (x, y, z, energy) => {
         core.contact({ x, y, z }, Math.sqrt(2 * core.info.mass * energy), ++contactId);
         damage.dentFromWorld(new THREE.Vector3(x, y, z), new THREE.Vector3(0, -1, 0), energy, true);
-        forzaVfx.emitSparks(x, y, z, visual.velocity.x, 1.5, visual.velocity.z, 14, 1.0, pos.y - visual.cg.y);
+        vehicleVfx.emitSparks(x, y, z, visual.velocity.x, 1.5, visual.velocity.z, 14, 1.0, pos.y - visual.cg.y);
         audio.impact(Math.max(10, energy / 1000), true, 'pole');
       };
     }
@@ -4109,7 +4109,7 @@ async function main() {
         if (car?.body && car.body.isEnabled()) {
           car.body.applyImpulseAtPoint({ x: 0, y: -Math.min(1800, hit.massKg * 9.5), z: 0 }, hit.point, true);
         }
-        forzaVfx.emitSparks(hit.point.x, hit.point.y, hit.point.z, visual.velocity.x, 1.2, visual.velocity.z, 16, 1.1, pos.y - visual.cg.y);
+        vehicleVfx.emitSparks(hit.point.x, hit.point.y, hit.point.z, visual.velocity.x, 1.2, visual.velocity.z, 16, 1.1, pos.y - visual.cg.y);
         const kj = Math.max(14, hit.energyJ / 450);
         audio.impact(kj, hit.glass, 'wall');
         audio.suspensionThump(Math.min(1, 0.35 + hit.massKg * 0.004));
@@ -4416,7 +4416,7 @@ async function main() {
     if (vmaxKey !== cachedVmaxKey) {
       cachedVmaxKey = vmaxKey;
       const curCarPhys = physics[sel.car];
-      const modPhys = curCarPhys ? applyNightRunnersToPhysics(applyMods(curCarPhys, curMod), curEng, stanceOf(nr, sel.car)) : null;
+      const modPhys = curCarPhys ? applyStreetTuningToPhysics(applyMods(curCarPhys, curMod), curEng, stanceOf(nr, sel.car)) : null;
       cachedPlayerMaxKmh = modPhys
         ? (statsOf(modPhys).vmax || CAR_VMAX_KMH[sel.car] || 295)
         : (CAR_VMAX_KMH[sel.car] || 295);
@@ -4563,15 +4563,15 @@ async function main() {
       } else visual.update(pos, quat, car.out, prevPos, prevQuat);   // car.out was computed from the pose BEFORE the last step
       // Forza Horizon 6 Real-Time VFX: 4-wheel brake thermals, 4-wheel drift/lockup smoke, wet rooster-tail spray,
       // titanium sparks, high-speed rain streaks, and suspension curb/landing thump detection (zero allocations).
-      forzaInput.dt = live ? (simDt > 0 ? simDt : frame) : frame;
-      forzaInput.active = live && state === 'race' && !inGarage;
-      forzaInput.out = car.out;
-      forzaInput.carVel = visual.velocity;
-      forzaInput.roadWetness = worldClock.wetness;
-      forzaInput.asphaltSurfaceId = core.info.surfaces.asphalt;
-      forzaInput.handbrake = state === 'race' ? input.raw.handbrake : 0;
-      forzaVfx.update(forzaInput);
-      visual.setBrakeGlow(forzaVfx.rotorTempC);
+      vfxInput.dt = live ? (simDt > 0 ? simDt : frame) : frame;
+      vfxInput.active = live && state === 'race' && !inGarage;
+      vfxInput.out = car.out;
+      vfxInput.carVel = visual.velocity;
+      vfxInput.roadWetness = worldClock.wetness;
+      vfxInput.asphaltSurfaceId = core.info.surfaces.asphalt;
+      vfxInput.handbrake = state === 'race' ? input.raw.handbrake : 0;
+      vehicleVfx.update(vfxInput);
+      visual.setBrakeGlow(vehicleVfx.rotorTempC);
       if (splitActive && p2Visual && p2Car) {
         p2Visual.update(p2Pos, p2Quat, p2Car.out, p2PrevPos, p2PrevQuat);
         p2Visual.setExhaustFlame(p2Car.nosThrustN > 0 ? 1.25 : 0, p2Car.nosThrustN > 0, worldClock.wetness);
@@ -4606,9 +4606,9 @@ async function main() {
     if (driving()) {
       if (audio.garageEngineOn) { audio.stopGarageEngine(); menu.garageEngineOn = false; }
       audio.update(car.out, car.out[OUT.speed]);
-      audio.updateBrakes(car.out[OUT.brake] || 0, Math.abs(car.out[OUT.speed] || 0), forzaVfx.peakRotorTempC);
-      if (state === 'race' && forzaVfx.suspensionThump > 0.05) {
-        audio.suspensionThump(forzaVfx.suspensionThump);
+      audio.updateBrakes(car.out[OUT.brake] || 0, Math.abs(car.out[OUT.speed] || 0), vehicleVfx.peakRotorTempC);
+      if (state === 'race' && vehicleVfx.suspensionThump > 0.05) {
+        audio.suspensionThump(vehicleVfx.suspensionThump);
       }
     } else if (state === 'garage' && dyno.active) {
       audio.update(core.buf, core.buf[OUT.speed]);   // the dyno run, heard like the road
@@ -4800,7 +4800,7 @@ async function main() {
         const nosKey = input.isKeyDown('KeyX');
         const rpmNow = car.out[OUT.rpm] || 800;
         const nrTick = tickEngineAndNos(eng, frame, rpmNow, core.info.redline, Math.abs(car.out[OUT.speed]), nosKey);
-        if (now - lastNrSaveAt > 5000) { lastNrSaveAt = now; saveNightRunners(nr); }
+        if (now - lastNrSaveAt > 5000) { lastNrSaveAt = now; saveStreetTuning(nr); }
         car.nosThrustN = nrTick.nosThrustN;
         const shiftPop = (car.out[OUT.shiftCut] || 0) > 0.5 || (car.out[OUT.bovVenting] || 0) > 0.5;
         const audioFlame = audio.drivingFlameLevel;
@@ -5003,7 +5003,7 @@ async function main() {
         audio.impact(Math.max(12, impulse * 0.18), kind === 'shop' || kind === 'wall', kind);
         if (impulse > 40) {
           const sInt = Math.min(1.4, 0.35 + impulse / 4200);
-          forzaVfx.emitSparks(pos.x, pos.y - 0.15, pos.z, lv.x, lv.y + 0.8, lv.z, 6 + sInt * 10, sInt, pos.y - visual.cg.y);
+          vehicleVfx.emitSparks(pos.x, pos.y - 0.15, pos.z, lv.x, lv.y + 0.8, lv.z, 6 + sInt * 10, sInt, pos.y - visual.cg.y);
         }
         // Wrecking during a Cop Race Event raises Heat (never in Free Roam!).
         if (copsActiveNow() && impulse > 5000 && Date.now() - heat.lastGain > 20_000) bumpHeat(1);

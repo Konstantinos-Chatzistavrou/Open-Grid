@@ -212,9 +212,41 @@ void TacticalCopSystem::spawn_pursuit(const Route& route, const CopTargetState& 
         u1.speed_ms + 4.0,
         u1.corner_grip_factor);
 
-    closest_distance_m_ = length(u0.position - eff.position);
-    if (u1.active) {
-        closest_distance_m_ = std::min(closest_distance_m_, length(u1.position - eff.position));
+    // Unit 2: Box-In Pin Wing (Heat >= 3 — closes front-quarter escape lane)
+    CopUnit& u2 = units_[2];
+    u2 = CopUnit{};
+    u2.role = CopRole::BoxIn;
+    u2.active = (heat_level_ >= 3);
+    u2.preferred_side = pit_side;
+    u2.route_s = route.wrap(eff.route_s - 12.5);
+    u2.lateral_m = clamp(eff.lateral_m + 2.35 * static_cast<double>(u2.preferred_side), -3.8, 3.8);
+    u2.speed_ms = std::max(14.0, eff.speed_ms + 2.5);
+    const RouteSample smp2 = route.at(u2.route_s);
+    u2.corner_grip_factor = compute_corner_grip_factor(std::fabs(smp2.curvature), u2.speed_ms);
+    u2.position = smp2.p + route.left(u2.route_s) * u2.lateral_m;
+    u2.orientation = Quat::from_axis_angle({0.0, 0.0, 1.0}, smp2.heading);
+    u2.velocity = route.tangent(u2.route_s) * u2.speed_ms;
+    u2.aim_point_world = compute_flank_aim_point(eff, u2.preferred_side);
+
+    // Unit 3: Shortcut Scout / Rolling Roadblock Leader (Heat >= 4 — intercepts front nose)
+    CopUnit& u3 = units_[3];
+    u3 = CopUnit{};
+    u3.role = CopRole::ShortcutScout;
+    u3.active = (heat_level_ >= 4);
+    u3.preferred_side = -pit_side;
+    u3.route_s = route.wrap(eff.route_s - 19.0);
+    u3.lateral_m = clamp(eff.lateral_m + 2.5 * static_cast<double>(u3.preferred_side), -3.8, 3.8);
+    u3.speed_ms = std::max(16.0, eff.speed_ms + 3.0);
+    const RouteSample smp3 = route.at(u3.route_s);
+    u3.corner_grip_factor = compute_corner_grip_factor(std::fabs(smp3.curvature), u3.speed_ms);
+    u3.position = smp3.p + route.left(u3.route_s) * u3.lateral_m;
+    u3.orientation = Quat::from_axis_angle({0.0, 0.0, 1.0}, smp3.heading);
+    u3.velocity = route.tangent(u3.route_s) * u3.speed_ms;
+    u3.aim_point_world = eff.position + route.tangent(eff.route_s) * 6.5;
+
+    closest_distance_m_ = 1e9;
+    for (const CopUnit& u : units_) {
+        if (u.active) closest_distance_m_ = std::min(closest_distance_m_, length(u.position - eff.position));
     }
 }
 
@@ -309,16 +341,19 @@ void TacticalCopSystem::spawn_pursuit_behind(const Route& route, const CopTarget
     roadblock_ = RoadblockBarricade{};
 
     const int pit_side = (eff.lateral_m >= 0.0) ? -1 : 1;
-    const double offsets[2] = { -kBehindSpawnLeadM, -kBehindSpawnTrailM };
+    const double offsets[kMaxUnits] = { -kBehindSpawnLeadM, -kBehindSpawnTrailM, -kBehindSpawnTrailM - 16.0, -kBehindSpawnTrailM - 32.0 };
+    const CopRole roles[kMaxUnits] = { CopRole::Pit, CopRole::Flank, CopRole::BoxIn, CopRole::ShortcutScout };
+    const int min_heat[kMaxUnits] = { 1, 2, 3, 4 };
 
-    for (std::size_t i = 0; i < 2; ++i) {
+    closest_distance_m_ = 1e9;
+    for (std::size_t i = 0; i < kMaxUnits; ++i) {
         CopUnit& u = units_[i];
         u = CopUnit{};
-        u.role = (i == 0) ? CopRole::Pit : CopRole::Flank;
-        u.active = (i == 0) || (heat_level_ >= 2);
-        u.preferred_side = (i == 0) ? pit_side : -pit_side;
+        u.role = roles[i];
+        u.active = (heat_level_ >= min_heat[i]);
+        u.preferred_side = (i % 2 == 0) ? pit_side : -pit_side;
         u.route_s = route.wrap(eff.route_s + offsets[i]);
-        u.lateral_m = clamp(eff.lateral_m + 0.9 * static_cast<double>(u.preferred_side), -3.5, 3.5);
+        u.lateral_m = clamp(eff.lateral_m + (1.1 + 0.35 * static_cast<double>(i)) * static_cast<double>(u.preferred_side), -3.5, 3.5);
         u.speed_ms = std::max(18.0, eff.speed_ms * 1.05);
         const RouteSample smp = route.at(u.route_s);
         u.corner_grip_factor = compute_corner_grip_factor(std::fabs(smp.curvature), u.speed_ms);
@@ -333,11 +368,7 @@ void TacticalCopSystem::spawn_pursuit_behind(const Route& route, const CopTarget
             u.aim_point_world,
             u.speed_ms + 3.0,
             u.corner_grip_factor);
-    }
-
-    closest_distance_m_ = length(units_[0].position - eff.position);
-    if (units_[1].active) {
-        closest_distance_m_ = std::min(closest_distance_m_, length(units_[1].position - eff.position));
+        if (u.active) closest_distance_m_ = std::min(closest_distance_m_, length(u.position - eff.position));
     }
 }
 
@@ -554,13 +585,19 @@ void TacticalCopSystem::update(const Route& route,
 
     const CopTargetState eff = resolve_target_on_route(route, target);
     heat_level_ = std::max(1, std::min(5, heat_level));
-    if (heat_level_ >= 2 && !units_[1].active) {
-        units_[1].active = true;
-        units_[1].role = CopRole::Flank;
-        units_[1].preferred_side = -units_[0].preferred_side;
-        units_[1].route_s = route.wrap(eff.route_s - 6.0);
-        units_[1].lateral_m = eff.lateral_m + kFlankLateralOffsetM * static_cast<double>(units_[1].preferred_side);
-        units_[1].speed_ms = std::max(12.0, eff.speed_ms);
+    const CopRole heat_roles[kMaxUnits] = { CopRole::Pit, CopRole::Flank, CopRole::BoxIn, CopRole::ShortcutScout };
+    const double heat_spawn_s[kMaxUnits] = { -3.2, -6.0, -12.0, -18.5 };
+    for (std::size_t i = 1; i < kMaxUnits; ++i) {
+        const int need_heat = static_cast<int>(i) + 1;
+        if (heat_level_ >= need_heat && !units_[i].active) {
+            units_[i] = CopUnit{};
+            units_[i].active = true;
+            units_[i].role = heat_roles[i];
+            units_[i].preferred_side = (i % 2 == 1) ? -units_[0].preferred_side : units_[0].preferred_side;
+            units_[i].route_s = route.wrap(eff.route_s + heat_spawn_s[i]);
+            units_[i].lateral_m = clamp(eff.lateral_m + (2.15 + 0.3 * static_cast<double>(i)) * static_cast<double>(units_[i].preferred_side), -3.8, 3.8);
+            units_[i].speed_ms = std::max(14.0, eff.speed_ms);
+        }
     }
 
     const double top_speed_ms = 55.0 + static_cast<double>(heat_level_ - 1) * 3.5;
@@ -583,13 +620,31 @@ void TacticalCopSystem::update(const Route& route,
                 u.preferred_side = 1;
             }
             u.aim_point_world = compute_pit_aim_point(eff, u.preferred_side);
-        } else {
+        } else if (u.role == CopRole::Flank) {
             u.preferred_side = -units_[0].preferred_side;
             u.aim_point_world = compute_flank_aim_point(eff, u.preferred_side);
+        } else if (u.role == CopRole::BoxIn) {
+            u.preferred_side = units_[0].preferred_side;
+            u.aim_point_world = compute_flank_aim_point(eff, u.preferred_side) + route.tangent(eff.route_s) * 2.2;
+        } else {
+            // ShortcutScout / Rolling Roadblock: runs ahead of suspect to box nose when target slows or holds rolling screen
+            u.preferred_side = -units_[0].preferred_side;
+            u.aim_point_world = eff.position + route.tangent(eff.route_s) * 7.0;
         }
 
         const RouteSample pre_sample = route.at(u.route_s);
-        u.corner_grip_factor = compute_corner_grip_factor(std::fabs(pre_sample.curvature), std::max(u.speed_ms, eff.speed_ms));
+        // Honest brake-rotor & tyre thermal fade on heavy pursuit cruisers during extended chases
+        const double lat_g = (u.speed_ms * u.speed_ms * std::fabs(pre_sample.curvature)) / kGravity;
+        const double tyre_heat_rate = std::max(0.0, lat_g - 0.55) * 18.0;
+        const double tyre_cool_rate = (u.tyre_temp_c - 65.0) * (0.04 + 0.002 * u.speed_ms);
+        u.tyre_temp_c = clamp(u.tyre_temp_c + (tyre_heat_rate - tyre_cool_rate) * dt, 45.0, 145.0);
+        const double brake_cool_rate = (u.brake_temp_c - 95.0) * (0.025 + 0.004 * u.speed_ms);
+        u.brake_temp_c = clamp(u.brake_temp_c - brake_cool_rate * dt, 70.0, 920.0);
+        const double brake_fade = (u.brake_temp_c > 620.0) ? clamp(1.0 - (u.brake_temp_c - 620.0) / 1400.0, 0.80, 1.0) : 1.0;
+        const double tyre_fade = (u.tyre_temp_c > 115.0) ? clamp(1.0 - (u.tyre_temp_c - 115.0) / 160.0, 0.82, 1.0) : 1.0;
+        u.thermal_fade_factor = clamp(brake_fade * tyre_fade, 0.78, 1.0);
+        u.corner_grip_factor = compute_corner_grip_factor(std::fabs(pre_sample.curvature), std::max(u.speed_ms, eff.speed_ms)) *
+                               u.thermal_fade_factor;
 
         const double pre_dist = length(u.position - eff.position);
         double desired_speed = eff.speed_ms;
@@ -608,9 +663,14 @@ void TacticalCopSystem::update(const Route& route,
             u.speed_ms = eff.speed_ms;
             desired_speed = eff.speed_ms;
         } else {
-            const double want_s_offset = (u.role == CopRole::Pit)
-                                             ? ((u.pit_cooldown_s <= 0.0) ? -kPitRearOffsetM : -4.2)
-                                             : kFlankAheadOffsetM;
+            double want_s_offset = kFlankAheadOffsetM;
+            if (u.role == CopRole::Pit) {
+                want_s_offset = (u.pit_cooldown_s <= 0.0) ? -kPitRearOffsetM : -4.2;
+            } else if (u.role == CopRole::BoxIn) {
+                want_s_offset = (eff.speed_ms < 22.0) ? 2.4 : -7.5;
+            } else if (u.role == CopRole::ShortcutScout) {
+                want_s_offset = (eff.speed_ms < 26.0) ? 6.8 : 9.5;
+            }
             const double target_slot_s = route.wrap(eff.route_s + want_s_offset);
             const double ds = route.delta(u.route_s, target_slot_s);
             double look_curv = std::fabs(pre_sample.curvature);
@@ -623,13 +683,24 @@ void TacticalCopSystem::update(const Route& route,
             const double raw_want_speed = clamp(eff.speed_ms + ds * 1.45, 0.0, top_speed_ms * u.corner_grip_factor);
             desired_speed = std::min(raw_want_speed, corner_cap);
 
-            const double accel_rate = (desired_speed >= u.speed_ms) ? (4.8 * u.corner_grip_factor) : 7.8;
+            const double prev_speed = u.speed_ms;
+            const double accel_rate = (desired_speed >= u.speed_ms) ? (4.8 * u.corner_grip_factor) : (7.8 * u.thermal_fade_factor);
             u.speed_ms += (desired_speed - u.speed_ms) * std::min(1.0, dt * accel_rate);
+            const double decel = std::max(0.0, (prev_speed - u.speed_ms) / std::max(dt, 1e-4));
+            if (decel > 1.5) {
+                // Kinetic energy converted into rotor heat during hard braking
+                u.brake_temp_c = clamp(u.brake_temp_c + decel * u.speed_ms * 0.42 * dt, 70.0, 920.0);
+            }
             u.route_s = route.wrap(u.route_s + u.speed_ms * dt);
 
-            const double base_lat = (u.role == CopRole::Pit)
-                                        ? (kPitLateralOffsetM * static_cast<double>(u.preferred_side))
-                                        : (kFlankLateralOffsetM * static_cast<double>(u.preferred_side));
+            double base_lat = kFlankLateralOffsetM * static_cast<double>(u.preferred_side);
+            if (u.role == CopRole::Pit) {
+                base_lat = kPitLateralOffsetM * static_cast<double>(u.preferred_side);
+            } else if (u.role == CopRole::BoxIn) {
+                base_lat = 2.45 * static_cast<double>(u.preferred_side);
+            } else if (u.role == CopRole::ShortcutScout) {
+                base_lat = (eff.speed_ms < 22.0) ? 0.0 : (2.75 * static_cast<double>(u.preferred_side));
+            }
             const double understeer_push = (1.0 - u.corner_grip_factor) * (-sign(pre_sample.curvature)) * 1.8;
             double want_lat = clamp(eff.lateral_m + base_lat + understeer_push,
                                     -(pre_sample.width_right - 1.15),
@@ -703,13 +774,70 @@ void TacticalCopSystem::update(const Route& route,
     }
 }
 
+int TacticalCopSystem::active_unit_count() const {
+    int n = 0;
+    for (const CopUnit& u : units_) {
+        if (u.active && !u.crashed) ++n;
+    }
+    return n;
+}
+
+PoliceInterceptPlan TacticalCopSystem::compute_grid_intercept(const Route& route,
+                                                              const CopTargetState& target,
+                                                              const Vec3& scout_pos_world,
+                                                              double horizon_s) {
+    PoliceInterceptPlan plan{};
+    if (route.samples().empty()) return plan;
+    const double h_s = clamp(horizon_s, 2.0, 25.0);
+    const CopTargetState eff = resolve_target_on_route(route, target);
+
+    // March suspect forward along route accounting for cornering speed limits
+    double s = eff.route_s;
+    double v = std::max(12.0, eff.speed_ms);
+    double route_dist = 0.0;
+    constexpr int kSteps = 12;
+    const double dt = h_s / static_cast<double>(kSteps);
+    for (int i = 0; i < kSteps; ++i) {
+        const RouteSample smp = route.at(s);
+        const double curv = std::fabs(smp.curvature);
+        const double v_corner = (curv > 0.004) ? std::sqrt(1.15 * kGravity / curv) : 65.0;
+        const double v_step = std::min(v, v_corner);
+        route_dist += v_step * dt;
+        s = route.wrap(s + v_step * dt);
+    }
+
+    const RouteSample end_smp = route.at(s);
+    const Vec3 tan_end = route.tangent(s);
+    const Vec3 lft_end = route.left(s);
+
+    plan.valid = true;
+    plan.intercept_route_s = s;
+    plan.intercept_pos_world = end_smp.p;
+    plan.intercept_pos_ue5 = rs::ue5::pos_to_ue(end_smp.p);
+    plan.route_distance_m = route_dist;
+    plan.chord_shortcut_m = length(end_smp.p - scout_pos_world);
+    plan.shortcut_savings_m = std::max(0.0, plan.route_distance_m - plan.chord_shortcut_m);
+    plan.estimated_eta_s = plan.chord_shortcut_m / std::max(15.0, std::min(56.0, v * 1.10));
+
+    // 4-Unit Coordinated Rolling Box-In Slots around the predicted intercept point (strictly >= 2.6 m lateral sep)
+    const double lat_lim_l = std::max(1.5, end_smp.width_left - 1.2);
+    const double lat_lim_r = std::max(1.5, end_smp.width_right - 1.2);
+    const double left_slot = std::min(2.65, lat_lim_l);
+    const double right_slot = std::min(2.65, lat_lim_r);
+    plan.box_in_slots_world[0] = end_smp.p - tan_end * 5.6;                         // Unit 0: Rear-PIT anchor
+    plan.box_in_slots_world[1] = end_smp.p + lft_end * left_slot + tan_end * 0.6;   // Unit 1: Left Flank
+    plan.box_in_slots_world[2] = end_smp.p - lft_end * right_slot + tan_end * 0.6;  // Unit 2: Right Box-In
+    plan.box_in_slots_world[3] = end_smp.p + tan_end * 6.4;                         // Unit 3: Front Rolling Roadblock
+    return plan;
+}
+
 rs::ue5::UeVec3 TacticalCopSystem::unit_pos_ue5(int idx) const {
-    const std::size_t i = (idx <= 0) ? 0u : 1u;
+    const std::size_t i = static_cast<std::size_t>(clamp(static_cast<double>(idx), 0.0, static_cast<double>(kMaxUnits - 1)));
     return rs::ue5::pos_to_ue(units_[i].position);
 }
 
 rs::ue5::UeQuat TacticalCopSystem::unit_quat_ue5(int idx) const {
-    const std::size_t i = (idx <= 0) ? 0u : 1u;
+    const std::size_t i = static_cast<std::size_t>(clamp(static_cast<double>(idx), 0.0, static_cast<double>(kMaxUnits - 1)));
     return rs::ue5::quat_to_ue(units_[i].orientation);
 }
 

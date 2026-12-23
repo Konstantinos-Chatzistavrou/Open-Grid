@@ -16,7 +16,7 @@
 
 using namespace rs;
 
-RS_TEST(lmu_pro_physics) {
+RS_TEST(endurance_pro_physics) {
     CarConfig base_cfg = load_car_config(std::string(RS_DATA_DIR) + "/cars/vela_gt.json");
     auto flat = std::make_shared<PlaneGround>();
 

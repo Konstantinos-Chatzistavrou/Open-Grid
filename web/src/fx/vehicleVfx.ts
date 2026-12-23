@@ -21,7 +21,7 @@ const SPARK_MAX = 120;
 const RAIN_MAX = 80;
 // Total pooled particles across all 4 layers: 160 + 120 + 120 + 80 = 480 (strictly <= 480)
 
-export interface ForzaVfxOptions {
+export interface VehicleVfxOptions {
   /** Enable GPU particle layers (true on WebGPU; CPU thermal & suspension telemetry always run). */
   particles?: boolean;
   /** Low-power / laptop / mobile mode scales emission rates smoothly while keeping full visual language. */
@@ -29,7 +29,7 @@ export interface ForzaVfxOptions {
 }
 
 /** Reused per-frame input struct (allocated once by caller and mutated in-place: zero per-frame allocations). */
-export interface ForzaVfxFrameInput {
+export interface VehicleVfxFrameInput {
   dt: number;
   active: boolean;
   out: Float64Array;
@@ -720,9 +720,9 @@ class RainStreakPool {
   }
 }
 
-// --- Main Controller: ForzaVfxController -------------------------------------------------------------------------
+// --- Main Controller: VehicleVfxController -------------------------------------------------------------------------
 
-export class ForzaVfxController {
+export class VehicleVfxController {
   private readonly smoke: SmokePool | null;
   private readonly spray: SprayPool | null;
   private readonly sparks: SparkPool | null;
@@ -755,7 +755,7 @@ export class ForzaVfxController {
   private readonly _camUp = new THREE.Vector3();
   private readonly _camPos = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, opts: ForzaVfxOptions = {}) {
+  constructor(scene: THREE.Scene, opts: VehicleVfxOptions = {}) {
     const enableParticles = opts.particles !== false;
     this.lowPower = !!opts.lowPower;
     if (enableParticles) {
@@ -826,7 +826,7 @@ export class ForzaVfxController {
   }
 
   /** Per-frame update: integrates brake thermals, suspension thumps, and all 4 pooled particle layers. */
-  update(f: ForzaVfxFrameInput) {
+  update(f: VehicleVfxFrameInput) {
     const dt = Math.min(0.05, Math.max(0, f.dt));
     this.suspensionThump = 0;
     if (this.thumpCooldown > 0) this.thumpCooldown = Math.max(0, this.thumpCooldown - dt);

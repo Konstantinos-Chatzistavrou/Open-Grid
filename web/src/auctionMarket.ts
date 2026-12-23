@@ -10,7 +10,7 @@
 import { CAR_REQ, MOD_REQ, STARTER_CAR } from './progression';
 import { MOD_KEYS, type ModKey, type Mods } from './garage';
 import type { CarCondition } from './maintenance';
-import { ENGINE_SWAPS, MANIFOLDS, TURBOS, type EngineState, type ManifoldId, type SwapId, type TurboId } from './nightRunners';
+import { ENGINE_SWAPS, MANIFOLDS, TURBOS, type EngineState, type ManifoldId, type SwapId, type TurboId } from './streetTuning';
 
 export const AUCTION_MARKET_FEE = 0.15;     // 15% CS2-style transaction sink (5% house + 10% registry)
 export const DEALER_SPREAD = 0.80;          // 20% bid/ask spread on fresh showroom cars before fee
