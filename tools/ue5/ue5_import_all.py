@@ -753,7 +753,7 @@ def _discover_cars(repo_root: str, only_cars: Optional[List[str]]) -> List[str]:
             car_ids = sorted(
                 d
                 for d in os.listdir(import_root)
-                if d != "Cities" and os.path.isdir(os.path.join(import_root, d))
+                if d not in ("Cities", "Audio") and not d.startswith(("_", ".")) and os.path.isdir(os.path.join(import_root, d))
             )
 
     if only_cars is not None:
