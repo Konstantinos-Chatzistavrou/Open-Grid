@@ -1,7 +1,8 @@
 # Contributing to Open Grid
 
-Thanks for looking. Open Grid is a non-profit, open-source racing sim run by one person, so small, focused pull
-requests get merged fastest. If you are planning something big, open an issue first so we can agree on it.
+Thanks for looking. Open Grid is an open-source racing sim run by one person. This public version is the Community Edition:
+it is feature-frozen since December 2026 and takes bug fixes only, so small, focused pull requests are the ones that get
+merged. For anything bigger, open an issue first; you are also free to fork it under its licences.
 
 ## Where help counts most right now
 
@@ -58,7 +59,7 @@ Your contribution is published under the licence of the folder it goes into (det
 
 - **Code** (C++, TypeScript, JavaScript, shaders, scripts): **Apache-2.0**.
 - **The conformance suite's documents and the tyre-validation data** (`conformance/`, `docs/verify.md`, `data/validation/mf62/`): **CC BY 4.0**, credit required, commercial use allowed.
-- **Art, car and track data, other docs**: **CC BY-NC 4.0**. Open Grid is non-profit and keeps its art non-commercial.
+- **Art, car and track data, other docs**: **CC BY-NC 4.0**. The art here stays non-commercial.
 - The bots and examples in `packages/vehicle-physics/` marked CC0 stay CC0.
 
 Third-party material must allow that: your own work, CC0 or CC BY for art (credited in `CREDITS.md`); MIT, BSD,
