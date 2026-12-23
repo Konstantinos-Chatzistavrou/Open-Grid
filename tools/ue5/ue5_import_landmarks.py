@@ -329,7 +329,7 @@ def place_landmarks(landmarks, everything=False):
             continue
         actor = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(m["x"], m["y"], m["z"]), unreal.Rotator(roll=0.0, pitch=0.0, yaw=m["yaw"]))
         if actor:
-            actor.static_mesh_component.set_static_mesh(mesh)
+            actor.get_component_by_class(unreal.StaticMeshComponent).set_static_mesh(mesh)
             actor.set_actor_label(f"OG_Landmark_{m['id'].replace('landmark_', '')}")
             n += 1
     return n
