@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <functional>
 #include <iomanip>
 #include <map>
@@ -106,6 +107,20 @@ inline void check_range(const std::string& what, double value, double lo, double
 inline void advisory(const std::string& what) {
     std::printf("  [WARN] %s\n", what.c_str());
     ++advisories();
+}
+
+// Wall-clock limits only mean something in optimised builds. An unoptimised GCC/Clang build (the nightly -O0
+// sanitizer job) still runs the benchmark and reports the number, but does not fail on the upper limit.
+#if defined(__GNUC__) && !defined(__OPTIMIZE__)
+inline constexpr bool kEnforceTimingLimits = false;
+#else
+inline constexpr bool kEnforceTimingLimits = true;
+#endif
+
+inline void check_timing(const std::string& what, double value, double lo, double hi, const char* unit) {
+    if (!kEnforceTimingLimits && value > hi)
+        advisory(what + ": over its limit of " + std::to_string(hi) + " " + unit + " (not enforced at -O0)");
+    check_range(what, value, lo, kEnforceTimingLimits ? hi : std::numeric_limits<double>::infinity(), unit);
 }
 
 // ---- Fleet loader & game-model parity switch -----------------------------------------------------------------------
