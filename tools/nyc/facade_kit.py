@@ -390,6 +390,91 @@ def awning(p):
         p.face(q[::-1], "awning")
 
 
+def shop_pane(p):
+    """The glass of a shop with its door on the right (browser: the room behind is mapped onto it). w = between the piers, h = the top of the glass."""
+    a, h, w = p.w / 2, p.h, p.w
+    d0, d1 = a - .36 * w, a - .08 * w
+    p.face([(-a, .5, .012), (d0, .5, .012), (d0, h, .012), (-a, h, .012)], "room")
+    p.face([(d0, .02, .068), (d1, .02, .068), (d1, h, .068), (d0, h, .068)], "room")
+    p.face([(d1, .5, .012), (a, .5, .012), (a, h, .012), (d1, h, .012)], "room")
+    for x in (d0, d1):
+        p.box(x - .035, x + .035, 0, h, 0, .10, "shop")
+    for x in (-a + .32 * w - .02,):
+        p.box(x - .022, x + .022, .5, h, 0, .05, "shop")
+    p.box(-a, a, 2.16, 2.21, 0, .09, "shop")
+    p.box(d0, d1, .02, .22, .06, .085, "shop")
+    p.box(d0 + .07, d0 + .10, .85, 1.35, .085, .13, "metal")
+
+
+def shop_sign(p):
+    """Sign board; the browser and Unreal put the shop's kind on it in the city's language."""
+    a = p.w / 2
+    p.box(-a, a, 0, p.h, 0, .055, "shop")
+    p.face([(-a + .04, .04, .058), (a - .04, .04, .058), (a - .04, p.h - .04, .058), (-a + .04, p.h - .04, .058)], "sign")
+
+
+def shop_shutter(p):
+    """Roller shutter in front of a closed shop."""
+    a, h = p.w / 2, p.h
+    N = max(12, round(h / .075)) if p.hi else 14
+    for i in range(N):
+        y0, y1 = h * i / N, h * (i + 1) / N
+        m = (y0 + y1) / 2
+        p.face([(-a, y0, .075), (a, y0, .075), (a, m, .098), (-a, m, .098)], "roller")
+        p.face([(-a, m, .098), (a, m, .098), (a, y1, .075), (-a, y1, .075)], "roller")
+    for s in (-1, 1):
+        x0, x1 = sorted((s * a, s * (a - .07)))
+        p.box(x0, x1, 0, h, 0, .11, "metal")
+    p.box(-a, a, h - .22, h, 0, .20, "roller")
+
+
+def house_door_wall(p):
+    """The street door in place of a ground-floor window: w, h = the opening it closes with wall."""
+    a, h = p.w / 2, p.h
+    p.face([(-a, 0, .012), (a, 0, .012), (a, h, .012), (-a, h, .012)], "wall")
+    house_door(p)
+
+
+def house_door(p):
+    """Street door of a house: panelled leaf, fanlight, stone case and step."""
+    b, t = .62, 2.75
+    p.box(-b, b, .14, 2.24, .014, .03, "shop")
+    for s in (-1, 1):
+        x0, x1 = sorted((s * .04, s * .56))
+        for y0, y1 in ((.24, .86), (.98, 1.58), (1.70, 2.14)):
+            p.box(x0 + .03, x1 - .03, y0, y1, .03, .045, "shop", r=.01)
+        x0, x1 = sorted((s * b, s * (b + .20)))
+        p.box(x0, x1, 0, t, .014, .10, "trim", r=.01)
+    p.face([(-b, 2.30, .02), (b, 2.30, .02), (b, t, .02), (-b, t, .02)], "pane")
+    p.box(-b, b, 2.23, 2.30, .014, .06, "shop")
+    p.box(-.015, .015, 2.30, t, .014, .04, "shop")
+    p.box(-b - .20, b + .20, t, t + .20, .014, .11, "trim", r=.01)
+    p.run([(.014, t + .20), (.12, t + .20), (.24, t + .27), (.24, t + .32), (.014, t + .35)], -b - .27, b + .27, "trim")
+    p.box(-b - .22, b + .22, 0, .14, 0, .34, "trim", r=.015)
+    p.box(.10, .16, 1.10, 1.16, .045, .10, "brass", r=.01)
+
+
+def terrace(p):
+    """Two cafe tables with chairs on the pavement; stands .7 to 2 m in front of the wall."""
+    N = p.n(20, 8)
+    for cx in (-.85, .85):
+        ring = [(cx + .30 * math.cos(math.tau * i / N), .74, 1.35 - .30 * math.sin(math.tau * i / N)) for i in range(N)]
+        p.face(ring, "white")
+        for u, v in zip(ring, ring[1:] + ring[:1]):
+            p.face([(u[0], .715, u[2]), (v[0], .715, v[2]), v, u], "metal")
+        p.box(cx - .02, cx + .02, 0, .715, 1.33, 1.37, "iron")
+        p.box(cx - .2, cx + .2, 0, .02, 1.32, 1.38, "iron")
+        p.box(cx - .03, cx + .03, 0, .02, 1.15, 1.55, "iron")
+        for s in (-1, 1):                                                          # woven bistro chairs, side by side to the table
+            x = cx + s * .58
+            p.box(x - .20, x + .20, .43, .46, 1.15, 1.55, "wicker")
+            q0, q1 = sorted((x + s * .17, x + s * .20))
+            p.box(q0, q1, .46, .88, 1.16, 1.54, "wicker", back=True)
+            for u in (-1, 1):
+                for v in (-1, 1):
+                    p.box(x + u * .17 - .013, x + u * .17 + .013, 0, .43, 1.35 + v * .17 - .013, 1.35 + v * .17 + .013, "timber", back=True)
+
+
 # --------------------------------------------------------------------------------------------------------------- one city only
 def bay_window(p):
     """Canted bay of one floor (San Francisco, London): w = the bay's width, h = the floor height."""
@@ -493,7 +578,7 @@ def shop_glazing(p):
 
 
 WEB = [surround_moulded, surround_hood, surround_lintel, surround_stucco, surround_slim, surround_timber, shutters_open, shutters_closed, balcony_iron, balcony_long, balcony_slab, balcony_glass,
-       cornice_classical, cornice_simple, coping, belt, slab_edge, mullion, quoins, quoins_r, shop_timber, shop_modern, awning, bay_window, dormer, hoist, ac_unit]
+       cornice_classical, cornice_simple, coping, belt, slab_edge, mullion, quoins, quoins_r, shop_timber, shop_modern, shop_pane, shop_sign, shop_shutter, house_door, house_door_wall, terrace, awning, bay_window, dormer, hoist, ac_unit]
 UE = [window_casement, window_sash, window_fixed, shop_glazing]
 KIT = {f.__name__: f for f in WEB + UE}
 

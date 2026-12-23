@@ -5,19 +5,21 @@
 // height), so mouldings keep their real thickness. Beyond its range a piece sinks into the wall instead of popping, and the painted version
 // in facade.ts takes over.
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, float, fract, length, mix, smoothstep, step, transformNormalToView, uniform, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraPosition, clamp, dFdx, dFdy, dot, float, floor, fract, positionWorld, texture, vec2, length, mix, smoothstep, step, transformNormalToView, uniform, vec3, vec4 } from 'three/tsl';
 import data from '../../../../data/cities/facades.json';
 import { loadGLTF } from '../loaders';
 import { cityTint } from './facade';
 import { cityNight as facadeNight } from './cityNight';
 import { placeModules, surroundings, type Run } from './facadeLayout';
+import shops from '../../../../data/cities/shops.json';
+import { getRoomAtlas, roomAt, roomHit, ROOM, SIGN_ROW_M, signTexture } from './rooms';
 
 /** metres: range of the small pieces; big ones (cornices, dormers, balconies) reach further */
 export const KIT_NEAR = 80;
 export const kitOn = uniform(0);
-const FAR: Record<string, number> = { cornice_classical: 105, cornice_simple: 150, coping: 140, dormer: 150, balcony_long: 90, balcony_slab: 120, balcony_glass: 140, bay_window: 160, awning: 110, belt: 100, mullion: 110, quoins: 65, quoins_r: 65 };
+const FAR: Record<string, number> = { cornice_classical: 105, cornice_simple: 150, coping: 140, dormer: 150, balcony_long: 90, balcony_slab: 120, balcony_glass: 140, bay_window: 160, awning: 110, belt: 100, mullion: 110, shop_pane: 105, shop_sign: 105, shop_shutter: 90, shop_timber: 95, shop_modern: 95, house_door: 80, house_door_wall: 80, terrace: 90, quoins: 65, quoins_r: 65 };
 /** pieces deep enough to throw a shadow worth drawing */
-const CASTS = new Set(['cornice_classical', 'cornice_simple', 'balcony_iron', 'balcony_long', 'balcony_slab', 'balcony_glass', 'bay_window', 'dormer', 'awning']);
+const CASTS = new Set(['cornice_classical', 'cornice_simple', 'balcony_iron', 'balcony_long', 'balcony_slab', 'balcony_glass', 'bay_window', 'dormer', 'awning', 'terrace']);
 const STRIDE = 12, URL_ = 'assets/cities/facade_kit.glb';
 
 const models = new Map<string, THREE.Mesh[]>();
@@ -41,11 +43,12 @@ export class FacadeKit {
   private dir = new THREE.Vector3();
   private next = -1;
   private again = false;
+  private signs: THREE.Texture | null = null;
 
   constructor(private scene: THREE.Scene, private city: string) {
     this.root.name = 'facade_kit'; this.root.matrixAutoUpdate = false;
     for (const name of models.keys()) {
-      const base = this.model(name), reach = FAR[name] ?? KIT_NEAR, mesh = new THREE.Mesh(this.geometry(base, 64), this.material(reach));
+      const base = this.model(name), reach = FAR[name] ?? KIT_NEAR, mesh = new THREE.Mesh(this.geometry(base, 64), this.material(reach, name));
       mesh.name = 'facade_' + name; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false;
       this.root.add(mesh); this.pools.push({ name, base, mesh, cap: 64, reach });
     }
@@ -60,7 +63,7 @@ export class FacadeKit {
       const role = (m.material as THREE.Material).name, r = roles[role], g = m.geometry, ix = g.index!, A = (n: string) => g.attributes[n] as THREE.BufferAttribute;
       const own: Record<string, number[]> = { frame: c.frame, shutter: c.shutter_col, trim: c.kit.trim_col }, col = own[role] ?? r.col ?? [0.4, 0.4, 0.4];
       // shop and awning colours vary by instance: marked with look.w = 1 / 2
-      const wall = role === 'trim' ? c.kit.trim_wall : r.wall ?? 0, vary = role === 'shop' ? 1 : role === 'awning' ? 2 : 0;
+      const wall = role === 'trim' ? c.kit.trim_wall : r.wall ?? 0, vary = role === 'shop' ? 1 : role === 'awning' ? 2 : role === 'room' ? 3 : role === 'sign' ? 4 : 0;
       const P = A('position'), N = A('_nor'), F = A('_fit');
       for (let i = 0; i < ix.count; i++) {
         const k = ix.getX(i);
@@ -81,7 +84,7 @@ export class FacadeKit {
     return g;
   }
 
-  private material(reach: number) {
+  private material(reach: number, name: string) {
     const m = new THREE.MeshStandardNodeMaterial(), k = data.cities[(this.city in data.cities ? this.city : 'nyc') as keyof typeof data.cities].kit;
     // iA = x, y, z, direction x · iB = direction z, width, height, variation · iC = wall colour, height above the street
     const a = attribute('iA', 'vec4'), b = attribute('iB', 'vec4'), c = attribute('iC', 'vec4'), p = attribute('position', 'vec3'), n = attribute('normal', 'vec3'), fit = attribute('fit', 'vec2'), col = attribute('color', 'vec4'), look = attribute('look', 'vec4');
@@ -91,18 +94,35 @@ export class FacadeKit {
     const nw = vec3(a.w.mul(n.x).sub(b.x.mul(n.z)), n.y, b.x.mul(n.x).add(a.w.mul(n.z)));
     m.normalNode = transformNormalToView(nw).toVarying().normalize();
     const list = (cols: number[][], v: any) => { let o: any = vec3(...(cols[0] as [number, number, number])); for (let i = 1; i < cols.length; i++) o = mix(o, vec3(...(cols[i] as [number, number, number])), step(i / cols.length, v)); return o; };
-    const own = mix(mix(col.rgb, list(k.shop_cols, b.w), step(0.5, look.w)), list(k.awning_cols, fract(b.w.mul(13.7))), step(1.5, look.w));
+    const own = mix(mix(col.rgb, list(k.shop_cols, fract(b.w)), step(0.5, look.w).mul(step(look.w, 1.5))), list(k.awning_cols, fract(b.w.mul(13.7))), step(1.5, look.w).mul(step(look.w, 2.5)));
     // the stone keeps the wall's tone; the same pale street glow as the walls after dark
-    const albedo = mix(own, cityTint(c.rgb).mul(1.12), col.a).toVarying(), up = c.w.add(y);
+    const albedo = mix(own, cityTint(c.rgb).mul(name === 'house_door_wall' ? 0.84 : 1.12), col.a).toVarying(), up = c.w.add(y);
     m.colorNode = vec4(albedo, 1);
-    const glow = float(1).sub(smoothstep(0, 28, up)).mul(0.14).add(0.055), lit = step(b.w, 0.4).mul(look.z);
+    const glow = float(1).sub(smoothstep(0, 28, up)).mul(0.14).add(0.055), lit = step(fract(b.w), 0.4).mul(look.z);
     m.emissiveNode = albedo.mul(glow).mul(facadeNight).add(vec3(1.0, 0.72, 0.42).mul(lit).mul(facadeNight).mul(0.9)).toVarying();
     m.roughnessNode = look.x; m.metalnessNode = look.y;
+    if (name === 'shop_pane' && getRoomAtlas()) {
+      // the shop's room behind the glass: the view ray in the shopfront's own axes
+      const V = positionWorld.sub(cameraPosition), wide = b.y, depth = clamp(wide.mul(ROOM.depth / ROOM.width), 3.5, 7), o = vec2(x.div(wide).add(0.5), y.div(3.2)).toVarying();
+      const hit = roomHit(o, vec3(dot(V, vec3(a.w, 0, b.x)).div(wide), V.y.div(3.2), dot(V, vec3(b.x, 0, a.w.negate())).div(depth)).normalize());
+      const room = roomAt(floor(b.w.add(0.001)), hit.x, hit.y, hit.z, dFdx(o), dFdy(o)).mul(step(2.5, look.w));
+      m.emissiveNode = (m.emissiveNode as any).add(room.mul(mix(0.42, 0.85, facadeNight)));
+    }
+    if (name === 'shop_sign') {
+      const n = shops.kinds.length, row = floor(b.w.add(0.001)), u = x.div(SIGN_ROW_M).add(0.5), v = clamp(y.sub(0.04).div(b.z.sub(0.08)), 0.02, 0.98);
+      const uvS = vec2(u, float(1).sub(row.add(float(1).sub(v)).div(n))).toVarying(), ink = texture(this.signs ??= signTexture(this.city), uvS).r.mul(step(3.5, look.w));
+      const board = list(k.shop_cols, fract(b.w)).mul(0.8), cream = vec3(0.72, 0.64, 0.46);
+      const face = mix(albedo, mix(board, cream, ink), step(3.5, look.w));
+      m.colorNode = vec4(face, 1);
+      m.emissiveNode = face.mul(glow).mul(facadeNight).add(cream.mul(ink).mul(facadeNight).mul(1.3));
+    }
     m.name = 'facade_kit';
     return m;
   }
 
   /** origin = where the tile's own coordinates start; roof = its roof mesh in the same coordinates (dormers) */
+  /** height of the street (sloping cities) */
+  ground?: (x: number, z: number) => number;
   setTile(key: string, runs: Run[], origin: THREE.Vector3, roof?: { pos: ArrayLike<number>; index?: ArrayLike<number> | null }) {
     const lists = new Map<string, number[]>(), box = { x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9 };
     placeModules(runs, this.city, surroundings(runs, roof), (model, x, y, z, dx, dz, w, h, vary, r) => {
@@ -110,7 +130,7 @@ export class FacadeKit {
       const X = x + origin.x, Z = z + origin.z;
       l.push(X, r.groundY + y + origin.y, Z, dx, dz, w, h, vary, r.tint[0], r.tint[1], r.tint[2], y);
       box.x0 = Math.min(box.x0, X); box.x1 = Math.max(box.x1, X); box.z0 = Math.min(box.z0, Z); box.z1 = Math.max(box.z1, Z);
-    });
+    }, this.ground);
     this.tiles.set(key, { ...box, rec: new Map([...lists].map(([n, l]) => [n, new Float32Array(l)])) });
     this.again = true;
   }
@@ -153,5 +173,5 @@ export class FacadeKit {
   }
 
   report() { let pieces = 0, tris = 0; for (const p of this.pools) { const n = (p.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount; pieces += n; tris += (n * p.base.attributes.position.count) / 3; } return { pieces, tris, by: Object.fromEntries(this.pools.map((p) => [p.name, (p.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount])) }; }
-  dispose() { kitOn.value = 0; this.root.removeFromParent(); for (const p of this.pools) { p.mesh.geometry.dispose(); (p.mesh.material as THREE.Material).dispose(); } this.tiles.clear(); }
+  dispose() { kitOn.value = 0; this.root.removeFromParent(); for (const p of this.pools) { p.mesh.geometry.dispose(); (p.mesh.material as THREE.Material).dispose(); } this.signs?.dispose(); this.tiles.clear(); }
 }

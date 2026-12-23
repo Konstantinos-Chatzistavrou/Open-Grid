@@ -33,6 +33,7 @@ export function applyNycAtmosphere(scene: THREE.Scene, renderer?: THREE.WebGPURe
     fogDensity: opts.fogDensity ?? 0.0,
     heat,
     enableFogNode,
+    streetFill: potato ? 0 : 1,
   });
 
   return {

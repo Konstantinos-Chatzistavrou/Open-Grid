@@ -5,6 +5,7 @@
 // (Wall breaches are geometry + a depth portal, breach.ts: the facade shader never changes.)
 import { SHARE } from './facadeLayout';
 import { KIT_NEAR, kitOn } from './facadeKit';
+import { getRoomAtlas, HOME0, roomAt } from './rooms';
 import facadesJson from '../../../../data/cities/facades.json';
 import * as THREE from 'three/webgpu';
 import {
@@ -246,7 +247,9 @@ function facadeGraph() {
   const isMon = step(5.5, kind);   // kind 6: churches, towers, monuments: stone, no window grid, no shopfronts
   const fh = fh0.mul(styleDims.w), bw = bw0.mul(styleDims.x);
   const wf = min(wf0.mul(styleDims.y), float(0.92)), hf = min(hf0.mul(styleDims.z), float(0.8));
-  const xF = u.div(bw), yF = v.sub(gf).div(fh);
+  // walls without shops (facadeLayout.assignShops marks them with + 0.5 floors): flats down to the street
+  const homes = step(0.25, fract(bld.y.add(0.001))).mul(step(kind, 5.5));
+  const xF = u.div(bw), yF = select(v.lessThan(gf).and(homes.greaterThan(0.5)), max(v, 0).sub(gf).div(gf), v.sub(gf).div(fh));   // (v < 0: the base below a sloping street)
   const bid = floor(xF), fidx = floor(yF);
   const fx = fract(xF), fy = fract(yF);
   const wx = fw.x.div(bw), wy = fw.y.div(fh);
@@ -358,15 +361,17 @@ function facadeGraph() {
 
   // Ground-floor bay layout & per-bay independent 2D hashes
   const atlas = getSignAtlasTexture();
-  const gAA = cov(gf.sub(v), fw.y).mul(notMon);
-  const isGround = step(v, gf);
+  const gAA = cov(gf.sub(v), fw.y).mul(notMon).mul(float(1).sub(homes));
+  const isGround = step(v, gf).mul(float(1).sub(homes));
   const sbw = bw.mul(facadesJson.shop_bays);   // a shopfront spans whole window bays (facadeLayout.ts starts every wall on one)
   const sxF = u.div(sbw);
   const sid = floor(sxF), sf = fract(sxF), swx = fw.x.div(sbw);
   const pier = select(kind.greaterThan(2.5), float(0.09), pickF(seed, SHARE.pier).mul(0.05).add(0.12));
   const sgx = cov(sf.sub(pier), swx).mul(cov(float(1).sub(pier).sub(sf), swx));
   const sgy = cov(v.sub(0.58), fw.y).mul(cov(gf.sub(1.28).sub(v), fw.y));
-  const shopGlass = sgx.mul(sgy);
+  // where the 3D shops stand (facadeKit.ts) the wall behind them is plain; New York keeps its painted shopfronts where the map shows none
+  const shopHere = max(painted, float(1).sub(styleWall.x));
+  const shopGlass = sgx.mul(sgy).mul(shopHere);
 
   const hs = hash12(vec2(sid.mul(1.37), sd2.add(11.0)));
   const hs2 = hash12(vec2(sid.mul(3.91).add(19.7), sd2.add(47.3)));
@@ -389,7 +394,7 @@ function facadeGraph() {
   const signY = cov(v.sub(gf.sub(1.18)), fw.y).mul(cov(gf.sub(0.36).sub(v), fw.y));
   const signX = cov(sf.sub(0.16), swx).mul(cov(float(0.84).sub(sf), swx));
   const signOn = step(0.28, hs2).mul(float(1).sub(k3)).mul(open);
-  const sign = signX.mul(signY).mul(signOn);
+  const sign = signX.mul(signY).mul(signOn).mul(shopHere);
   const sIdx = clamp(floor(mod(sid.add(sd2), 8.0)), 0, 7);
   const signCol = mod(sIdx, 2.0), signRow = floor(sIdx.div(2.0));
   const su = clamp(sf.sub(0.16).div(0.68), 0.02, 0.98);
@@ -436,6 +441,7 @@ function facadeGraph() {
       atlas, signUV: signAtlasUV.toVar(), signDx: dFdx(signAtlasUV).toVar(), signDy: dFdy(signAtlasUV).toVar(),
     };
     const g = gAA.toVar();
+    const paneUV = vec2(rbu, rbv), gradX = dFdx(paneUV).toVar(), gradY = dFdy(paneUV).toVar();
     const eU = vec3(0).toVar(), eG = vec3(0).toVar();
     If(glassHere.greaterThan(0), () => {
     const rm = rayBoxRoom(rbu, rbv, rxv, ryv, rzv, rbd);
@@ -445,8 +451,23 @@ function facadeGraph() {
       inMid: rm.inMid, onCeil: rm.onCeil, onSide: rm.onSide, onBack: rm.onBack, roomAO: rm.roomAO,
       zAtten: float(1.04).sub(rm.hitZ.mul(0.36)), floorBounce: rm.onFloor.mul(mix(0.22, 0.44, float(1).sub(rm.hitZ))),
     };
-    If(g.lessThan(1), () => { eU.assign(upperRoomEmissive(E)); });
-    If(g.greaterThan(0), () => { eG.assign(storefrontEmissive(E)); });
+    const drawn = () => {
+      If(g.lessThan(1), () => { eU.assign(upperRoomEmissive(E)); });
+      If(g.greaterThan(0), () => { eG.assign(storefrontEmissive(E)); });
+    };
+    if (!getRoomAtlas()) drawn();
+    else {
+      // the furnished rooms of rooms.ts; New York keeps its approved night windows
+      If(styleWall.x.greaterThan(0.5).or(facadeNight.lessThan(0.5)), () => {
+        const flat = floor(E0.h2.mul(5.99)), work = select(E0.h2.greaterThan(0.8), float(7), float(6));
+        const kindAt = select(g.greaterThan(0.5), floor(E0.hs.mul(15.99)), select(E0.office.greaterThan(0.5), work, flat).add(HOME0));
+        const room = roomAt(kindAt, E.hitX, E.hitY, E.hitZ, gradX, gradY).toVar();
+        const lamp = mix(E0.litFrac, mix(float(0.1), float(1), E0.litOn), E0.dfade);
+        eU.assign(room.mul(E0.win).mul(mix(float(0.42), lamp.mul(WINDOW_EM).mul(0.6), facadeNight)).mul(float(1).sub(E0.rail.mul(0.9))));
+        eG.assign(room.mul(E0.shopGlass).mul(E0.frame).mul(mix(float(0.42), SHOP_EM.mul(0.68), facadeNight))
+          .add(texture(E0.atlas, E0.signUV).grad(E0.signDx, E0.signDy).rgb.mul(E0.sign).mul(mix(float(0.35), float(1), facadeNight))));
+      }).Else(drawn);
+    }
     });
     return mix(eU, eG, g);
   })();
@@ -560,14 +581,16 @@ function farFacadeGraph() {
   const isMon = step(5.5, kind);   // kind 6: churches, towers, monuments: stone, no window grid, no shopfronts
   const fh = fh0.mul(styleDims.w), bw = bw0.mul(styleDims.x);
   const wf = min(wf0.mul(styleDims.y), float(0.92)), hf = min(hf0.mul(styleDims.z), float(0.8));
-  const xF = u.div(bw), yF = v.sub(gf).div(fh);
+  // walls without shops (facadeLayout.assignShops marks them with + 0.5 floors): flats down to the street
+  const homes = step(0.25, fract(bld.y.add(0.001))).mul(step(kind, 5.5));
+  const xF = u.div(bw), yF = select(v.lessThan(gf).and(homes.greaterThan(0.5)), max(v, 0).sub(gf).div(gf), v.sub(gf).div(fh));   // (v < 0: the base below a sloping street)
   const bid = floor(xF), fidx = floor(yF);
   const fx = fract(xF), fy = fract(yF);
   const wx = fw.x.div(bw), wy = fw.y.div(fh);
 
   const x0 = float(1).sub(wf).mul(0.5), x1 = float(1).sub(x0);
   const y0 = float(0.18), y1 = y0.add(hf);
-  const win = pulse(fx, x0, x1, wx).mul(pulse(fy, y0, y1, wy)).mul(step(gf, v)).mul(float(1).sub(isMon));
+  const win = pulse(fx, x0, x1, wx).mul(pulse(fy, y0, y1, wy)).mul(max(step(gf, v), homes)).mul(float(1).sub(isMon));
 
   const sd2 = floor(seed.mul(997.0));
   const cell = vec2(bid.add(sd2), fidx.add(sd2.mul(0.73)));

@@ -168,7 +168,8 @@ function computeMoodT(hour: number, sanctionedMode: boolean, override?: string |
 
 export function createGoldenAtmosphere(
   scene: THREE.Scene,
-  opts: { fogDensity?: number; heat?: boolean; enableFogNode?: boolean } = {},
+  /** streetFill: light the sunlit fronts throw back into the shade of a street (0 none .. 1), for places with sun shadows */
+  opts: { fogDensity?: number; heat?: boolean; enableFogNode?: boolean; streetFill?: number } = {},
 ): GoldenAtmosphereHandle {
   const prev = {
     background: scene.background,
@@ -552,6 +553,10 @@ export function createGoldenAtmosphere(
     hemi!.groundColor.copy(a.hemiGroundC).lerp(b.hemiGroundC, f);
     hemi!.intensity = lerpN(a.hemiIntensity, b.hemiIntensity) * (1 - rain * 0.18) + (s.lightning ?? 0) * 0.4;
     u.groundBounce.value.copy(hemi!.groundColor).multiplyScalar(0.85);
+    if (opts.streetFill) {
+      const k = opts.streetFill * Math.min(1, u.sunIntensity.value / 3.6), c = hemi!.color, l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
+      c.setRGB(c.r + (l * 1.06 - c.r) * 0.6 * k, c.g + (l - c.g) * 0.6 * k, c.b + (l * 0.96 - c.b) * 0.6 * k); hemi!.intensity *= 1 + 2.1 * k;
+    }
     u.bounce.value.copy(u.sunColor.value).multiplyScalar(u.sunIntensity.value * 0.028 * sunVis);
 
     fog.color.copy(u.fogAway.value).lerp(u.fogSun.value, 0.45);
