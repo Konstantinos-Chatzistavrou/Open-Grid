@@ -421,6 +421,7 @@ async function main() {
     const cr = document.getElementById('credits');
     if (cr) cr.innerHTML = cr.innerHTML.replace(/OpenStreetMap contributors<\/a> \(ODbL\)( &amp; NYC Open Data)?/, `OpenStreetMap contributors</a> (ODbL)${cityInfo.id === 'nyc' ? ' &amp; NYC Open Data' : ''}`);
   };
+  let party: Party | null = null;         // the multiplayer party we are in (lobby or driving)
   const updateHudMapBtn = () => {
     const btn = document.getElementById('hud-map');
     if (!btn) return;
@@ -660,7 +661,6 @@ async function main() {
     visual.custom.setWear(0, 0, 0);
   };
   (globalThis as { __wearState?: () => unknown }).__wearState = () => ({ ...paintWear, uniforms: visual.custom.getWear() });
-  let party: Party | null = null;         // the multiplayer party we are in (lobby or driving)
   let serverInvite: { url: string; label: string } | null = null;   // ?server=... (a self-hosted room server, docs/self_hosting.md)
   const remoteProg = new Map<string, Progress>();
   let shape = shapeOf(visualCfg);
