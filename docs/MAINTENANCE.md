@@ -1,11 +1,11 @@
 # Maintenance & support
 
-Open Grid is an **independent, open-source hobby project**, built for the love of racing and maintained in spare time. It is free, non-profit and ad-free. This page says plainly what that means, so nobody is surprised.
+Open Grid is an **independent, open-source hobby project**, built for the love of racing and maintained in spare time. This public version is the **Community Edition**: free, ad-free, and feature-frozen since December 2026. This page says plainly what that means, so nobody is surprised.
 
 ## What you can expect
 
-- **The game stays free.** All cars, tracks, single player, the garage, split-screen and private P2P lobbies cost nothing. There is no paid tier.
-- **The code and physics keep improving** whenever time allows, with CI guarding the physics core (`core/`) so changes don't silently break handling.
+- **This edition is free.** All cars, tracks, single player, the garage, split-screen and private P2P lobbies cost nothing. It has no paid tier.
+- **Bug fixes, not new features.** New development happens in a separate, private project. Fixes here are made when time allows, with CI guarding the physics core (`core/`) so changes don't silently break handling.
 - **Honest limits.** The physics are validated against published data where possible, and what isn't validated is listed in [docs/physics.md](physics.md) and [docs/validation.md](validation.md).
 
 ## What is not promised
