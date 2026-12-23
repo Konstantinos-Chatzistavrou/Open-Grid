@@ -217,11 +217,11 @@ export class SpCareer implements Career {
     return this.data.xp;
   }
 
-  /** Add XP + matching Single-Player Auction Credits; returns what it did (level-ups, newly unlocked items). */
-  earn(xp: number, reason: string, parts?: Earned['parts']): Earned {
+  /** Add XP and the credits that go with it (none for a race driven alone); returns what it did (level-ups, unlocked items). */
+  earn(xp: number, reason: string, parts?: Earned['parts'], payCredits = true): Earned {
     const before = this.level;
     const gainXp = Math.max(0, Math.round(xp));
-    const gainCr = Math.round(gainXp * 16);
+    const gainCr = payCredits ? Math.round(gainXp * 16) : 0;
     this.data.xp += gainXp;
     this.data.credits += gainCr;
     this.save();

@@ -3,14 +3,16 @@
 //                  precision non-linear curve, spring return to centre)
 //   right, bottom: minimal glass Brake and Gas icon pedals + circular Handbrake pill above Gas
 //                  (BRAKE held at a standstill = reverse: core's pedal reverse, same as keyboard S)
-//   top right:     menu, reset, straight (tilt), camera, gearbox auto/manual, fullscreen; shift up/down in manual
+//   top right:     camera and pause (reset, gearbox, full screen and the rest are on the pause page); shift up/down in manual
+import { L } from './ui/text';
+
 export interface TouchState {
   active: boolean;
   steer: number; throttle: number; brake: number; handbrake: number;
   shiftUp: boolean; shiftDown: boolean;
 }
 
-export interface TouchActions { reset(): void; camera(): void; toggleGearbox(): boolean; unlockAudio(): void; garage?(): void; recentre?(): void; tilt?(): boolean }
+export interface TouchActions { camera(): void; pause(): void; unlockAudio(): void; recentre?(): void; tilt?(): boolean }
 
 export class TouchControls {
   readonly state: TouchState = { active: false, steer: 0, throttle: 0, brake: 0, handbrake: 0, shiftUp: false, shiftDown: false };
@@ -45,12 +47,9 @@ export class TouchControls {
         <button class="small" data-c="down" title="Shift down" aria-label="Shift down">▼</button>
       </div>
       <div class="top">
-        <button class="small" data-c="garage" title="Back to the menu">← MENU</button>
-        <button class="small" data-c="reset" title="Reset">⟲</button>
-        <button class="small tilt-only" data-c="recentre" title="Hold the phone straight and tap">STRAIGHT</button>
-        <button class="small" data-c="camera" title="Camera">CAM</button>
-        <button class="small" data-c="gearbox" title="Gearbox">AUTO</button>
-        <button class="small" data-c="fullscreen" title="Fullscreen">⛶</button>
+        <button class="small tilt-only" data-c="recentre">${L('Straight')}</button>
+        <button class="small" data-c="camera" aria-label="${L('Camera')}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+        <button class="small" data-c="pause" aria-label="${L('Pause')}"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
       </div>`;
     document.body.appendChild(this.root);
     const on = (c: string, f: (e: PointerEvent, el: HTMLElement) => void) => {
@@ -76,25 +75,10 @@ export class TouchControls {
     hold('handbrake', (v) => (this.state.handbrake = v));
     on('up', () => (this.state.shiftUp = true));
     on('down', () => (this.state.shiftDown = true));
-    on('garage', () => this.actions.garage?.());
-    on('reset', () => this.actions.reset());
+    on('pause', () => this.actions.pause());
     on('camera', () => this.actions.camera());
     on('recentre', () => this.actions.recentre?.());
     this.setTilt(!!this.actions.tilt?.());
-    const gb = on('gearbox', (_e, el) => {
-      const auto = this.actions.toggleGearbox();
-      el.textContent = auto ? 'AUTO' : 'MAN';
-      (this.root.querySelector('.shift') as HTMLElement).hidden = auto;
-    });
-    gb.textContent = 'AUTO';
-    on('fullscreen', () => {
-      const d = document.documentElement;
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else d.requestFullscreen?.({ navigationUI: 'hide' }).then(() => {
-        (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
-      }).catch(() => {});
-    });
-
     // Always-visible horizontal pill steering slider: direct tap-to-steer + smooth drag.
     const pad = this.root.querySelector<HTMLElement>('.steer')!;
     const knob = pad.querySelector<HTMLElement>('.knob')!;
@@ -155,6 +139,9 @@ export class TouchControls {
     this.tiltOn = on;
     this.root.classList.toggle('tilt', on);
   }
+
+  /** Shift buttons beside the pedals while the gearbox is manual. */
+  setManual(on: boolean) { this.root.querySelector<HTMLElement>('.shift')!.hidden = !on; }
 
   /** Edge events are consumed once per physics tick. */
   takeShifts(): { up: boolean; down: boolean } {

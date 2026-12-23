@@ -1,8 +1,10 @@
-// Menus without a mouse: D-pad / left stick / arrow keys move a focus ring between the buttons (spatial: the nearest
-// button in that direction), A / Cross / Enter presses it, B / Circle / Backspace goes back (resume, back button).
-// Works for every standard-mapping pad (Xbox, PlayStation, Switch Pro, generic) and the keyboard; touch and mouse
-// keep working as before (the ring only shows after a pad / arrow key was used).
-const SEL = 'button[data-act]:not([disabled]), a.source-link, input[type=text], input[type=range], label.sw';
+// Menus without a mouse: D-pad / left stick / arrow keys move one focus between the buttons (spatial: the nearest one in that
+// direction), A / Cross / Enter presses it, B / Circle / Backspace / Esc goes back, LB / RB changes the tab. A settings row is
+// one stop: left / right change its value. Something always has the focus except on touch; the mouse moves it too.
+// Every move sends a 'nav-focus' event from the element (the city selector and the garage show what has the focus).
+const SEL = 'button[data-act]:not([disabled]), a.source-link, input:not([type=color]):not([disabled]), label.sw';
+/** what gets the focus when a screen opens: the first of these that is there */
+const FIRST = ['.city-name.on', '.entry.primary', '.step input', '.form input', '.thumb.on', '.tabs.main .on', '.opts .seg .on', '.scr-foot .primary', '.primary', '.tabs .on', '.entry'];
 
 export class MenuNav {
   private prev = new Map<number, boolean[]>();
@@ -11,72 +13,134 @@ export class MenuNav {
   private repeatAt = 0;
   private held = '';
   private focused: HTMLElement | null = null;
-  active = false;
   /** off while a wheel is being calibrated (its buttons are being captured) */
   paused = false;
   private shown = false;
+  private screen = '';
 
   constructor(private root: HTMLElement) {
+    this.device(matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys');
     addEventListener('keydown', (e) => {
-      if (this.paused || this.root.hidden || (e.target as HTMLElement)?.tagName === 'INPUT' && !['ArrowUp', 'ArrowDown'].includes(e.code)) return;
+      if (this.paused || this.root.hidden) return;
+      const typing = (e.target as HTMLElement)?.tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'range';
+      if (typing && !['ArrowUp', 'ArrowDown', 'Escape'].includes(e.code)) return;
       const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code] as [number, number] | undefined;
-      if (d) { this.move(d[0], d[1]); e.preventDefault(); }
-      else if (e.code === 'Enter' && this.active && this.focused) { this.focused.click(); e.preventDefault(); }
-      else if (e.code === 'Backspace' && this.active) { this.back(); e.preventDefault(); }
+      if (d) { this.device('keys'); this.move(d[0], d[1]); e.preventDefault(); }
+      else if (e.code === 'Enter' && this.focused) { this.device('keys'); this.focused.click(); e.preventDefault(); }
+      // Esc on the pause page and in the race belongs to main.ts (resume)
+      else if (e.code === 'Backspace' || (e.code === 'Escape' && !e.repeat && !['pause', 'results'].includes(this.root.dataset.screen ?? ''))) { this.back(); e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    addEventListener('pointerdown', (e) => { this.device(e.pointerType === 'mouse' ? 'mouse' : 'touch'); if (e.pointerType !== 'mouse') this.setFocus(null); }, true);
+    this.root.addEventListener('pointerover', (e) => {
+      if (e.pointerType !== 'mouse' || this.paused) return;
+      const el = (e.target as HTMLElement).closest<HTMLElement>(SEL);
+      if (!el || el === this.focused) return;
+      this.device('mouse');
+      this.mark(el);
     });
-    addEventListener('pointerdown', () => this.clear());
+    // a mouse wheel over a strip scrolls it sideways
+    this.root.addEventListener('wheel', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('.strip, .g-parts');
+      if (el && !e.deltaX && el.scrollWidth > el.clientWidth + 4 && el.scrollHeight <= el.clientHeight + 4) { el.scrollLeft += e.deltaY; e.preventDefault(); }
+    }, { passive: false });
   }
 
-  private visible(): HTMLElement[] {
+  /** which prompts show (ui/kit.ts prompts, menu.css) */
+  private device(d: 'keys' | 'pad' | 'mouse' | 'touch', pad?: string) {
+    const b = document.body.dataset;
+    if (b.in !== d) b.in = d;
+    if (pad && b.pad !== pad) b.pad = pad;
+  }
+
+  /** Everything the focus can go to. Of the values of one settings row only the chosen one: left / right change it. */
+  private stops(): HTMLElement[] {
     return [...this.root.querySelectorAll<HTMLElement>(SEL)].filter((el) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const seg = el.closest('.opt .seg');
+      if (seg && el !== (seg.querySelector('.on:not([disabled])') ?? seg.querySelector('button:not([disabled])'))) return false;
+      return !el.matches('.step') && el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
     });
   }
-
-  private setFocus(el: HTMLElement | null) {
+  private mark(el: HTMLElement | null) {
     this.focused?.classList.remove('nav-focus');
     this.focused = el;
-    if (!el) return;
-    el.classList.add('nav-focus');
-    el.focus({ preventScroll: true });
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el?.classList.add('nav-focus');
   }
-  private clear() { this.active = false; this.setFocus(null); }
+  private setFocus(el: HTMLElement | null) {
+    this.mark(el);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    (el.closest<HTMLElement>('.opt') ?? el).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.dispatchEvent(new CustomEvent('nav-focus', { bubbles: true }));
+  }
 
-  /** Move toward (dx, dy): the closest button whose centre lies in that direction (along-axis distance + 2x sideways). */
+  /** Move toward (dx, dy): the closest stop that lies that way, first within the list the focus is in. */
   move(dx: number, dy: number) {
-    const els = this.visible();
+    const els = this.stops(), at = this.focused;
     if (!els.length) return;
-    this.active = true;
-    if (!this.focused || !this.root.contains(this.focused) || !els.includes(this.focused)) {
-      this.setFocus(els.find((e) => e.classList.contains('primary')) ?? els[0]);
+    if (!at || !els.includes(at)) { this.setFocus(this.first(els)); return; }
+    if (dx && at instanceof HTMLInputElement && at.type === 'range') {
+      const st = Number(at.step) || 1;
+      at.value = String(Math.max(Number(at.min), Math.min(Number(at.max), Number(at.value) + dx * st)));
+      at.dispatchEvent(new Event('input', { bubbles: true }));
       return;
     }
-    if (dx && this.focused instanceof HTMLInputElement && this.focused.type === 'range') {
-      const r = this.focused, st = Number(r.step) || 1;
-      r.value = String(Math.max(Number(r.min), Math.min(Number(r.max), Number(r.value) + dx * st)));
-      r.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
+    if (dx && at.matches('.toggle')) { if ((dx > 0) !== at.classList.contains('on')) at.click(); return; }
+    if (dx) {
+      const step = at.closest('[data-lr]')?.querySelector<HTMLElement>(`.step[data-v="${dx}"]`);
+      if (step) { step.click(); return; }
+      const seg = at.closest('.opt .seg');
+      if (seg) {
+        const all = [...seg.querySelectorAll<HTMLElement>('button:not([disabled])')], next = all[all.indexOf(at) + dx];
+        if (next) next.click();
+        if (next || !at.closest('.scr')?.querySelector('.tabs.side')) return;
+      }
     }
-    const a = this.focused.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const a = at.getBoundingClientRect(), list = at.closest('[data-scroll]');
     let best: HTMLElement | null = null, bs = Infinity;
     for (const el of els) {
-      if (el === this.focused) continue;
-      const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
-      const along = (bx - ax) * dx + (by - ay) * dy, side = Math.abs((bx - ax) * dy) + Math.abs((by - ay) * dx);
-      if (along <= 4) continue;
-      const score = along + 2 * side;
+      if (el === at) continue;
+      const b = el.getBoundingClientRect();
+      const ahead = (b.left + b.width / 2 - a.left - a.width / 2) * dx + (b.top + b.height / 2 - a.top - a.height / 2) * dy;
+      if (ahead <= 4) continue;
+      const gap = dx > 0 ? b.left - a.right : dx < 0 ? a.left - b.right : dy > 0 ? b.top - a.bottom : a.top - b.bottom;
+      const side = dx ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right);
+      const off = dx ? Math.abs(b.top + b.height / 2 - a.top - a.height / 2) : Math.abs(b.left - a.left);
+      const score = Math.max(0, gap) + 3 * side + 0.2 * off + (gap < -8 ? 200 : 0) + (list && el.closest('[data-scroll]') !== list ? (dy ? 4000 : 300) : 0);
       if (score < bs) { bs = score; best = el; }
     }
     if (best) this.setFocus(best);
   }
+  private first(els: HTMLElement[]) {
+    for (const q of FIRST) { const el = this.root.querySelector<HTMLElement>(q); if (el && els.includes(el)) return el; }
+    return els[0];
+  }
 
   /** B / Circle: resume, else the screen's back button. */
   back() {
-    const els = this.visible();
-    const pick = els.find((e) => e.dataset.act === 'resume') ?? els.find((e) => e.classList.contains('back-btn')) ?? els.find((e) => e.dataset.act === 'c-back');
-    pick?.click();
+    const els = [...this.root.querySelectorAll<HTMLElement>('button')].filter((e) => e.checkVisibility({ visibilityProperty: true }));
+    (els.find((e) => e.dataset.act === 'resume') ?? els.find((e) => e.classList.contains('back-btn')))?.click();
+  }
+  private tab(d: number) {
+    const all = [...this.root.querySelectorAll<HTMLElement>('.tabs:not(.sub) button')].filter((e) => e.checkVisibility());
+    all[all.findIndex((e) => e.classList.contains('on')) + d]?.click();
+  }
+
+  /** After a redraw or on a new screen: the same button again, or this screen's first one. */
+  private keep() {
+    const at = this.focused, screen = this.root.dataset.screen ?? '';
+    if (screen !== this.screen) { this.screen = screen; this.mark(null); }
+    else if (at && this.root.contains(at)) return;
+    if (document.body.dataset.in === 'touch') { this.mark(null); return; }
+    const typing = document.activeElement;
+    if (typing instanceof HTMLInputElement && this.root.contains(typing)) { this.mark(typing); return; }
+    const els = this.stops();
+    if (!els.length) { this.mark(null); return; }
+    const was = this.focused?.dataset;
+    // (never a tab that is no longer the open one)
+    const same = was?.act && !(this.focused!.closest('.tabs') && !els.some((e) => e.dataset.act === was.act && e.dataset.v === was.v && e.classList.contains('on'))) ? els.find((e) => e.dataset.act === was.act && e.dataset.v === was.v && e.dataset.k === was.k) ?? els.find((e) => e.dataset.act === was.act && e.dataset.k === was.k && !!e.closest('.opt .seg')) : undefined;
+    const to = same ?? this.first(els);
+    this.mark(to);
+    if (!(to instanceof HTMLInputElement)) to.focus({ preventScroll: true });
   }
 
   /** The pads' buttons as they are now become `prev` (so a button already down is not a press). */
@@ -98,7 +162,8 @@ export class MenuNav {
     if (this.root.hidden) {
       // driving: no pad reads at all. The frame the menu opens takes the buttons as they are (below), so a button held
       // while it opens (the Start that paused) is still not a press.
-      this.focused = null; this.shown = false;
+      if (this.focused) this.mark(null);
+      this.shown = false; this.screen = '';
       return;
     }
     if (this.paused) { this.snapshot(); return; }   // a wheel is being calibrated: keep the state current
@@ -108,12 +173,7 @@ export class MenuNav {
       this.snapshot();
       return;
     }
-    if (this.focused && !this.root.contains(this.focused)) {
-      // the menu re-rendered: find the same button again, or start over
-      const act = this.focused.dataset.act, v = this.focused.dataset.v;
-      this.focused = null;
-      if (this.active && act) this.setFocus(this.visible().find((e) => e.dataset.act === act && e.dataset.v === v) ?? null);
-    }
+    this.keep();
     const pads = navigator.getGamepads?.() ?? [];
     for (let pi = 0; pi < pads.length; pi++) {
       const p = pads[pi];
@@ -125,10 +185,13 @@ export class MenuNav {
       this.prev.set(p.index, now2);
       this.spare.set(p.index, prev);
       const edge = (i: number) => !!now2[i] && !prev[i];
+      if (now2.some(Boolean)) this.device('pad', /054c|playstation|dualshock|dualsense/i.test(p.id) ? 'ps' : 'xbox');
       if (p.mapping === 'standard') {
-        if (edge(0)) { if (this.active && this.focused) this.focused.click(); else this.move(0, 1); }
+        if (edge(0)) { if (this.focused) this.focused.click(); else this.move(0, 1); }
         if (edge(1)) this.back();
-        if (edge(9)) this.visible().find((e) => e.dataset.act === 'resume')?.click();   // Start / Options / Menu: resume
+        if (edge(4)) this.tab(-1);
+        if (edge(5)) this.tab(1);
+        if (edge(9)) this.root.querySelector<HTMLElement>('[data-act="resume"]')?.click();   // Start / Options / Menu: resume
       }
       // direction: D-pad (standard 12-15) or the left stick, with key-repeat
       const ax = p.axes[0] ?? 0, ay = p.axes[1] ?? 0;
@@ -141,6 +204,7 @@ export class MenuNav {
       if (key !== this.held || now >= this.repeatAt) {
         this.repeatAt = now + (key !== this.held ? 380 : 130);
         this.held = key;
+        this.device('pad');
         this.move(dir === 'l' ? -1 : dir === 'r' ? 1 : 0, dir === 'u' ? -1 : dir === 'd' ? 1 : 0);
       }
     }

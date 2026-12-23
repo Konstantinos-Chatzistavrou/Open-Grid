@@ -31,6 +31,9 @@ export interface Selection {
   realism: boolean;
   /** races: true = tactical physics police pursuit enabled (ignored in Free Roam; forced ON in mandatory-patrol districts) */
   copMode: boolean;
+  /** single-player races: 'auto' = whatever comes, and the hour they start at (-1 = the world clock's) */
+  weather: 'auto' | 'dry' | 'rain';
+  hour: number;
   /** AI rival difficulty 60..110% (scales real tyre grip utilization, braking, racing line accuracy & reaction time) */
   aiDiff: number;
   /** When true, AI difficulty automatically adapts to match the player's real pace over sectors */
@@ -224,7 +227,7 @@ export function loadSelection(cars: CatalogCar[], params: URLSearchParams): Sele
   const starter = cars.find((c) => c.id === 'vela_gt')?.id ?? cars[0].id;
   const side = (): Side => ({ car: starter, mods: {}, skin: 'classic' });
   const sel = { career: 'sp', sides: { sp: side(), mp: side() }, paint: {}, finish: 'gloss', mode: 'race', laps: 3,
-    name: `Driver ${Math.floor(1000 + Math.random() * 9000)}`, realism: true, copMode: true, aiDiff: 88, aiAdaptive: false, custom: {}, avatarGear: { ...DEFAULT_AVATAR_GEAR } } as unknown as Selection;
+    name: `Driver ${Math.floor(1000 + Math.random() * 9000)}`, realism: true, copMode: true, weather: 'auto', hour: -1, aiDiff: 88, aiAdaptive: false, custom: {}, avatarGear: { ...DEFAULT_AVATAR_GEAR } } as unknown as Selection;
   for (const k of ['car', 'mods', 'skin'] as const)
     Object.defineProperty(sel, k, { enumerable: false, get: () => sel.sides[sel.career][k], set: (v) => { (sel.sides[sel.career] as unknown as Record<string, unknown>)[k] = v; } });
   const cleanMods = (o: unknown) => {
@@ -256,6 +259,8 @@ export function loadSelection(cars: CatalogCar[], params: URLSearchParams): Sele
       if (typeof s.name === 'string' && s.name.trim()) sel.name = s.name.trim().slice(0, 18);
       if (typeof s.realism === 'boolean') sel.realism = s.realism;
       if (typeof s.copMode === 'boolean') sel.copMode = s.copMode;
+      if (['auto', 'dry', 'rain'].includes(s.weather)) sel.weather = s.weather;
+      if (typeof s.hour === 'number' && s.hour >= -1 && s.hour < 24) sel.hour = s.hour;
       if (typeof s.aiDiff === 'number' && Number.isFinite(s.aiDiff)) sel.aiDiff = Math.max(60, Math.min(110, Math.round(s.aiDiff)));
       if (typeof s.aiAdaptive === 'boolean') sel.aiAdaptive = s.aiAdaptive;
       if (s.avatarGear && typeof s.avatarGear === 'object') Object.assign(sel.avatarGear, s.avatarGear);

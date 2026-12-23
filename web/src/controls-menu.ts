@@ -10,8 +10,9 @@ import { Calibration } from './calibrate';
 import { PAD_BINDINGS, PAD_LABELS, axisValue, classify, defaultSettings, deviceKey, type PadFamily } from './devices';
 import { ForceFeedback } from './ffb';
 import type { BindAction, Input } from './input';
+import { btn, choices, esc, note, onOff, row, section } from './ui/kit';
+import { L } from './ui/text';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const FAMILY_NAME: Record<PadFamily, string> = { xbox: 'Xbox', playstation: 'PlayStation', switch: 'Switch Pro', generic: 'Generic' };
 const ROTATIONS = [270, 540, 900, 1080];
 const LOCKS = [360, 540, 720, 900];
@@ -46,132 +47,100 @@ export class ControlsUi {
   get calibrating() { return !!this.cal; }
 
   html(): string {
-    const s = this.s();
-    const toggle = (act: string, on: boolean) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-v="1">On</button><button class="chip ${on ? '' : 'on'}" data-act="${act}" data-v="0">Off</button>`;
-    // devices
-    const pads = this.pads();
-    const dev = [`<div class="dev ${this.input.device === 'keys' ? 'on' : ''}"><b>⌨ Keyboard</b><span class="dim">always on</span></div>`];
+    const s = this.s(), pads = this.pads();
+    if (this.cal) return this.wheelHtml();
+    const dev = (on: boolean, name: string, about: string) => `<p class="dev${on ? ' on' : ''}"><b>${name}</b><small>${about}</small></p>`;
+    const devices = [dev(this.input.device === 'keys', L('Keyboard'), L('always on'))];
     for (const p of pads) {
-      const c = classify(p);
-      const name = c.kind === 'wheel' ? `🛞 ${esc(c.model.name)}` : `🎮 ${FAMILY_NAME[c.family]} controller`;
-      const live = (this.input.device === 'pad' || this.input.device === 'wheel') && this.input.activeIndex === p.index;
-      dev.push(`<div class="dev ${live ? 'on' : ''}"><b>${name}</b><span class="dim">${esc(p.id.slice(0, 64))}</span></div>`);
+      const c = classify(p), live = (this.input.device === 'pad' || this.input.device === 'wheel') && this.input.activeIndex === p.index;
+      devices.push(dev(live, c.kind === 'wheel' ? esc(c.model.name) : L('{name} controller', { name: FAMILY_NAME[c.family] }), esc(p.id.slice(0, 64))));
     }
-    if (matchMedia('(pointer: coarse)').matches) dev.push(`<div class="dev ${this.input.device === 'touch' ? 'on' : ''}"><b>📱 Touch screen</b><span class="dim">${s.touchSteering === 'tilt' ? 'tilt steering' : 'on-screen steering pad'}</span></div>`);
-    const devices = `${dev.join('')}${pads.length ? '' : '<p class="dim small-note">No controller or wheel seen yet: plug it in and press any button on it (browsers only show a gamepad after a button press).</p>'}
-      <p class="dim small-note">The device you last touched drives. Any mix works.</p>`;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (touch) devices.push(dev(this.input.device === 'touch', L('Touch screen'), s.touchSteering === 'tilt' ? L('steer by tilting') : L('steer with the pad on the screen')));
 
     // Full remappable Keyboard & Controller actions (console-cert accessibility requirement)
     const ACTIONS: { id: BindAction; label: string; pad?: boolean }[] = [
       { id: 'throttle', label: 'Throttle', pad: true },
-      { id: 'brake', label: 'Brake / Reverse', pad: true },
-      { id: 'steerLeft', label: 'Steer Left' },
-      { id: 'steerRight', label: 'Steer Right' },
-      { id: 'shiftUp', label: 'Shift Up', pad: true },
-      { id: 'shiftDown', label: 'Shift Down', pad: true },
+      { id: 'brake', label: 'Brake and reverse', pad: true },
+      { id: 'steerLeft', label: 'Steer left' },
+      { id: 'steerRight', label: 'Steer right' },
+      { id: 'shiftUp', label: 'Shift up', pad: true },
+      { id: 'shiftDown', label: 'Shift down', pad: true },
       { id: 'handbrake', label: 'Handbrake', pad: true },
       { id: 'lineLock', label: 'Line lock (front brakes: burnout)', pad: true },
       { id: 'clutch', label: 'Clutch', pad: true },
-      { id: 'reset', label: 'Recover / Repair', pad: true },
+      { id: 'reset', label: 'Back on the road', pad: true },
       { id: 'camera', label: 'Camera', pad: true },
       { id: 'lights', label: 'Lights', pad: true },
-      { id: 'flash', label: 'Flash Wager (1v1)', pad: true },
-      { id: 'stake', label: 'Switch Wager Stakes', pad: true },
-      { id: 'board', label: 'Zone Leaderboards', pad: true },
-      { id: 'photo', label: 'Photo Mode (4K)', pad: true },
-      { id: 'replay', label: 'Cinematic Replay', pad: true },
-      { id: 'carMeet', label: 'Car Meet Hub', pad: true },
-      { id: 'stepOut', label: 'Step Out / Walk', pad: true },
-      { id: 'interact', label: 'Race Node Matchmaking', pad: true },
-      { id: 'hud', label: 'Hide HUD', pad: true },
-      { id: 'map', label: 'Minimap' },
+      { id: 'flash', label: 'Challenge a rival', pad: true },
+      { id: 'stake', label: 'Change the stake', pad: true },
+      { id: 'board', label: 'Tables of the zones', pad: true },
+      { id: 'photo', label: 'Photo', pad: true },
+      { id: 'replay', label: 'Replay', pad: true },
+      { id: 'carMeet', label: 'Car meet', pad: true },
+      { id: 'stepOut', label: 'Get out and walk', pad: true },
+      { id: 'interact', label: 'Join a race on the street', pad: true },
+      { id: 'hud', label: 'Hide the display', pad: true },
+      { id: 'map', label: 'Map' },
       { id: 'garage', label: 'Menu' },
       { id: 'pause', label: 'Pause', pad: true },
     ];
     const fmtKey = (code: string) => code.replace(/^Key/, '').replace(/^Digit/, '');
     const listen = this.input.listeningBind;
-    const keys = ACTIONS.map((a) => {
-      const wait = listen?.kind === 'key' && listen.action === a.id;
-      return `<div class="bind"><button class="chip ${wait ? 'on' : ''}" data-act="c-rebind-key" data-v="${a.id}">${wait ? 'Press key…' : esc(fmtKey(this.input.keyBinds[a.id]))}</button><span>${a.label}</span></div>`;
-    }).join('');
+    const bind = (act: string, id: string, label: string, wait: boolean, now: string, ask: string) =>
+      `<div class="bind${wait ? ' listen' : ''}"><span>${L(label)}</span>${btn(wait ? ask : esc(now), act, { v: id })}</div>`;
+    const keys = ACTIONS.map((a) => bind('c-rebind-key', a.id, a.label, listen?.kind === 'key' && listen.action === a.id, fmtKey(this.input.keyBinds[a.id]), L('Press a key'))).join('');
 
-    // controller layout (every button remappable)
+    // controller: every button can be changed, shown with the names printed on that pad
     const fam = this.layout ?? (this.input.device === 'pad' ? this.input.family : (pads.map((p) => classify(p)).find((c) => c.kind === 'pad') as { family: PadFamily } | undefined)?.family ?? 'xbox');
-    const L = PAD_LABELS[fam];
-    const padBtnName = (idx: number) => idx < 0 ? 'Unbound' : (Object.entries(L)[idx]?.[1] ?? `Btn ${idx}`);
-    const famChips = (Object.keys(FAMILY_NAME) as PadFamily[]).map((f) => `<button class="chip ${f === fam ? 'on' : ''}" data-act="c-layout" data-v="${f}">${FAMILY_NAME[f]}</button>`).join('');
-    const binds = ACTIONS.filter((a) => a.pad).map((a) => {
-      const wait = listen?.kind === 'pad' && listen.action === a.id;
-      const bIdx = this.input.padBinds[a.id];
-      return `<div class="bind"><button class="chip ${wait ? 'on' : ''}" data-act="c-rebind-pad" data-v="${a.id}">${wait ? 'Press button…' : esc(padBtnName(bIdx))}</button><span>${a.label}</span></div>`;
-    }).join('');
-    const pad = `<div class="chips">${famChips}</div><p class="dim small-note">Click any button below to remap every controller action individually.</p><div class="binds">${binds}</div>
-      <div class="opts"><span class="dim">VIBRATION</span>${toggle('c-vib', s.padVibration)}<button class="chip" data-act="c-vibtest">Test</button></div>
-      <p class="dim small-note">Menus: D-pad / stick to move, ${L.a} to select, ${L.b} to go back. Vibration: front tyres scrubbing (light motor), rear sliding or spinning and crashes (heavy motor), ABS pulses.</p>`;
-
-    return `<div class="lobby-screen"><div class="card lobby-card controls-card">
-      <div class="lobby-head"><button data-act="c-back" class="back-btn">← Back</button><div><div class="kicker">INPUT</div><h2>Controls</h2></div></div>
-      ${this.note ? `<div class="pnote">${esc(this.note)}</div>` : ''}
-      <h3>Devices</h3>${devices}
-      <h3>Steering wheel</h3>${this.wheelHtml()}
-      <h3>Controller <small class="dim">(Xbox, PlayStation, Switch Pro, any standard pad)</small></h3>${pad}
-      <h3>Keyboard</h3><div class="binds">${keys}</div>
-      <h3>Phone &amp; tablet</h3>
-      <div class="opts"><span class="dim">STEERING</span><button class="chip ${s.touchSteering === 'touch' ? 'on' : ''}" data-act="c-tilt" data-v="0">Touch pad</button><button class="chip ${s.touchSteering === 'tilt' ? 'on' : ''}" data-act="c-tilt" data-v="1">Tilt</button>
-        ${s.touchSteering === 'tilt' ? '<button class="chip" data-act="c-recentre">Set straight</button>' : ''}</div>
-      <div class="opts"><span class="dim">VIBRATION</span>${toggle('c-haptics', s.haptics)}</div>
-      <p class="dim small-note">Tilt: hold the phone the way you want "straight", then tap Set straight (also the ⟲ button while driving); 35° of tilt is full lock. Vibration on crashes and slides works on Android; iPhones have no web vibration.</p>
-      <div class="lobby-foot"><button data-act="c-reset" class="small">Reset all controls</button><button data-act="c-back" class="primary">Done</button></div>
-    </div></div>`;
+    const names = Object.values(PAD_LABELS[fam]), nameOf = (i: number) => (i < 0 ? L('None') : names[i] ?? ({ 12: 'D-pad ↑', 13: 'D-pad ↓', 14: 'D-pad ←', 15: 'D-pad →' } as Record<number, string>)[i] ?? L('Button {n}', { n: i }));
+    const binds = ACTIONS.filter((a) => a.pad).map((a) => bind('c-rebind-pad', a.id, a.label, listen?.kind === 'pad' && listen.action === a.id, nameOf(this.input.padBinds[a.id]), L('Press a button'))).join('');
+    const phone = section(L('Phone and tablet'), `<div class="opts">
+      ${row(L('Steering'), choices('c-tilt', [{ v: 0, label: L('Pad on the screen'), on: s.touchSteering === 'touch' }, { v: 1, label: L('Tilt the phone'), on: s.touchSteering === 'tilt' }]), L('35° of tilt is full lock'))}
+      ${s.touchSteering === 'tilt' ? row(L('Straight ahead'), btn(L('Set now'), 'c-recentre'), L('Hold the phone the way you want to drive straight, then press')) : ''}
+      ${row(L('Vibration'), onOff('c-haptics', s.haptics), L('On crashes and slides. iPhones do not allow it.'))}</div>`);
+    return `${note(esc(this.note))}
+      ${touch ? phone : ''}
+      ${section(L('Connected'), devices.join('') + (pads.length ? '' : `<p class="dim">${L('Plug in a controller or a wheel and press a button on it.')}</p>`), L('The one you touched last drives'))}
+      ${section(L('Controller'), `<div class="opts">${row(L('Button names'), choices('c-layout', (Object.keys(FAMILY_NAME) as PadFamily[]).map((f) => ({ v: f, label: FAMILY_NAME[f], on: f === fam }))))}
+        ${row(L('Vibration'), onOff('c-vib', s.padVibration) + btn(L('Try it'), 'c-vibtest', { quiet: true }))}</div><div class="binds">${binds}</div>`)}
+      ${section(L('Steering wheel'), this.wheelHtml())}
+      ${section(L('Keyboard'), `<div class="binds">${keys}</div>`)}
+      ${touch ? '' : phone}`;
   }
 
   private wheelHtml(): string {
     const s = this.s(), w = this.wheelPad();
-    const ffb = this.ffbHtml();
     if (this.cal) {
       const st = this.cal.current;
-      return `<div class="calib">
-        <div class="kicker">CALIBRATING · STEP ${this.cal.step + 1} / ${this.cal.steps.length}</div>
-        <div class="cal-prompt">${esc(st?.prompt ?? '')}</div>
-        <div class="cal-live" id="c-live">${esc(this.cal.live)}</div>
-        <p class="dim small-note">Each step moves on by itself once it sees the input (released afterwards); or use the buttons.</p>
-        <div class="opts"><button class="primary" data-act="c-next">Next</button>${st?.optional ? '<button data-act="c-skip">Skip</button>' : ''}<button data-act="c-cancel">Cancel</button></div>
-      </div>`;
+      return `<p class="dim">${L('Step {n} of {all}', { n: this.cal.step + 1, all: this.cal.steps.length })}</p>
+        <p class="cal-prompt">${esc(st?.prompt ?? '')}</p><p class="cal-live" id="c-live">${esc(this.cal.live)}</p>
+        <div class="acts">${btn(L('Next'), 'c-next', { main: true })}${st?.optional ? btn(L('Skip'), 'c-skip') : ''}${btn(L('Cancel'), 'c-cancel', { quiet: true })}</div>`;
     }
-    if (!w) {
-      return `<p class="dim small-note">No wheel seen. Plug it in and press a button on it. Logitech, Thrustmaster, Fanatec, Moza, Simucube, Simagic, Asetek, Cammus, PXN, OpenFFBoard and other HID wheels all work for steering and pedals.</p>${ffb}`;
-    }
-    const c = classify(w);
-    const key = deviceKey(w), cal = s.calibration[key], rot = this.input.rotation(w);
+    if (!w) return `<p class="dim">${L('Plug in a wheel and press a button on it.')}</p>${this.ffbHtml()}`;
+    const c = classify(w), cal = s.calibration[deviceKey(w)], rot = this.input.rotation(w);
     const wheels = this.pads().filter((p) => classify(p).kind === 'wheel');
-    const pick = wheels.length > 1 ? `<div class="chips">${wheels.map((p) => `<button class="chip ${p === w ? 'on' : ''}" data-act="c-wheel" data-v="${p.index}">${esc((classify(p) as { model: { name: string } }).model.name)}</button>`).join('')}</div>` : '';
-    return `${pick}<div class="dev on"><b>🛞 ${esc(c.kind === 'wheel' ? c.model.name : w.id)}</b><span class="dim">${cal ? 'calibrated' : 'not calibrated: steering guessed on axis 0, pedals off until you calibrate'}</span></div>
-      <div class="meters" id="c-meters"><div><span>Steer</span><div class="bar mid"><i></i></div></div><div><span>Throttle</span><div class="bar"><i></i></div></div><div><span>Brake</span><div class="bar"><i></i></div></div><div><span>Clutch</span><div class="bar"><i></i></div></div></div>
-      <div class="opts"><button class="primary" data-act="c-cal">${cal ? 'Recalibrate' : 'Calibrate wheel &amp; pedals'}</button></div>
-      <div class="opts"><span class="dim">WHEEL ROTATION</span>${ROTATIONS.map((r) => `<button class="chip ${rot === r ? 'on' : ''}" data-act="c-rot" data-v="${r}">${r}°</button>`).join('')}<span class="dim small-note">= the range set on the wheel / its driver</span></div>
-      <div class="opts"><span class="dim">CAR LOCK TO LOCK</span>${LOCKS.map((r) => `<button class="chip ${s.wheelLockToLock === r ? 'on' : ''}" data-act="c-lock" data-v="${r}">${r}°</button>`).join('')}<span class="dim small-note">wheel turn for full steering lock (road car ≈ 720°)</span></div>
-      <div class="opts"><span class="dim">H-SHIFTER</span><button class="chip ${s.hShifter ? 'on' : ''}" data-act="c-hshift" data-v="1">On</button><button class="chip ${s.hShifter ? '' : 'on'}" data-act="c-hshift" data-v="0">Off</button>
-        <span class="dim small-note">${s.hShifter ? (cal && Object.keys(cal.hShifter).length ? `${Object.keys(cal.hShifter).length} gates mapped` : 'recalibrate to map the gates') : 'paddles / sequential'}</span></div>
-      ${ffb}`;
+    const degrees = (act: string, list: number[], now: number) => choices(act, list.map((r) => ({ v: r, label: `${r}°`, on: r === now })));
+    const meter = (label: string) => `<div><small>${label}</small><div class="bar"><i></i></div></div>`;
+    return `${wheels.length > 1 ? choices('c-wheel', wheels.map((p) => ({ v: p.index, label: esc((classify(p) as { model: { name: string } }).model.name), on: p === w }))) : ''}
+      <div class="meters" id="c-meters">${meter(L('Steering'))}${meter(L('Throttle'))}${meter(L('Brake'))}${meter(L('Clutch'))}</div>
+      <div class="opts">
+      ${row(esc(c.kind === 'wheel' ? c.model.name : w.id), btn(cal ? L('Calibrate again') : L('Calibrate wheel and pedals'), 'c-cal'), cal ? L('Calibrated') : L('Not calibrated: the pedals stay off until you do'))}
+      ${row(L('Rotation of the wheel'), degrees('c-rot', ROTATIONS, rot), L('The range set on the wheel itself'))}
+      ${row(L('Turn for full lock'), degrees('c-lock', LOCKS, s.wheelLockToLock), L('A road car needs about 720°'))}
+      ${row(L('H-shifter'), onOff('c-hshift', s.hShifter), !s.hShifter ? L('Paddles or a sequential lever') : cal && Object.keys(cal.hShifter).length ? L('{n} gears known', { n: Object.keys(cal.hShifter).length }) : L('Calibrate again so the gears are known'))}
+      </div>${this.ffbHtml()}`;
   }
 
   private ffbHtml(): string {
     const s = this.s(), f = this.ffb;
-    const slider = (id: string, label: string, v: number) => `<label class="field slider"><span class="dim">${label}</span><input id="${id}" type="range" min="0" max="100" step="5" value="${Math.round(v * 100)}" /><b id="${id}-v">${Math.round(v * 100)}%</b></label>`;
-    const profChip = (id: 'direct_drive' | 'belt' | 'gear', label: string) =>
-      `<button class="chip ${s.ffbProfile === id ? 'on' : ''}" data-act="c-ffbprof" data-v="${id}">${label}</button>`;
-    const tuning = `<div class="opts"><span class="dim">WHEEL PROFILE</span>${profChip('direct_drive', 'Direct Drive (Moza/Simucube)')}${profChip('belt', 'Belt-Driven (Thrustmaster/CSL)')}${profChip('gear', 'Gear-Driven (Logitech G29)')}</div>
-      ${slider('c-ffbs', 'STRENGTH', s.ffbStrength)}
-      ${slider('c-ffbm', 'SAFETY CAP', s.ffbMax)}
-      ${slider('c-ffbd', 'DAMPER', s.ffbDamper)}
-      ${slider('c-ffbf', 'FRICTION', s.ffbFriction)}
-      ${slider('c-ffbr', 'ROAD EFFECTS', s.ffbRoadEffects)}`;
-    if (!ForceFeedback.available) return `<h4>Force feedback (FFB Profiles)</h4>${tuning}<p class="dim small-note">${esc(f.status)}.</p>`;
-    return `<h4>Force feedback (FFB Profiles)</h4>
-      <div class="opts"><span class="${f.driver ? '' : 'dim'}">${esc(f.status)}</span>${f.driver ? '' : '<button class="primary" data-act="c-ffb">Connect wheel for force feedback</button>'}</div>
-      ${tuning}
-      ${f.driver ? `<div class="opts"><button data-act="c-ffbtest">Test: push left</button><span class="dim">DIRECTION</span><button class="chip ${s.ffbInvert ? '' : 'on'}" data-act="c-ffbinv" data-v="0">Normal</button><button class="chip ${s.ffbInvert ? 'on' : ''}" data-act="c-ffbinv" data-v="1">Inverted</button></div>` : ''}
-      <p class="dim small-note">Direct Drive uses lower damper &amp; higher dynamic range; Belt/Gear presets boost road effects &amp; friction so Logitech and Moza bases each feel authentic.</p>`;
+    const slider = (id: string, label: string, v: number) => row(label, `<div class="slide"><input id="${id}" type="range" aria-label="${label}" min="0" max="100" step="5" value="${Math.round(v * 100)}" /><b id="${id}-v">${Math.round(v * 100)}%</b></div>`);
+    return `<h3>${L('Force feedback')}</h3><div class="opts">
+      ${row(L('Connection'), ForceFeedback.available && !f.driver ? btn(L('Connect the wheel'), 'c-ffb') : '', esc(f.status))}
+      ${row(L('Kind of wheel'), choices('c-ffbprof', ([['direct_drive', L('Direct drive')], ['belt', L('Belt')], ['gear', L('Gears')]] as const).map(([v, label]) => ({ v, label, on: s.ffbProfile === v }))))}
+      ${slider('c-ffbs', L('Strength'), s.ffbStrength)}${slider('c-ffbm', L('Highest force'), s.ffbMax)}${slider('c-ffbd', L('Damping'), s.ffbDamper)}
+      ${slider('c-ffbf', L('Friction'), s.ffbFriction)}${slider('c-ffbr', L('Road surface'), s.ffbRoadEffects)}
+      ${f.driver ? row(L('Direction'), choices('c-ffbinv', [{ v: 0, label: L('Normal'), on: !s.ffbInvert }, { v: 1, label: L('Reversed'), on: s.ffbInvert }]) + btn(L('Push left'), 'c-ffbtest', { quiet: true }), L('The test must turn the wheel to the left')) : ''}</div>`;
   }
 
   /** Clicks on data-act="c-…" buttons. Returns true when handled. */
