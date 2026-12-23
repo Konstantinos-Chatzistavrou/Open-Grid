@@ -847,6 +847,8 @@ SITES = {      # (bb_towers, the Brooklyn Bridge, waits for a NYC tile that reac
     "lisbon": {"arco_3": S(augusta, drop=True, inside=1), "restaur": S(restauradores, drop=True), "pombal": S(pombal, drop=True), "pedro_8": S(dpedro, drop=True), "jose_3": S(dom_jose, drop=True, yaw=-73), "colunas": S(colunas, yaw=17), "castelo": S(castelo)},
 }
 
+import landmark_towers; landmark_towers.add(SITES, S)      # New York's towers
+
 _SITES = None
 
 

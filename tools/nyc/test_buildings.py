@@ -106,13 +106,18 @@ class RealTiles(unittest.TestCase):
                 self.assertTrue(all(math.isfinite(v) for v in c.values()))
             self.assertLess(r["far_tris"], r["tris"])
 
-    def test_empire_state_is_matched_with_its_real_height(self):
-        ix, iy = tl.tile_of(-17, -1060)
-        bl = B.tile_buildings(ix, iy)
-        lms = B.match_landmarks([(k, p, float(it["h"]), it["id"], p.centroid.coords[0]) for k, (it, p, j) in enumerate(bl)])
-        names = {v["name"]: k for k, v in lms.items()}
-        self.assertIn("Empire State Building", names)
-        self.assertAlmostEqual(float(bl[names["Empire State Building"]][0]["h"]), 377.6, places=1)
+    def test_famous_towers_have_their_real_height_and_place(self):
+        import landmark_models as M
+        sites = M.sites("nyc")
+        for key, top, near in (("empire_state", 443.2, (-17, -1060)), ("chrysler", 318.9, (857, -708)), ("flatiron", 91.0, (-351, -1886)),
+                                ("one_wtc", 541.3, (-2338, -4996)), ("rockefeller", 259.0, (493, 129)), ("grand_central", 45.5, (698, -585))):
+            tile = B.tile_buildings(*tl.tile_of(*near))
+            self.assertIn("site_" + key, [it["id"] for it, p, j in tile])
+            self.assertFalse([it["id"] for it, p, j in tile if not it["id"].startswith("site_") and p.intersection(M.polygon(sites[key])).area > .1 * p.area], key)      # the old block is gone (neighbours may touch)
+            A = {"facade": B.Acc("facade"), "roof": B.Acc("roof")}; M.build(A, sites[key], False)
+            P = np.concatenate([np.concatenate(a.p) for a in A.values()])
+            self.assertAlmostEqual(float(P[:, 2].max()), top, delta=.2, msg=key)
+            self.assertLess(math.dist((P[:, :2].max(0) + P[:, :2].min(0)) / 2, near), 8, key)
 
 
 if __name__ == "__main__":

@@ -32,16 +32,7 @@ MONUMENT_CODES = {"church", "cathedral", "chapel", "basilica", "mosque", "temple
                   "castle", "bell_tower", "monument", "triumphal_arch", "fort"}
 # landmarks: matched to the real footprint (by bbl or by the tallest footprint near a point). tiers: (fraction of roof height, inset as a fraction of
 # the footprint's inscribed radius); spire = metres above the roof.
-LANDMARKS = [
-    dict(name="Empire State Building", bbl="1008350041", spire=65.0, tint=(0.50, 0.47, 0.40),
-         tiers=[(0.069, 0.0), (0.162, 0.28), (0.215, 0.5), (0.85, 0.62), (0.90, 0.75), (0.94, 0.85), (0.97, 0.92), (1.0, 0.96)]),
-    dict(name="Chrysler Building", at=(845, -711), r=60, hmin=150, spire=40.0, tint=(0.46, 0.48, 0.5),
-         tiers=[(0.19, 0.0), (0.24, 0.3), (0.77, 0.45), (0.84, 0.6), (0.89, 0.72), (0.93, 0.82), (0.97, 0.9), (1.0, 0.95)]),
-    dict(name="One World Trade Center", at=(-2358, -5030), r=200, hmin=300, spire=124.0, tint=(0.13, 0.19, 0.24), tiers=[(1.0, 0.0)]),
-    dict(name="30 Rockefeller Plaza", at=(574, 78), r=70, hmin=150, spire=0.0, tint=(0.52, 0.48, 0.40),
-         tiers=[(0.18, 0.0), (0.45, 0.35), (0.75, 0.5), (1.0, 0.62)]),
-    dict(name="Flatiron Building", at=(-355, -1877), r=40, hmin=70, spire=0.0, tint=(0.55, 0.50, 0.42), tiers=[(1.0, 0.0)]),
-    dict(name="Grand Central Terminal", at=(701, -589), r=60, hmin=30, hmax=120, spire=0.0, tint=(0.52, 0.46, 0.36), tiers=[(1.0, 0.0)]),
+LANDMARKS = [      # (the other famous towers: landmark_towers.py)
     dict(name="Penn Station / Madison Square Garden", at=(-676, -822), r=80, hmin=20, hmax=120, spire=0.0, tint=(0.38, 0.38, 0.40), tiers=[(1.0, 0.0)]),
 ]
 
