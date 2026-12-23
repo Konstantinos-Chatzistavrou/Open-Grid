@@ -21,6 +21,7 @@ from shapely.strtree import STRtree
 import mapbox_earcut as earcut
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bridges
 import tilelib
 from tilelib import Mesh, TILE, write_glb, tile_bounds, tile_name
 
@@ -709,13 +710,19 @@ def road_surface(drive_polys, park_lot, B):
     return road
 
 
-def bank_height(line):
-    """how far the ground along a bank stands above the level of its water: the quay wall has to reach down that far"""
+def water_z(g):
+    """the surface of a piece of water, relative to its body's level: rivers lie deeper below the streets than ponds"""
     import terrain
-    if not terrain.active():
-        return 0.0
+    p = g.representative_point()
+    return Z_WATER - terrain.river_drop(p.x, p.y)
+
+
+def bank_height(line):
+    """how far down from the ordinary pond wall a quay wall has to reach: the ground along it above its water's level, and the river's own drop"""
+    import terrain
     p = np.asarray(line.coords); q = line.interpolate(0.5, normalized=True)
-    return float(np.clip(np.max(terrain.H(p[:, 0], p[:, 1])) - terrain.water_level_at(q.x, q.y), 0.0, 60.0))
+    up = float(np.clip(np.max(terrain.H(p[:, 0], p[:, 1])) - terrain.water_level_at(q.x, q.y), 0.0, 60.0)) if terrain.active() else 0.0
+    return up + terrain.river_drop(q.x, q.y)
 
 
 def build_tile(ctx, ix, iy, debug=False):
@@ -830,7 +837,9 @@ def build_tile(ctx, ix, iy, debug=False):
         acc.flat("plaza", tri_geom(plaza_r.intersection(T), KERB_H, afn))
         acc.flat("grass", tri_geom(park_r.intersection(T), KERB_H))
         acc.flat("curb", tri_geom(curb_top.intersection(T), KERB_H, None, (0.78, 0.78, 0.76)))
-        acc.flat("water", tri_geom(water.intersection(T), Z_WATER))
+        under = clean(polyonly(road.intersection(wat))) if not (road.is_empty or wat.is_empty) else Polygon()      # the river goes on under a bridge
+        for g in polys(polyonly(unary_union([water, under.buffer(0.02)]).intersection(T))) if not under.is_empty else polys(water.intersection(T)):
+            acc.flat("water", tri_geom(g, water_z(g)))
 
         # --- kerb faces: road boundary where it touches a raised surface (road is on the left of the oriented boundary)
         if not road.is_empty:
@@ -844,6 +853,7 @@ def build_tile(ctx, ix, iy, debug=False):
                 w = wall_strip(l, 0.0, KERB_H, left, (0.82, 0.82, 0.8, 1.0))
                 if w:
                     acc.add("curb", w[0], w[1], w[2], w[3], w[4])
+        bridges.add(ctx, road, water, T, acc)
         # --- sea wall / pond banks: raised boundary facing water
         if not water.is_empty and not raised0.is_empty:
             rz = clean(unary_union([orient(p, 1.0) for p in polys(raised0)]))

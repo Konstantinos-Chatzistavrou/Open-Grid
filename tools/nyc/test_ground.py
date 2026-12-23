@@ -34,7 +34,7 @@ for t, (meshes, graph, info) in res.items():
     parts = [P["curb"], P["road"], P["sidewalk"], P["plaza"], P["park"], P["water"]]
     cover = unary_union(parts)
     miss = T.difference(cover).area
-    over = sum(p.area for p in parts) - cover.area
+    over = sum(p.area for p in parts) - cover.area - P["road"].intersection(P["water"]).area      # a deck or quay road may lie over the (lower) water
     check(miss < 0.5 and over < 0.5, f"tile {t}: partition covers the tile (hole {miss:.3f} m2, overlap {over:.3f} m2)")
     tris = sum(len(m.idx) for m in meshes)
     check(tris <= 25000, f"tile {t}: {tris} tris <= 25k")

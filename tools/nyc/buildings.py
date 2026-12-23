@@ -706,6 +706,12 @@ def init_world():
     _BUCKETS = {}
     for d in _W.items["buildings"]:
         if d.get("name") in KNOWN_H.get(tl.CITY_ID, {}): d["h"] = KNOWN_H[tl.CITY_ID][d["name"]]
+    if tl.CITY_ID != "nyc":       # kiosks and lodges without a height took their neighbours': a hut on the quay became a tower of five storeys
+        from shapely.strtree import STRtree as _T
+        G = _W.geoms["buildings"]; t = _T(G)
+        for k, (d, g) in enumerate(zip(_W.items["buildings"], G)):
+            if 0 < g.area < 60 and d["h"] > 2.2 * math.sqrt(g.area) and not (d.get("name") or d.get("mm") or d.get("tt") or d.get("hi") or d.get("wd")):
+                if not any(int(i) != k for i in t.query(g.buffer(1.5), predicate="intersects")): d["h"] = 3.6 + (k % 5) * .2
     # drawn carriageways (same widths as ground.py): low structures lying mostly on a road are left out (a racing map
     # cannot have a 4 m block across a street; e.g. a viaduct footprint at 639,-692 that was 100 % road)
     from ground import road_width

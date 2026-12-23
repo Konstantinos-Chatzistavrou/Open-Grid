@@ -486,6 +486,45 @@ def _sea_polygons(sea_mask, fx0, fy0, res):
     return out
 
 
+def _node(p): return (round(float(p[0]), 1), round(float(p[1]), 1))
+
+
+def _deck_ends(bridges, streets, H0):
+    """deck height at the ends of every bridge way. A bridge is often mapped in pieces that meet over the river: only the ends that join a street (or
+    nothing) stand on the ground; the joints between pieces lie on the straight line from bank to bank (a potential with resistance = length)."""
+    land = {_node(p) for r in streets for p in (r["pts"][0], r["pts"][-1])} | {_node(p) for r in streets for p in r["pts"]}
+    link, deg = [], {}
+    for r in bridges:
+        a, b = _node(r["pts"][0]), _node(r["pts"][-1]); P = np.asarray(r["pts"], np.float64); d = max(0.5, float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()))
+        link.append((a, b, d)); deg[a] = deg.get(a, 0) + 1; deg[b] = deg.get(b, 0) + 1
+    ids = {k: i for i, k in enumerate(deg)}; val = np.array([float(H0(*k)) for k in ids]); free = np.array([deg[k] > 1 and k not in land for k in ids], bool)
+    near = [[] for _ in ids]
+    for a, b, d in link: near[ids[a]].append((ids[b], 1 / d)); near[ids[b]].append((ids[a], 1 / d))
+    fixed = {i for i in range(len(ids)) if not free[i]}; seen = set(fixed); stack = list(fixed)
+    while stack:
+        for k, _ in near[stack.pop()]:
+            if k not in seen: seen.add(k); stack.append(k)
+    # chains that cross no water (motorway viaducts over streets) keep the ground at their joints: a raised one would bury the streets below
+    R = rivers(); wet = set()
+    if not R.is_empty:
+        from shapely.geometry import LineString
+        from shapely import prepare
+        prepare(R); stack = [ids[k] for r in bridges if R.intersects(LineString(r["pts"])) for k in (_node(r["pts"][0]), _node(r["pts"][-1]))]; wet = set(stack)
+        while stack:
+            for k, _ in near[stack.pop()]:
+                if k not in wet: wet.add(k); stack.append(k)
+    F = [i for i in range(len(ids)) if free[i] and i in seen and i in wet]; at = {i: k for k, i in enumerate(F)}
+    if F:
+        A, B = np.zeros((len(F), len(F))), np.zeros(len(F))
+        for i in F:
+            for k, w in near[i]:
+                A[at[i], at[i]] += w
+                if k in at: A[at[i], at[k]] -= w
+                else: B[at[i]] += w * val[k]
+        val[F] = np.linalg.solve(A, B)
+    return {k: float(val[i]) for k, i in ids.items()}
+
+
 def _bake_bridges(h, x0, y0):
     """bridge decks over dips: straight from bank to bank (drivable bridges only; the deck is the bridge's own width)"""
     path = os.path.join(tl.DERIVED, "roads.ndjson")
@@ -494,15 +533,16 @@ def _bake_bridges(h, x0, y0):
     from shapely.geometry import LineString, Point
     H0 = lambda x, y: _bilinear(h, x0, y0, STEP, x, y)
     n = 0
-    for line in open(path):
-        r = json.loads(line)
-        if not r.get("bridge") or r.get("hw") not in DRIVE_HW or len(r["pts"]) < 2:
+    rows = [r for r in map(json.loads, open(path)) if r.get("hw") in DRIVE_HW and len(r["pts"]) > 1 and not r.get("tunnel")]
+    ends = _deck_ends([r for r in rows if r.get("bridge")], [r for r in rows if not r.get("bridge")], H0)
+    for r in rows:
+        if not r.get("bridge"):
             continue
         P = np.asarray(r["pts"], np.float64)
         L = LineString(P)
-        if L.length < 6:
+        ha, hb = ends[_node(P[0])], ends[_node(P[-1])]
+        if L.length < 0.5:
             continue
-        ha, hb = float(H0(*P[0])), float(H0(*P[-1]))
         s = np.linspace(0, L.length, max(3, int(L.length / 4)))
         along = np.array([L.interpolate(v).coords[0] for v in s])
         ground = H0(along[:, 0], along[:, 1])
@@ -751,6 +791,45 @@ def _water():
                     pass
             _W = polys
     return _W
+
+
+# how far a river, canal or harbour basin lies below the streets beside it, more than the 0.5 m every pond has (metres, approximate: at mean water)
+RIVER_DROP = {"london": 5.0, "paris": 3.5, "chicago": 4.5, "berlin": 2.4, "amsterdam": 0.9, "melbourne": 2.5, "singapore": 2.0, "miami": 1.2, "seoul": 3.0, "tokyo": 2.5, "losangeles": 4.0, "nyc": 0.0}
+_RIVERS = None
+
+
+def rivers():
+    """prepared union of the waters a road bridge crosses, with every water that touches them (ponds and park lakes are not in it)"""
+    global _RIVERS
+    if _RIVERS is None:
+        from shapely.geometry import LineString, Polygon
+        from shapely.ops import unary_union
+        from shapely.strtree import STRtree
+        W = []
+        for a in tl.read_ndjson("areas.ndjson"):
+            if a["kind"] == "water":
+                p = Polygon(a["rings"][0], a["rings"][1:]); p = p if p.is_valid else p.buffer(0)
+                if p.area > 1500: W.append(p)
+        got = set()
+        if W and RIVER_DROP.get(tl.CITY_ID, 2.0) and not RURAL:
+            T = STRtree(W)
+            for r in tl.read_ndjson("roads.ndjson"):
+                if r.get("bridge") and r["hw"] in DRIVE_HW and not r.get("tunnel"):
+                    g = LineString(r["pts"]); got |= {int(k) for k in T.query(g, predicate="intersects") if g.intersection(W[k]).length > 6}
+            stack = list(got)
+            while stack:
+                for k in T.query(W[stack.pop()].buffer(1.0), predicate="intersects"):
+                    if int(k) not in got: got.add(int(k)); stack.append(int(k))
+        _RIVERS = unary_union([W[k].buffer(1.5) for k in got]) if got else Polygon()
+    return _RIVERS
+
+
+def river_drop(x, y):
+    import shapely
+    R = rivers()
+    if R.is_empty: return 0.0
+    if not shapely.is_prepared(R): shapely.prepare(R)
+    return RIVER_DROP.get(tl.CITY_ID, 2.0) if R.contains(shapely.Point(x, y)) else 0.0
 
 
 def water_level_at(x, y):

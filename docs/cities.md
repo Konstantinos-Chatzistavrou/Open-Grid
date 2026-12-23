@@ -60,6 +60,9 @@ Europe, SRTM / GMTED elsewhere; attribution in CREDITS.md), fetched once per cit
 6. Bridges over dips (rivers, valleys) get a straight deck from bank to bank baked into the grid; overpasses over flat
    ground follow the ground. Each water body gets one level (the low end of the ground inside it). Areas longer than the city (rivers, big
    parks) are cut at the map's edge; `tools/nyc/update_areas.py` adds missing ones to a city that is already extracted, `tools/nyc/test_water.py` checks the rivers.
+   The water lies `RIVER_DROP` metres (terrain.py, per city: London 5, Paris 3.5, Amsterdam 0.9 ...) below its banks, with quay walls down to it. `tools/nyc/bridges.py`
+   puts arches or girders, piers and a cornice under every deck over a river (form and colour per city, famous bridges by name; approximate, from photographs).
+   `tools/nyc/update_bridges.py` solves the deck heights again on the stored terrain and prints the tiles that need a rebuild.
 
 How the stages use it:
 - ground.py: every tile's meshes are DRAPED (`terrain.drape`): an edge is split only where the ground bends away from it
