@@ -1,5 +1,6 @@
 // Opens every menu screen at phone, tablet and desktop sizes and fails on what makes a screen look broken: sideways
 // overflow, text cut off or lying on other text, touch targets under 44 px, controls outside the window.
+// Switches are left out: their touch zone is an invisible edge around the drawn part.
 //
 //   node tools/cdp.mjs start "http://127.0.0.1:5187/?menu=1&touch=1&user=drive_test" 1920x1080
 //   node tools/test_ui_layout.mjs [sizes] [screens]
@@ -20,8 +21,8 @@ const CHECK = `(() => {
     if (!vis(el)) continue;
     const r = seen(el); if (r.w < 2 || r.h < 2) continue;
     if (r.l < -1 || r.x > W + 1 || r.t < -1 || r.b > H + 1) say('outside', el, [r.l, r.t, r.x, r.b].map(Math.round).join());
-    if (el.matches('button, a, input') && coarse && !el.matches('.city-name') && (r.full.height < 44 || r.full.width < 40)) say('small target', el, Math.round(r.full.width) + 'x' + Math.round(r.full.height));
-    if (!inStrip(el) && !el.matches('input') && getComputedStyle(el).textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 3 && getComputedStyle(el).display !== 'inline') say('cut off', el, el.scrollWidth + ' > ' + el.clientWidth);
+    if (el.matches('button, a, input') && coarse && !el.matches('.city-name, .toggle') && (r.full.height < 44 || r.full.width < 40)) say('small target', el, Math.round(r.full.width) + 'x' + Math.round(r.full.height));
+    if (!inStrip(el) && !el.matches('input, .toggle') && getComputedStyle(el).textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 3 && getComputedStyle(el).display !== 'inline') say('cut off', el, el.scrollWidth + ' > ' + el.clientWidth);
   }
   // text on text: the boxes of the words themselves
   const words = [], walk = document.createTreeWalker(menu, NodeFilter.SHOW_TEXT);
