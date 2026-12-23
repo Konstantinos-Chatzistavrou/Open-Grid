@@ -335,6 +335,54 @@ def _build_weightmaps(h_pad_ue, step_m, x0_m, y_top_m, has_terrain_bin, sea_leve
     }
 
 
+FURNITURE_JSON = os.path.join(ROOT, "data", "cities", "street_furniture.json")
+
+
+def _export_props(city_id, tiles_dir, height_at, has_terrain_bin, out_dir):
+    """pcg_props.json: every street lamp, traffic light, hydrant, metro entrance, bin, tree and so on of the city's tiles.
+
+    `mesh` names a model of tools/nyc/street_furniture.py (`furniture/<mesh>.glb`); kinds without one carry mesh = null.
+    Row: [x_cm, y_cm, z_cm, yaw_deg, scale_x, scale_y, scale_z]; scale_y = -1 mirrors a signal that faces the other way.
+    """
+    with open(FURNITURE_JSON, "r", encoding="utf-8") as f:
+        furniture = json.load(f)["cities"].get(city_id)
+    if furniture is None:
+        raise KeyError(f"{city_id} is missing in data/cities/street_furniture.json")
+    shapes = furniture["shapes"]
+    groups = {}
+
+    def add(kind, mesh, x, y, z, yaw, scale=1.0, mirror=False, swap=False):
+        g = groups.setdefault((kind, mirror), {"kind": kind, "mesh": mesh, "swap_red_green": swap, "instances": []})
+        g["instances"].append([round(x * 100.0, 1), round(-y * 100.0, 1), round(z * 100.0, 1), round(-math.degrees(yaw), 2),
+                               round(scale, 3), round(-scale if mirror else scale, 3), round(scale, 3)])
+
+    for path in sorted(glob.glob(os.path.join(tiles_dir, "*.props.json"))):
+        with open(path, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        z_tile = float(d.get("z", 0.0))
+        for kind, mesh_kind in (("lamp", "lamp"), ("hydrant", "hydrant"), ("subway_entrance", "metro"), ("waste", "bin"), ("signal", "signal"),
+                                ("tree", None), ("bench", None), ("bus_stop", None), ("kiosk", None), ("scaffold", None)):
+            mesh = shapes.get(mesh_kind) if mesh_kind else None
+            if mesh_kind and not mesh:
+                continue                      # this city's hydrants lie under pavement covers
+            for r in d.get(kind) or []:
+                x, y = float(r[0]), float(r[1])
+                z = height_at(x, y) if has_terrain_bin else z_tile
+                yaw = float(r[2]) if len(r) > 2 and kind != "waste" else 0.0
+                if kind == "signal":
+                    side = int(r[3])
+                    swap = mesh == "signal_across" and (side == 1) == bool(furniture.get("red_right"))
+                    add(kind, mesh, x, y, z, yaw, 1.0, side == -1, swap)
+                else:
+                    add(kind, mesh, x, y, z, yaw, float(r[3]) if kind == "tree" and len(r) > 3 else 1.0)
+    out = {"city": city_id, "coordinate_system": "Unreal Engine 5.8 Left-Handed Z-Up Centimetres",
+           "columns": ["x_cm", "y_cm", "z_cm", "yaw_deg", "scale_x", "scale_y", "scale_z"],
+           "groups": sorted(groups.values(), key=lambda g: (g["kind"], g["instances"][0][5]))}
+    with open(os.path.join(out_dir, "pcg_props.json"), "w", encoding="utf-8") as f:
+        json.dump(out, f, separators=(",", ":"))
+    return {g["kind"]: sum(len(h["instances"]) for h in out["groups"] if h["kind"] == g["kind"]) for g in out["groups"]}
+
+
 def export_city(city_id, out_dir=None):
     cfg, tiles_dir, route_path, derived_dir, index_data = _load_city_Meta(city_id)
     if out_dir is None:
@@ -622,6 +670,9 @@ def export_city(city_id, out_dir=None):
     with open(os.path.join(out_dir, "pcg_landmarks.json"), "w", encoding="utf-8") as f:
         json.dump(pcg_landmarks, f, separators=(",", ":"))
 
+    # 5b. Street furniture, trees and other props at their exact places
+    prop_counts = _export_props(city_id, tiles_dir, lambda x, y: _sample_height_bilinear(h_game, x0_m, y0_m, step_m, x, y), has_terrain_bin, out_dir)
+
     # 6. Write landscape_meta.json with documented & verified UE 5.8 Landscape Import Transform
     meta = {
         "city": city_id,
@@ -636,6 +687,7 @@ def export_city(city_id, out_dir=None):
             "pcg_roads_csv": "pcg_roads.csv",
             "pcg_route_json": "pcg_route.json",
             "pcg_landmarks_json": "pcg_landmarks.json",
+            "pcg_props_json": "pcg_props.json",
         },
         "source_grid": {
             "nx": nx,
@@ -702,7 +754,8 @@ def export_city(city_id, out_dir=None):
         f"  route drop: {route_drop_m:.2f} m -> reconstructed {reconstructed_drop_cm / 100.0:.4f} m "
         f"(quantization error {drop_quant_error_cm:.4f} cm)\n"
         f"  PCG: {len(pcg_roads)} road splines, {len(route_samples_ue)} route samples, "
-        f"{len(buildings_ue)} buildings, {len(walls_ue)} retaining walls"
+        f"{len(buildings_ue)} buildings, {len(walls_ue)} retaining walls\n"
+        f"  props: {', '.join(f'{v} {k}' for k, v in sorted(prop_counts.items()))}"
     )
     return meta
 

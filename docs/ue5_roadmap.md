@@ -109,6 +109,13 @@ and data parts are used by Unreal as they are; the Unreal C++ itself has never b
   - Added 21 new modular aftermarket parts across wings (`swan-rs`, `bridge-037`, `rally-roof`, `hoop-nsx`, `re-timeattack`), rims (`turbofan-rally`, `bbs-rs-mesh`, `re-five-dish`, `evo37-tarmac`, `sp3-directional`), splitters/diffusers/skirts, bumpers, hoods, and widebody flares (`fender-integrale-box`, `fender-rs-louvre`), plus 4 new offline UE 5.8 modular `.glb` part exports (`wing_swan_rs.glb`, `wing_bridge_037.glb`, `wing_rally_roof.glb`, `rim_turbofan.glb` — 14 parts per car in `ue5/Import/<car>/parts/`).
   - Applied the **Tokyo Night (`tokyo_night`)** color grade (`web/src/fx/grade.ts` + `docs/art_direction.md` UE 5.8 `APostProcessVolume` spec) across both street driving and showroom pipelines.
 
+- **City street furniture (`tools/nyc/street_furniture.py`, `data/cities/street_furniture.json`)**: 14 own models (lamps, traffic lights, hydrants,
+  metro entrances, bins) in 18 city variants, one Blender builder for both clients: a light level for the browser, a full-detail Nanite level per
+  city in `ue5/Import/Cities/<city>/furniture/`. `export_city_for_ue.py` writes every prop's exact place to `pcg_props.json`,
+  `ue5_import_all.py` imports the models, `ue5_build_city_level.py` instances them. The exporter is tested
+  (`tools/ue5/test_city_export.py`); the two editor scripts have not been run in Unreal yet. The browser also drops props that stand on a road
+  (`pavementFilter.ts`); the Unreal export does not do that yet.
+
 ### E. Written for UE 5.8 (code and data exist; the Unreal C++ has not been compiled yet)
 - **Nanite High-Poly Car Geometry (`tools/pipeline/sculpt_fleet.py --ue5-nanite`, `tools/ue5/build_nanite_cars.py`)**: Level-3 Catmull-Clark curvature (~136k tris per car), beveled panel shutlines, recessed transparent glass lenses over dark metallic reflector buckets, 6-piston monoblock calipers + ventilated rotors, full cockpit interiors (dash, gauges, D-shaped 3-spoke steering wheel, pedals, console, bucket seats, roll bar), and 100% world-scale box `UVMap` coverage (`ue5/Import/<id>/nanite_hero.glb`).
 - **UE 5.8 C++ Gameplay & Systems (`ue5/Source/OpenGrid/`)**: `UOpenGridCustomizationComponent` (modular socket parts, widebody morphs & track offset, paint/wear MIDs, JSON sync), `UOpenGridDamageComponent` (6 `crush_*` morph targets + Chaos detachable panels), `UOpenGridMetaSoundComponent` (MetaSounds parameter/trigger bridge), `UOpenGridRaceSubsystem` (6-car grids, lap timing, Heat 0–5 tactical pursuits), and `UOpenGridOnlineSubsystem` (`FHttpModule`/`FWebSocketsModule` client for the Cloudflare Worker backend), all wired onto `AOpenGridCarPawn`.

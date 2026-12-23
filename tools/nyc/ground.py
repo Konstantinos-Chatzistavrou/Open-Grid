@@ -827,7 +827,12 @@ def build_tile(ctx, ix, iy, debug=False):
         if not road.is_empty:
             zone = raised0.buffer(0.1)
             for l in linesof(road.boundary.intersection(zone).intersection(T)):
-                w = wall_strip(l, 0.0, KERB_H, True, (0.82, 0.82, 0.8, 1.0))
+                # the overlay may return the outline reversed: ask on which side the road really is
+                q, e = l.interpolate(0.5, normalized=True), l.interpolate(min(l.length, 0.5 * l.length + 0.05))
+                dx, dy = e.x - q.x, e.y - q.y
+                dl = math.hypot(dx, dy) or 1.0
+                left = road.distance(Point(q.x - dy / dl * 0.05, q.y + dx / dl * 0.05)) < 1e-6
+                w = wall_strip(l, 0.0, KERB_H, left, (0.82, 0.82, 0.8, 1.0))
                 if w:
                     acc.add("curb", w[0], w[1], w[2], w[3], w[4])
         # --- sea wall / pond banks: raised boundary facing water

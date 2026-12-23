@@ -1328,6 +1328,17 @@ def step_import_cities(
                 if did_import:
                     stats["maps_imported"] += 1
 
+        # Street furniture models (tools/nyc/street_furniture.py) -> /Game/OpenGrid/Cities/<city>/Furniture/
+        furniture_assets: Dict[str, str] = {}
+        furniture_dir = os.path.join(city_dir, "furniture")
+        for fname in sorted(os.listdir(furniture_dir)) if os.path.isdir(furniture_dir) else []:
+            if fname.endswith(".glb"):
+                shape = os.path.splitext(fname)[0]
+                _, furniture_assets[shape] = _import_glb_mesh(
+                    os.path.join(furniture_dir, fname), f"{CITIES_CONTENT_ROOT}/{city_id}/Furniture", shape, enable_nanite=True, force_reimport=force_reimport
+                )
+        props_json = os.path.join(city_dir, files.get("pcg_props_json", "pcg_props.json"))
+
         # Count spline/landmark records for clear diagnostic logging
         road_count = 0
         landmark_count = 0
@@ -1362,6 +1373,8 @@ def step_import_cities(
                 "roadsCsv": roads_csv if os.path.isfile(roads_csv) else None,
                 "routeJson": route_json if os.path.isfile(route_json) else None,
                 "landmarksJson": landmarks_json if os.path.isfile(landmarks_json) else None,
+                "propsJson": props_json if os.path.isfile(props_json) else None,
+                "furniture": furniture_assets,
                 "roadSplineCount": road_count,
                 "landmarkCount": landmark_count,
                 "spawnUe": spawn,
