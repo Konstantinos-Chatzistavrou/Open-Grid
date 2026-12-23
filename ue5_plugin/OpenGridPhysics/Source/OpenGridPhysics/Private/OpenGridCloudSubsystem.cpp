@@ -1,5 +1,5 @@
 // Apache-2.0 — OpenGrid UE 5.8 Cross-Platform Online Subsystem implementation (Cloudflare Workers + D1).
-#include "OpenGridOnlineSubsystem.h"
+#include "OpenGridCloudSubsystem.h"
 
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
@@ -9,12 +9,12 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
-void UOpenGridOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+void UOpenGridCloudSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
 }
 
-bool UOpenGridOnlineSubsystem::RestoreRecoveryCode(const FString& RecoveryCode)
+bool UOpenGridCloudSubsystem::RestoreRecoveryCode(const FString& RecoveryCode)
 {
     FString Id, Tok;
     if (!RecoveryCode.TrimStartAndEnd().Split(TEXT("."), &Id, &Tok)) return false;
@@ -26,7 +26,14 @@ bool UOpenGridOnlineSubsystem::RestoreRecoveryCode(const FString& RecoveryCode)
     return true;
 }
 
-void UOpenGridOnlineSubsystem::LoginEmail(const FString& Email, const FString& Password, const FString& TotpCode)
+void UOpenGridCloudSubsystem::SignOut()
+{
+    AuthAccountId_.Reset();
+    AuthToken_.Reset();
+    CurrentProfile = FOpenGridCloudProfile{};
+}
+
+void UOpenGridCloudSubsystem::LoginEmail(const FString& Email, const FString& Password, const FString& TotpCode)
 {
     TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
     Obj->SetStringField(TEXT("email"), Email);
@@ -38,7 +45,7 @@ void UOpenGridOnlineSubsystem::LoginEmail(const FString& Email, const FString& P
     SendJsonRequest(TEXT("POST"), TEXT("/v1/auth/login"), Body, true);
 }
 
-void UOpenGridOnlineSubsystem::RegisterEmail(const FString& Email, const FString& Password, const FString& Username)
+void UOpenGridCloudSubsystem::RegisterEmail(const FString& Email, const FString& Password, const FString& Username)
 {
     TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
     Obj->SetStringField(TEXT("email"), Email);
@@ -50,17 +57,17 @@ void UOpenGridOnlineSubsystem::RegisterEmail(const FString& Email, const FString
     SendJsonRequest(TEXT("POST"), TEXT("/v1/auth/register"), Body, true);
 }
 
-void UOpenGridOnlineSubsystem::FetchProfile()
+void UOpenGridCloudSubsystem::FetchProfile()
 {
     SendJsonRequest(TEXT("GET"), TEXT("/v1/me"), TEXT(""), true);
 }
 
-void UOpenGridOnlineSubsystem::FetchSchedule()
+void UOpenGridCloudSubsystem::FetchSchedule()
 {
     SendJsonRequest(TEXT("GET"), TEXT("/v1/schedule"), TEXT(""), false);
 }
 
-void UOpenGridOnlineSubsystem::UploadReplay(const FString& RaceId, const FString& Base64ReplayData)
+void UOpenGridCloudSubsystem::UploadReplay(const FString& RaceId, const FString& Base64ReplayData)
 {
     TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
     Obj->SetStringField(TEXT("data"), Base64ReplayData);
@@ -70,19 +77,19 @@ void UOpenGridOnlineSubsystem::UploadReplay(const FString& RaceId, const FString
     SendJsonRequest(TEXT("POST"), FString::Printf(TEXT("/v1/replay/%s"), *RaceId), Body, false);
 }
 
-void UOpenGridOnlineSubsystem::SyncCloudSave(const FString& PrefsJson, int32 ClientVersion)
+void UOpenGridCloudSubsystem::SyncCloudSave(const FString& PrefsJson, int32 ClientVersion)
 {
     const FString Body = FString::Printf(TEXT("{\"prefs\":%s,\"clientVersion\":%d}"),
                                          PrefsJson.IsEmpty() ? TEXT("{}") : *PrefsJson, ClientVersion);
     SendJsonRequest(TEXT("POST"), TEXT("/v1/save"), Body, true);
 }
 
-void UOpenGridOnlineSubsystem::FetchAuctionListings()
+void UOpenGridCloudSubsystem::FetchAuctionListings()
 {
     SendJsonRequest(TEXT("GET"), TEXT("/v1/auction/listings"), TEXT(""), false);
 }
 
-void UOpenGridOnlineSubsystem::PlaceAuctionBid(const FString& ListingId, int32 BidCredits)
+void UOpenGridCloudSubsystem::PlaceAuctionBid(const FString& ListingId, int32 BidCredits)
 {
     TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
     Obj->SetStringField(TEXT("listingId"), ListingId);
@@ -93,7 +100,7 @@ void UOpenGridOnlineSubsystem::PlaceAuctionBid(const FString& ListingId, int32 B
     SendJsonRequest(TEXT("POST"), TEXT("/v1/auction/bid"), Body, false);
 }
 
-void UOpenGridOnlineSubsystem::SendJsonRequest(const FString& Method, const FString& Path, const FString& BodyJson, bool bParseProfile)
+void UOpenGridCloudSubsystem::SendJsonRequest(const FString& Method, const FString& Path, const FString& BodyJson, bool bParseProfile)
 {
     FHttpModule& Http = FHttpModule::Get();
     TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
@@ -111,11 +118,11 @@ void UOpenGridOnlineSubsystem::SendJsonRequest(const FString& Method, const FStr
         Req->SetContentAsString(BodyJson);
     }
 
-    TWeakObjectPtr<UOpenGridOnlineSubsystem> WeakSelf(this);
+    TWeakObjectPtr<UOpenGridCloudSubsystem> WeakSelf(this);
     Req->OnProcessRequestComplete().BindLambda(
         [WeakSelf, bParseProfile](FHttpRequestPtr /*Request*/, FHttpResponsePtr Response, bool bConnected)
         {
-            UOpenGridOnlineSubsystem* Self = WeakSelf.Get();
+            UOpenGridCloudSubsystem* Self = WeakSelf.Get();
             if (!Self) return;
             const bool bOk = bConnected && Response.IsValid() && EHttpResponseCodes::IsOk(Response->GetResponseCode());
             const FString Payload = Response.IsValid() ? Response->GetContentAsString() : TEXT("{}");

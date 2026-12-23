@@ -9,7 +9,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
-#include "OpenGridOnlineSubsystem.generated.h"
+#include "OpenGridCloudSubsystem.generated.h"
 
 USTRUCT(BlueprintType)
 struct OPENGRIDPHYSICS_API FOpenGridCloudProfile
@@ -30,7 +30,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnOpenGridCloudResponse, bool, bSu
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnOpenGridProfileLoaded, bool, bSuccess, const FOpenGridCloudProfile&, Profile);
 
 UCLASS()
-class OPENGRIDPHYSICS_API UOpenGridOnlineSubsystem : public UGameInstanceSubsystem
+class OPENGRIDPHYSICS_API UOpenGridCloudSubsystem : public UGameInstanceSubsystem
 {
     GENERATED_BODY()
 
@@ -61,6 +61,14 @@ public:
     /** Create or upgrade an account with Email + Password + Username. */
     UFUNCTION(BlueprintCallable, Category="OpenGrid|Online")
     void RegisterEmail(const FString& Email, const FString& Password, const FString& Username);
+
+    /** The `id.token` code that signs this account in again; empty when signed out. Treat it like a password. */
+    UFUNCTION(BlueprintPure, Category="OpenGrid|Online")
+    FString GetRecoveryCode() const { return AuthAccountId_.IsEmpty() || AuthToken_.IsEmpty() ? FString() : AuthAccountId_ + TEXT(".") + AuthToken_; }
+
+    /** Forget the account on this computer (nothing changes on the server). */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid|Online")
+    void SignOut();
 
     /** Fetch current profile (DR, SR, License, Credits, owned cars & mods). */
     UFUNCTION(BlueprintCallable, Category="OpenGrid|Online")
