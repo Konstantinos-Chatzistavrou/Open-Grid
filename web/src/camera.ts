@@ -13,9 +13,8 @@
 //   trail with speed again). It mainly eases the camera back out after a wall pull-in, which used
 //   to pop; pulling IN stays instant so the camera never clips into a wall.
 // - FOV punch: +0..5 deg on throttle (weighted by forward acceleration), ~1 s in, slower out.
-// - Redline shake: ROTATION only, 3-7 Hz smoothed noise, <= 0.15 deg, only within 3 % of the
-//   redline. The old high-frequency shake aliased into judder at 30 fps; at <= 7 Hz a 30 fps
-//   frame rate still samples each wobble 4+ times, so it reads as engine strain, not stutter.
+// - No camera shake of any kind (user rule, 2026-12-23): no redline shake, no suspension bob. In the first-person views the
+//   camera is bolted to the car, as in a simulator: what moves is the car on its suspension, never the head inside it.
 import * as THREE from 'three/webgpu';
 import { GROUP_VIEW, type PhysicsWorld } from './physics/world';
 import type RAPIER from '@dimforge/rapier3d-compat';
@@ -30,16 +29,7 @@ const DIST = 6.2, HEIGHT = 2.0, LOOK_AHEAD = 2.5, LOOK_HEIGHT = 0.9;
 const SPRING_STRENGTH = 20; // 1/s: relative-offset smoothing
 const PUNCH_DEG = 4, PUNCH_IN = 3, PUNCH_OUT = 2;   // FOV punch: max, attack/release rates
 const FOV_EXTRA_MAX = 11;   // deg: cap on speed FOV + punch together (keeps high-speed frustum expansion reasonable)
-const SHAKE_DEG = 0.15, SHAKE_BAND = 0.03;          // redline shake: max amplitude, rpm window below redline
 const D2R = Math.PI / 180;
-
-/** Smooth 1D value noise in [-1, 1]: random values at integer knots, smoothstep between them.
- *  Sampled at t * f it has its energy at and below ~f Hz (no high-frequency content). */
-function vnoise(x: number, seed: number) {
-  const h = (i: number) => { const s = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
-  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
-  return h(i) + (h(i + 1) - h(i)) * u;
-}
 
 export type CamMode = 'chase' | 'far' | 'cinematic' | 'drift' | 'free' | 'hood' | 'cockpit' | 'bumper' | 'orbit';
 /** Every view the rig offers, in the order C cycles them: NFS-style chase, a wider chase, a low
@@ -82,10 +72,6 @@ export class CameraRig {
   private headAt = new THREE.Vector3(); private headV = new THREE.Vector3(); private yawLook = 0;
   private levelQ = new THREE.Quaternion(); private seatQ = new THREE.Quaternion(); private baseNear = 0;
   private punch = 0;                              // deg
-  private shake = 0;                              // 0..1 redline shake envelope
-  private cockpitJoltPos = 0;                     // m: 6.5 Hz damped suspension cockpit micro-shake (PR-P23 UE5 parity)
-  private cockpitJoltVel = 0;
-  private t = 0;
   /** orbit showcase: radians per second the camera walks around the car */
   orbitSpeed = 0.18;
   private orbitAngle = 0;
@@ -98,10 +84,10 @@ export class CameraRig {
   private lookQ = new THREE.Quaternion();
   private lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
-  constructor(readonly camera: THREE.PerspectiveCamera, private pw: PhysicsWorld, private car: RAPIER.RigidBody, private redline = 7000) {}
+  constructor(readonly camera: THREE.PerspectiveCamera, private pw: PhysicsWorld, private car: RAPIER.RigidBody) {}
 
   /** A different car (garage swap): follow its body, snap to it. */
-  setTarget(car: RAPIER.RigidBody, redline: number) { this.car = car; this.redline = redline; this.first = true; }
+  setTarget(car: RAPIER.RigidBody) { this.car = car; this.first = true; }
   snap() { this.first = true; }
 
   setMode(m: CamMode) { this.mode = m; this.first = true; this.resetFreeLook(); }
@@ -136,17 +122,12 @@ export class CameraRig {
     dt = Math.min(dt, 1 / 20);
     const cam = this.camera;
     const speed = out[OUT.speed];
-    this.t += dt;
     const fwd = this.fwd.set(0, 0, 1).applyQuaternion(carQuat);
 
     // FOV punch: throttle, weighted by forward acceleration so it fades at top speed / on the limiter
     const aFwd = carAcc.dot(fwd);
     const punchTarget = PUNCH_DEG * Math.max(0, out[OUT.throttle]) * (0.35 + 0.65 * Math.min(1, Math.max(0, aFwd / 4)));
     this.punch += (punchTarget - this.punch) * (1 - Math.exp(-dt * (punchTarget > this.punch ? PUNCH_IN : PUNCH_OUT)));
-    // redline shake envelope: eases in/out (~0.15 s) so a brief touch of the limiter is a nudge
-    const onRedline = out[OUT.rpm] >= this.redline * (1 - SHAKE_BAND) ? 1 : 0;
-    this.shake += (onRedline - this.shake) * (1 - Math.exp(-dt * 7));
-
     const cfg = MODE_CFG[this.mode];
     // Auto-recenter free-look gently when driving forward after ~2.6 s idle (never in persistent 'free' mode!)
     if (!this.freeDragging && !cfg.holdFree && performance.now() > this.freeHoldUntil && Math.abs(speed) > 3.5) {
@@ -160,15 +141,9 @@ export class CameraRig {
     if (cfg.kind === 'bumper') {
       const hood = this.mode === 'hood';
       const cockpit = this.mode === 'cockpit';
-      // PR-P23: 6.5 Hz damped vertical cockpit micro-shake driven by live suspension vertical accel (matches UE 5.8 CockpitImmersionIntegrator)
-      const wn = 2 * Math.PI * 6.5, zeta = 0.40;
-      const driveY = Math.max(-25, Math.min(25, -carAcc.y * 0.38));
-      const joltAcc = driveY - wn * wn * this.cockpitJoltPos - 2 * zeta * wn * this.cockpitJoltVel;
-      this.cockpitJoltVel += joltAcc * dt;
-      this.cockpitJoltPos = Math.max(-0.014, Math.min(0.014, this.cockpitJoltPos + this.cockpitJoltVel * dt));
-      if (cockpit) { this.seat(dt, carPos, carQuat, carAcc, out); cam.position.add(this.tmp.set(0, this.cockpitJoltPos * this.view.motion, 0).applyQuaternion(carQuat)); }
+      if (cockpit) { this.seat(dt, carPos, carQuat, carAcc, out); }
       else {
-        cam.position.copy(carPos).add(this.tmp.set(0, (hood ? 1.05 : 0.62) + (hood ? this.cockpitJoltPos * 0.45 : 0), hood ? 0.95 : 0.25).applyQuaternion(carQuat));
+        cam.position.copy(carPos).add(this.tmp.set(0, (hood ? 1.05 : 0.62), hood ? 0.95 : 0.25).applyQuaternion(carQuat));
         cam.quaternion.copy(carQuat).multiply(this.bumperQ);
       }
       if (Math.abs(this.freeYaw) > 1e-4 || Math.abs(this.freePitch) > 1e-4) {
@@ -176,8 +151,7 @@ export class CameraRig {
         this.lookQ.setFromEuler(this.lookEuler);
         cam.quaternion.multiply(this.lookQ);
       }
-      if (cockpit) { this.applyShake(0.45 * this.view.motion); this.setFov(this.view.fov, 0, 0, 0, dt); this.first = true; return; }   // a fixed field of view: distances must read the same at any speed
-      this.applyShake(hood ? 0.35 : 0.45);     // subtler: the view already moves with the body
+      if (cockpit) { this.setFov(this.view.fov, 0, 0, 0, dt); this.first = true; return; }   // a fixed field of view: distances must read the same at any speed
       this.setFov(hood ? 68 : 72, this.speedFov(speed) * 0.6, this.punch * 0.6, FOV_EXTRA_MAX * 0.6, dt);
       this.first = true;
       return;
@@ -199,7 +173,6 @@ export class CameraRig {
       }
       cam.position.copy(want);
       cam.lookAt(this.tmp.copy(carPos).addScaledVector(UP, LOOK_HEIGHT));
-      this.applyShake(0.4);
       this.setFov(55, 0, 0, 0, dt);
       this.first = true;
       return;
@@ -268,7 +241,6 @@ export class CameraRig {
     // When looking sideways/backwards via free-look, center the aim cleanly on the car instead of ahead of the hood
     const lookAheadScale = Math.max(0, Math.cos(this.freeYaw));
     cam.lookAt(this.tmp.copy(carPos).addScaledVector(this.heading, LOOK_AHEAD * lookAheadScale).addScaledVector(UP, LOOK_HEIGHT));
-    this.applyShake(1);
     this.setFov(60, this.speedFov(speed), this.punch, FOV_EXTRA_MAX, dt);
     this.first = false;
   }
@@ -276,31 +248,20 @@ export class CameraRig {
   /**
    * The driver's head: at the eye point plus the player's seat setting. It leans against the car's acceleration on a damped
    * spring (a neck, a few centimetres), turns a little into the corner, and keeps part of its own horizon when the car rolls
-   * and pitches. All three can be turned off.
+   * and pitches. Leaning and the horizon are off unless the player turns them on: they move the cabin around the head.
    */
   private seat(dt: number, carPos: THREE.Vector3, carQuat: THREE.Quaternion, carAcc: THREE.Vector3, out: Float64Array) {
     const V = this.view, cam = this.camera, inv = this.lookQ.copy(carQuat).invert(), a = this.tmp.copy(carAcc).applyQuaternion(inv).clampLength(0, 30);
     const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n; for (let i = 0; i < n; i++) { this.headV.addScaledVector(a, -0.22 * h).addScaledVector(this.headAt, -160 * h).multiplyScalar(Math.exp(-15 * h)); this.headAt.addScaledVector(this.headV, h); }
     this.headAt.clampLength(0, 0.05);
     const w = Math.min(1, Math.abs(out[OUT.speed]) / 8); this.yawLook += ((out[OUT.steer] || 0) * 0.55 * V.look * w - this.yawLook) * (1 - Math.exp(-dt * 5));
-    cam.position.copy(this.eye).add(this.want.set(V.seatX, V.seatY, V.seatZ)).addScaledVector(this.headAt, V.motion).applyQuaternion(carQuat).add(carPos);
+    cam.position.copy(this.eye).add(this.want.set(V.seatX, V.seatY, V.seatZ)).addScaledVector(this.headAt, V.sway).applyQuaternion(carQuat).add(carPos);
     const f = this.want.set(0, 0, 1).applyQuaternion(carQuat), yaw = Math.atan2(f.x, f.z); this.seatQ.copy(carQuat);
-    if (V.horizon > 0 && f.y * f.y < 0.5) this.seatQ.slerp(this.levelQ.setFromAxisAngle(UP, yaw), V.horizon);
+    if (V.level > 0 && f.y * f.y < 0.5) this.seatQ.slerp(this.levelQ.setFromAxisAngle(UP, yaw), V.level);
     cam.quaternion.copy(this.seatQ).multiply(this.bumperQ); this.lookEuler.set(V.tilt * D2R, this.yawLook, 0, 'YXZ'); cam.quaternion.multiply(this.lookQ.setFromEuler(this.lookEuler));
   }
   /** things in the cabin are centimetres away: the near plane moves in while sitting inside */
   near(inside: boolean) { const c = this.camera; if (!this.baseNear) this.baseNear = c.near; const n = inside ? Math.min(0.04, this.baseNear) : this.baseNear; if (c.near !== n) { c.near = n; c.updateProjectionMatrix(); } }
-
-  /** Low-frequency rotational shake (never position): two octaves of value noise at 3.5 and
-   *  6.5 Hz, independent per axis, scaled by the redline envelope. */
-  private applyShake(gain: number) {
-    const a = this.shake * gain * SHAKE_DEG * D2R;
-    if (a < 1e-6) return;
-    const n = (seed: number) => (vnoise(this.t * 3.5, seed) * 0.7 + vnoise(this.t * 6.5, seed + 9) * 0.3);
-    this.camera.rotateX(n(1) * a);
-    this.camera.rotateY(n(2) * a * 0.8);
-    this.camera.rotateZ(n(3) * a * 0.6);
-  }
 
   /** +0..10 degrees from 60 km/h up (sense of speed). */
   private speedFov(speed: number) { return Math.min(10, Math.max(0, Math.abs(speed) * 3.6 - 60) * 0.06); }

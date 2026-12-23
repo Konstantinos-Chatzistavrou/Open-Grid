@@ -718,7 +718,7 @@ async function main() {
 
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion();
   const input = new Input();
-  const rig = new CameraRig(camera, pw, car.body, core.info.redline);
+  const rig = new CameraRig(camera, pw, car.body);
   const windshieldRain = new WindshieldRainOverlay();
   try { const cam = localStorage.getItem('nr.cam'); if (cam) rig.setMode(cam as never); } catch { /* blocked */ }
   const hud = new Hud();
@@ -3162,7 +3162,7 @@ async function main() {
     specIdx = keep >= 0 ? keep : Math.min(specIdx, t.length - 1);
     const cur = t[specIdx];
     specName = cur.name;
-    if (cur.body) rig.setTarget(cur.body, 7000);
+    if (cur.body) rig.setTarget(cur.body);
     specPrev.copy(cur.root.position);
     rig.snap();
     specEl.innerHTML = `<span class="sp-out">${specLabel}</span><span class="dim">Spectating</span><b></b>
@@ -3247,7 +3247,7 @@ async function main() {
     physWorker?.swapCar(cj);
     car = new CarBody(pw, core, shape, visual.cg);
     car.usePatchRays = !(isTouch || potato);
-    rig.setTarget(car.body, core.info.redline);
+    rig.setTarget(car.body);
     drivingLine.setCar(applyMods(physics[sel.car], modsOf(sel)));
   };
 
@@ -3618,7 +3618,7 @@ async function main() {
     p2Cam = new THREE.PerspectiveCamera(62, innerWidth / Math.max(1, innerHeight), 0.1, potato ? 560 : 1200);
     p2Cam.layers.enable(DEBRIS_LAYER);
     p2Cam.layers.enable(PROP_DETAIL_LAYER);
-    p2Rig = new CameraRig(p2Cam, pw, p2Car.body, p2Core.info.redline);
+    p2Rig = new CameraRig(p2Cam, pw, p2Car.body);
     p2NosSec = 6.0;
     placeP2OnRoad(0, 3.6);
     p2Visual.update(p2Pos, p2Quat, p2Car.out);
@@ -3856,7 +3856,7 @@ async function main() {
     remote?.clear(); remote = null;
     if (splitActive) teardownSplitScreen();
     hideSpectate();
-    rig.setTarget(car.body, core.info.redline);
+    rig.setTarget(car.body);
     hud.hide();
     hud.board(null);
     if (minimap.expanded) minimap.toggleExpand(false);
@@ -3918,7 +3918,7 @@ async function main() {
     const penaltySec = 0;
     const total = lapTimes.reduce((a, b) => a + b, 0);
     hideSpectate();
-    rig.setTarget(car.body, core.info.redline);
+    rig.setTarget(car.body);
     const st = standings();
     let earned = 0;
     if (!racePaid && sel.mode !== 'online') {
