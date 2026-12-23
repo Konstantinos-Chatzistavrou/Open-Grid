@@ -115,6 +115,15 @@ and data parts are used by Unreal as they are; the Unreal C++ itself has never b
   `ue5_import_all.py` imports the models, `ue5_build_city_level.py` instances them. The exporter is tested
   (`tools/ue5/test_city_export.py`); the two editor scripts have not been run in Unreal yet. The browser also drops props that stand on a road
   (`pavementFilter.ts`); the Unreal export does not do that yet.
+- **City buildings (`tools/ue5/export_facades_for_ue.mjs`)**: runs the browser's own layout (`web/src/scene/nyc/facadeLayout.ts`), so both clients
+  show the same street. Per 256 m tile a wall mesh with real window and shop openings, and a list of the pieces that stand on it (casements, sashes,
+  surrounds, balconies, cornices, shopfronts, signs, doors); `facade_kit.py -- ue <city>` builds those pieces with full detail in the sizes that occur
+  and `shop_rooms.py -- ue` the 25 furnished shops and homes that stand behind the shop windows. `ue5_import_all.py` imports them,
+  `ue5_build_city_level.py` instances them with the wall's colour as custom data. Checked by `tools/ue5/test_city_export.py` (every wall triangle
+  faces the street, no wall behind the glass, no piece missing or stretched) and by a Blender render of the exported files; **not run in Unreal yet**.
+  Walls are brick, cut stone, plaster or smooth panels by the browser's own rules (`data/cities/facades.json` `bricks`, `plaster`), with 4K textures from
+  the CC0 kit masters: `blender -b --factory-startup -P tools/ue5/build_facade_textures.py` -> `ue5/Import/Cities/_shared/walls/`.
+  Open: roof materials, rooms behind the upper windows (interior mapping), breakable walls.
 
 ### E. Written for UE 5.8 (code and data exist; the Unreal C++ has not been compiled yet)
 - **Nanite High-Poly Car Geometry (`tools/pipeline/sculpt_fleet.py --ue5-nanite`, `tools/ue5/build_nanite_cars.py`)**: Level-3 Catmull-Clark curvature (~136k tris per car), beveled panel shutlines, recessed transparent glass lenses over dark metallic reflector buckets, 6-piston monoblock calipers + ventilated rotors, full cockpit interiors (dash, gauges, D-shaped 3-spoke steering wheel, pedals, console, bucket seats, roll bar), and 100% world-scale box `UVMap` coverage (`ue5/Import/<id>/nanite_hero.glb`).

@@ -13,6 +13,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { noise01 } from '../../fx/noiseTex';
 import type { BuildingColliderBox } from './props';
 import { instanceSlots } from '../instancing';
+import { furnish, KINDS, HOME0, type RoomMat } from './rooms';
 
 export interface BreachSpec { cx: number; cy: number; face: number; u: number; seed: number }
 export interface WallHit { spec: BreachSpec; point: { x: number; y: number; z: number }; impulse: number; storefront: boolean }
@@ -35,6 +36,12 @@ export interface BreachHost {
   find(cx: number, cy: number): { key: string; box: BuildingColliderBox } | null | undefined;
   replace(key: string, box: BuildingColliderBox, next: RAPIER.ColliderDesc[]): void;
   facadeDepth?(origin: THREE.Vector3, dir: THREE.Vector3, max: number): number | null | undefined;
+  /** what trades (or who lives) behind this point of the wall: a kind of data/cities/shops.json */
+  roomKind?(x: number, z: number): string | null;
+  /** an open shop with a glass front stands here */
+  glazed?(x: number, z: number): boolean;
+  /** height of the street at (x, z) */
+  streetAt?(x: number, z: number): number | undefined;
   burst?(x: number, y: number, z: number, nx: number, nz: number, vx: number, vz: number, storefront: boolean): void;
 }
 
@@ -46,7 +53,11 @@ const MAX_DEPTH = 9.5;
 const MIN_DEPTH = 3.6;
 const PORTAL_IN = 1.6;
 const PORTAL_OUT = 0.42;
+/** J to go through a glazed shopfront (7 m/s with a 1.6 t car) */
+const GLAZED_E = 40e3;
 const MAX_LIVE = 4;
+/** loose tables and chairs on the pavement (own meshes) */
+const MAX_STREET = 30;
 const MAX_LIGHTS = 2;
 
 const GROUP_WALL = (0x0004 << 16) | 0xffff;
@@ -255,7 +266,10 @@ class Geo {
       this.c.push(col[0] * a, col[1] * a, col[2] * a);
       this.m.push(mat[0], mat[1], em, mat[3]);
     }
-    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    // front side = the side the normal points to, whichever way the wall faces
+    const P = (i: number, o: THREE.Vector3) => o.fromArray(this.p, (base + i) * 3), o0 = P(0, new THREE.Vector3()), d1 = P(2, new THREE.Vector3()).sub(o0), d2 = P(3, new THREE.Vector3()).sub(P(1, new THREE.Vector3()));
+    if (d1.cross(d2).dot(nw) >= 0) this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else this.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
 
   box(u0: number, u1: number, w0: number, w1: number, y0: number, y1: number, col: RGB, mat: MatSpec = MAT_PLASTER, glow = 0) {
@@ -327,6 +341,20 @@ class Geo {
     }
   }
 
+  /** Ready furniture: triangles at x (across), y (up), z (into the room), metres; `mid` = the room's middle */
+  add(pos: number[], nor: number[], mat: RoomMat[], mid: number) {
+    const o = this.map(0, 0, 0), a = this.map(1, 0, 0).sub(o), b = this.map(0, 1, 0).sub(o), flip = a.clone().cross(new THREE.Vector3(0, 1, 0)).dot(b) > 0, n = new THREE.Vector3();
+    for (let t = 0; t < mat.length; t++) {
+      const [r, g, bl, rough, metal, glow, surface] = mat[t], base = this.p.length / 3;
+      for (let k = 0; k < 3; k++) {
+        const i = (t * 3 + k) * 3, u = mid + pos[i], y = pos[i + 1], w = pos[i + 2], v = this.map(u, w, y), s = glow ? 1 : this.ao(u, w, y);
+        n.set(0, nor[i + 1], 0).addScaledVector(a, nor[i]).addScaledVector(b, nor[i + 2]).normalize();
+        this.p.push(v.x, v.y, v.z); this.n.push(n.x, n.y, n.z); this.c.push(r * s, g * s, bl * s); this.m.push(rough, metal, Math.min(glow, 3), surface);
+      }
+      if (flip) this.idx.push(base, base + 2, base + 1); else this.idx.push(base, base + 1, base + 2);
+    }
+  }
+
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -359,6 +387,11 @@ interface KinPiece {
   hitCarCd: number;
   delay: number;
   sleeping: boolean;
+  /** a piece of furniture with its own model (slot -1): stands until the car touches it */
+  mesh?: THREE.Mesh;
+  resting?: boolean;
+  /** height of the ground it stands on, if not the room's floor */
+  floor?: number;
 }
 
 interface Live {
@@ -494,11 +527,14 @@ export class Breaches {
 
     const height = box.z1 - box.z0;
     const seed = Math.floor(Math.abs(box.cx * 7.31 + box.cy * 3.17) * 100) % 100000;
-    const masonry = height < 22 ? true : height > 60 ? false : seed % 3 === 0;
-    const E = masonry ? 240e3 : 75e3;
-    if (0.5 * mass * vn * vn < E) return null;
-
-    const uLocal = f.ax === 'x' ? lp.z : lp.x;
+    let masonry = height < 22 ? true : height > 60 ? false : seed % 3 === 0;
+    let E = masonry ? 240e3 : 75e3;
+    const uLocal = f.ax === 'x' ? lp.z : lp.x, energy = 0.5 * mass * vn * vn;
+    if (energy >= GLAZED_E) {                       // a glazed shopfront is a pane in a light frame on a low riser, whatever the wall above is made of
+      const p = this.map(box, face, uLocal, 0, 0.8);
+      if (this.host.glazed?.(p.x, p.z)) { masonry = false; E = GLAZED_E; }
+    }
+    if (energy < E) return null;
     if (2 * f.half < 3.6 || 2 * f.uHalf < 3.2 || height < H + 0.1) return null;
 
     const spec: BreachSpec = { cx: box.cx, cy: box.cy, face, u: uLocal, seed };
@@ -546,7 +582,12 @@ export class Breaches {
     if (!this.specs.some((s) => Math.hypot(s.cx - spec.cx, s.cy - spec.cy) < 1)) this.specs.push(spec);
 
     const f = this.faceOf(box, spec.face);
-    const height = box.z1 - box.z0;
+    const { center, quat } = this.frame(box);
+    // on a slope the building stands on its lowest corner: the room lies level with the street in front of the hole
+    const street = (w: number) => { const p = this.map(box, spec.face, spec.u, w, 0); return this.host.streetAt?.(p.x, p.z) ?? box.z0; };
+    const s0 = street(-1.2);
+    center.y = Math.max(box.z0, Math.min(box.z1 - 5, Math.max(s0, Math.min(s0 + 0.3, Math.max(street(1.5), street(3.5)) + 0.03))));
+    const height = box.z1 - center.y;
     const D = Math.min(MAX_DEPTH, Math.max(MIN_DEPTH, 2 * f.half - 1.2));
     const holeW = Math.min(MAX_HOLE, Math.max(MIN_HOLE, 2 * f.uHalf - 0.4));
     const h0 = THREE.MathUtils.clamp(spec.u - holeW / 2, -f.uHalf + 0.08, f.uHalf - 0.08 - holeW);
@@ -554,7 +595,6 @@ export class Breaches {
     const W = Math.min(2 * f.uHalf - 0.16, Math.max(holeW + 1.8, 7.6));
     const L = THREE.MathUtils.clamp((h0 + h1) / 2 - W / 2, -f.uHalf + 0.08, f.uHalf - 0.08 - W);
     const Rr = L + W;
-    const { center, quat } = this.frame(box);
 
     let wo = 0;
     if (this.host.facadeDepth) {
@@ -600,7 +640,9 @@ export class Breaches {
     );
 
     const R = rng(spec.seed);
-    const kind = height > 60 ? 'lobby' : (['shop', 'deli', 'apartment', 'lobby'] as const)[Math.floor(R() * 4)];
+    const at = mapW((h0 + h1) / 2, 0, 1.5);
+    const kind = this.host.roomKind?.(at.x, at.z) ?? (height > 60 ? 'hotel' : KINDS[Math.floor(R() * HOME0)]);
+    const room3d = furnish(kind, W, H, D), glazed = this.host.glazed?.(at.x, at.z) ?? false;
     const ao = (u: number, w: number, y: number) => {
       const edge = Math.min(u - L, Rr - u, D - w, y, H - y);
       const d = Math.min(1, Math.max(0, edge) / 1.15);
@@ -612,25 +654,21 @@ export class Breaches {
     const back = D - 0.12;
     const mid = (L + Rr) / 2;
 
-    // ---- Architectural palette & floor/wall materials per archetype
-    const floorMat = kind === 'apartment' ? MAT_WOOD : MAT_MARBLE;
-    const floorA: RGB = kind === 'lobby' ? [0.76, 0.74, 0.70] : kind === 'deli' ? [0.68, 0.64, 0.58] : kind === 'apartment' ? [0.42, 0.27, 0.16] : [0.70, 0.72, 0.74];
-    const floorB: RGB = kind === 'lobby' ? [0.64, 0.62, 0.58] : kind === 'deli' ? [0.22, 0.23, 0.25] : kind === 'apartment' ? [0.36, 0.23, 0.13] : [0.58, 0.60, 0.63];
-    const wallColC: RGB = kind === 'lobby' ? [0.72, 0.70, 0.66] : kind === 'apartment' ? [0.66, 0.62, 0.56] : kind === 'deli' ? [0.64, 0.56, 0.44] : [0.64, 0.66, 0.68];
-    const wallMat = kind === 'lobby' ? MAT_MARBLE : MAT_PLASTER;
-    const ceilC: RGB = [0.74, 0.73, 0.71];
-    const trimC: RGB = kind === 'lobby' ? [0.74, 0.58, 0.30] : [0.22, 0.20, 0.19];
-    const trimMat = kind === 'lobby' ? MAT_METAL : MAT_WOOD;
+    // ---- Shell: the materials of the furnished room (tools/nyc/shop_rooms.py)
+    const look = room3d?.look ?? [], rgb = (i: number, d: RGB): RGB => { const m = look[i]; return m ? [m[0], m[1], m[2]] : d; };
+    const spec4 = (i: number, d: MatSpec): MatSpec => { const m = look[i]; return m ? [m[3], m[4], 0, m[6]] : d; };
+    const floorMat = spec4(0, MAT_MARBLE), floorA = rgb(0, [0.5, 0.48, 0.45]), floorB = floorA.map((c) => c * 0.93) as RGB;
+    const wallColC = rgb(1, [0.64, 0.62, 0.58]), wallMat = spec4(1, MAT_PLASTER), backC = rgb(2, wallColC), backMat = spec4(2, wallMat), ceilC = rgb(3, [0.74, 0.73, 0.71]);
+    const trimC = rgb(4, [0.7, 0.69, 0.66]), trimMat = spec4(4, MAT_PLASTER), wood = floorMat[3] === 2;
 
     // Photorealistic floor & architectural ceiling
-    geo.tiledFloor(L, Rr, 0, D, 0.015, kind === 'apartment' ? 0.9 : 1.0, kind === 'apartment' ? 1.1 : 1.0, floorA, floorB, floorMat);
+    geo.tiledFloor(L, Rr, 0, D, 0.015, wood ? 0.9 : 1.0, wood ? 1.1 : 1.0, floorA, floorB, floorMat);
     geo.quad(flip([[L, 0, H], [L, D, H], [Rr, D, H], [Rr, 0, H]]), [0, 0, -1], ceilC, MAT_PLASTER);
 
-    // Back wall + left/right side walls (apartments & delis feature exposed NYC red-brick accent walls!)
-    geo.quad(flip([[L, D, 0], [L, D, H], [Rr, D, H], [Rr, D, 0]]), [0, -1, 0], wallColC, wallMat);
-    const leftBrick = kind === 'apartment' || kind === 'deli';
-    geo.quad(flip([[L, 0, 0], [L, 0, H], [L, D, H], [L, D, 0]]), [1, 0, 0], leftBrick ? [0.54, 0.24, 0.16] : wallColC, leftBrick ? MAT_BRICK : wallMat);
-    geo.quad(flip([[Rr, D, 0], [Rr, D, H], [Rr, 0, H], [Rr, 0, 0]]), [-1, 0, 0], wallColC, wallMat);
+    // Back wall + left/right side walls 
+    geo.quad(flip([[L, D, 0], [L, D, H], [Rr, D, H], [Rr, D, 0]]), [0, -1, 0], backC, backMat);
+    geo.quad(flip([[L, 0.06, 0], [L, 0.06, H], [L, D, H], [L, D, 0]]), [1, 0, 0], wallColC, wallMat);
+    geo.quad(flip([[Rr, D, 0], [Rr, D, H], [Rr, 0.06, H], [Rr, 0.06, 0]]), [-1, 0, 0], wallColC, wallMat);
 
     // Architectural wainscoting panels + baseboards + crown molding + recessed LED coves
     geo.box(L, Rr, D - 0.07, D, 0.01, 0.18, trimC, trimMat);
@@ -639,11 +677,11 @@ export class Breaches {
     geo.box(L, Rr, D - 0.11, D, H - 0.20, H, trimC, trimMat);
     geo.box(L, L + 0.11, 0.2, D, H - 0.20, H, trimC, trimMat);
     geo.box(Rr - 0.11, Rr, 0.2, D, H - 0.20, H, trimC, trimMat);
-    // Warm architectural indirect cove LED strips tucked along crown moldings!
-    geo.box(L + 0.15, Rr - 0.15, D - 0.14, D - 0.09, H - 0.24, H - 0.20, [1.0, 0.88, 0.68], MAT_GLOW, 2.2);
-    // Wainscoting chair rail on right & back walls
-    geo.box(Rr - 0.05, Rr, 0.3, D - 0.1, 1.05, 1.12, trimC, trimMat);
-    geo.box(L + 0.06, Rr - 0.06, D - 0.05, D, 1.05, 1.12, trimC, trimMat);
+    if (look[5]) {                                                   // panelling below, with its rail
+      const dc = rgb(5, trimC), dm = spec4(5, trimMat);
+      geo.box(L, Rr, D - 0.03, D, 0.18, 1.0, dc, dm); geo.box(L, L + 0.03, 0.3, D, 0.18, 1.0, dc, dm); geo.box(Rr - 0.03, Rr, 0.3, D, 0.18, 1.0, dc, dm);
+      geo.box(L, Rr, D - 0.05, D, 1.0, 1.05, trimC, trimMat); geo.box(L, L + 0.05, 0.3, D, 1.0, 1.05, trimC, trimMat); geo.box(Rr - 0.05, Rr, 0.3, D, 1.0, 1.05, trimC, trimMat);
+    }
 
     // Inner front wall surround framing the hole
     if (h0 > L + 0.05) geo.quad(flip([[L, 0.06, 0], [h0, 0.06, 0], [h0, 0.06, H], [L, 0.06, H]]), [0, 1, 0], wallColC, wallMat);
@@ -654,11 +692,35 @@ export class Breaches {
     const masonryCol: RGB = [0.44, 0.24, 0.18];
     const concreteCol: RGB = [0.46, 0.45, 0.43];
     const rebarCol: RGB = [0.38, 0.34, 0.32];
+    // the threshold under the broken wall
+    geo.box(h0 - 0.4, h1 + 0.4, -PORTAL_OUT - 0.03, 0.06, -0.08, 0.02, [0.34, 0.33, 0.31], MAT_PLASTER);
+    if (glazed) {
+      // a shopfront: bent stumps of its frame and the glass that stayed in the rebates
+      const frame: RGB = [0.10, 0.095, 0.09], pane: RGB = [0.62, 0.72, 0.70];
+      for (const [u, s] of [[h0, 1], [h1, -1]] as const) {
+        geo.box(Math.min(u, u - s * 0.07), Math.max(u, u - s * 0.07), 0.02, 0.10, 0, HOLE_H + 0.05, frame, MAT_METAL);
+        for (let y = 0.35 + R() * 0.3; y < HOLE_H - 0.3; y += 0.30 + R() * 0.45) {
+          const l = 0.08 + R() * R() * 0.42, d = 0.15 + R() * 0.3;
+          for (const n of [1, -1]) { const q: [number, number, number][] = [[u, 0.06, y], [u + s * l, 0.06, y + d * (R() - 0.2)], [u, 0.06, y + d], [u, 0.06, y + d]]; geo.quad(n * s > 0 ? q : q.reverse(), [0, n, 0], pane, MAT_GLASS); }
+        }
+      }
+      geo.box(h0 - 0.07, h1 + 0.07, 0.02, 0.10, HOLE_H, HOLE_H + 0.07, frame, MAT_METAL);
+      for (let u = h0 + 0.1; u < h1 - 0.2; u += 0.22 + R() * 0.5) {
+        const l = 0.12 + R() * R() * 0.7, d = 0.14 + R() * 0.32;
+        for (const n of [1, -1]) { const q: [number, number, number][] = [[u, 0.06, HOLE_H], [u + d * R(), 0.06, HOLE_H - l], [Math.min(h1, u + d), 0.06, HOLE_H], [Math.min(h1, u + d), 0.06, HOLE_H]]; geo.quad(n > 0 ? q : q.reverse(), [0, n, 0], pane, MAT_GLASS); }
+      }
+      for (let k = 0; k < 26; k++) {                                 // shards on the floor
+        const u = h0 + R() * holeW, w = 0.1 + R() * R() * 3, r0 = 0.03 + R() * 0.09, a = R() * 6.3, c = (q: number): [number, number, number] => [u + Math.cos(a + q) * r0, w + Math.sin(a + q) * r0, 0.022];
+        for (const q of [[c(0), c(2), c(4), c(4)], [c(4), c(2), c(0), c(0)]] as [number, number, number][][]) geo.quad(q, [0, 0, 1], pane, MAT_GLASS);
+      }
+    } else {
+    // one building is one material: brick or concrete, block by block a little lighter or darker
+    const base = spec.seed % 100 < 55 ? masonryCol : concreteCol, tones = Array.from({ length: 12 }, () => 0.84 + R() * 0.26), tone = (k: number) => base.map((c) => c * tones[k % 12]) as RGB;
     for (let k = 0; k < 6; k++) {
       const y0 = (k / 6) * HOLE_H, y1 = ((k + 1) / 6) * HOLE_H;
       const jL = 0.06 + R() * 0.20, jR = 0.06 + R() * 0.20;
-      geo.box(h0 - 0.08, h0 + jL, -0.04, 0.44, y0, y1, k % 2 === 0 ? masonryCol : concreteCol, MAT_BRICK);
-      geo.box(h1 - jR, h1 + 0.08, -0.04, 0.44, y0, y1, k % 2 === 0 ? concreteCol : masonryCol, MAT_BRICK);
+      geo.box(h0 - 0.08, h0 + jL, -0.04, 0.44, y0, y1, tone(k), MAT_BRICK);
+      geo.box(h1 - jR, h1 + 0.08, -0.04, 0.44, y0, y1, tone(k + 3), MAT_BRICK);
       if (k % 2 === 1) {
         geo.box(h0 + jL - 0.02, h0 + jL + 0.24, 0.16, 0.22, y0 + 0.14, y0 + 0.175, rebarCol, MAT_METAL);
         geo.box(h1 - jR - 0.24, h1 - jR + 0.02, 0.16, 0.22, y0 + 0.24, y0 + 0.275, rebarCol, MAT_METAL);
@@ -667,153 +729,26 @@ export class Breaches {
     for (let k = 0; k < 7; k++) {
       const u0 = h0 + (k / 7) * holeW, u1 = h0 + ((k + 1) / 7) * holeW;
       const drop = 0.06 + R() * 0.24;
-      geo.box(u0, u1, -0.04, 0.44, HOLE_H - drop, HOLE_H + 0.16, k % 2 === 0 ? concreteCol : masonryCol, MAT_BRICK);
+      geo.box(u0, u1, -0.04, 0.44, HOLE_H - drop, HOLE_H + 0.16, tone(k + 3), MAT_BRICK);
       if (k % 2 === 0) geo.box(u0 + 0.14, u0 + 0.175, 0.14, 0.20, HOLE_H - drop - 0.24, HOLE_H - drop, rebarCol, MAT_METAL);
     }
-
-    // ---- Architectural ceiling beams + recessed HDR LED linear light panels + brass/chrome pendant globes
-    const nBeams = Math.max(2, Math.floor(D / 2.2));
-    const ledTint: RGB = kind === 'shop' ? [0.92, 0.96, 1.0] : [1.0, 0.90, 0.72];
-    for (let i = 1; i <= nBeams; i++) {
-      const w = (i / (nBeams + 1)) * D;
-      geo.box(L + 0.1, Rr - 0.1, w - 0.14, w + 0.14, H - 0.24, H, kind === 'apartment' ? [0.34, 0.22, 0.13] : [0.22, 0.23, 0.26], kind === 'apartment' ? MAT_WOOD : MAT_PLASTER);
-      // Recessed glowing LED panel
-      geo.box(mid - Math.min(2.0, W * 0.32), mid + Math.min(2.0, W * 0.32), w - 0.07, w + 0.07, H - 0.265, H - 0.23, ledTint, MAT_GLOW, 3.0);
-      if (i % 2 === 1 && D > 4.2) {
-        for (const pu of [mid - W * 0.24, mid + W * 0.24]) {
-          geo.cylinder(pu, w, 0.015, H - 0.88, H - 0.22, 6, [0.76, 0.62, 0.34], MAT_METAL);
-          geo.cylinder(pu, w, 0.14, H - 1.04, H - 0.86, 10, [1.0, 0.92, 0.74], MAT_GLOW, 3.2);
-          geo.cylinder(pu, w, 0.18, H - 0.88, H - 0.82, 10, [0.72, 0.56, 0.28], MAT_METAL);
-        }
-      }
     }
 
-    // Fluted marble/stone columns near back corners
-    for (const cu of [L + 0.42, Rr - 0.42]) {
-      geo.cylinder(cu, back - 0.42, 0.22, 0.02, H - 0.02, 12, kind === 'lobby' ? [0.76, 0.73, 0.68] : [0.58, 0.57, 0.55], MAT_MARBLE);
-      geo.box(cu - 0.28, cu + 0.28, back - 0.70, back - 0.14, 0.01, 0.24, trimC, trimMat);
-      geo.box(cu - 0.28, cu + 0.28, back - 0.70, back - 0.14, H - 0.26, H - 0.02, trimC, trimMat);
-    }
-
-    const stat = (u0: number, u1: number, w0: number, w1: number, y0: number, y1: number, c: RGB, mat: MatSpec = MAT_WOOD) => {
-      geo.box(u0, u1, w0, w1, y0, y1, c, mat);
-      wallCol(u0, u1, w0, w1, y0, y1);
-    };
-    const debrisSpec: { u: number; w: number; y: number; su: number; sw: number; sy: number; c: RGB; mass: number }[] = [];
-    const addDebris = (u: number, w: number, su: number, sw: number, sy: number, c: RGB, mass = 16) => {
-      debrisSpec.push({ u, w, y: sy / 2 + 0.03, su, sw, sy, c, mass });
-    };
-    const bright = (): RGB => ([[0.88, 0.22, 0.18], [0.16, 0.52, 0.86], [0.92, 0.72, 0.16], [0.18, 0.70, 0.36], [0.92, 0.90, 0.86], [0.85, 0.34, 0.62]] as RGB[])[Math.floor(R() * 6)];
-
-    // ---- High-detail photorealistic furnishings per room archetype
-    if (kind === 'shop') {
-      // Modern NYC boutique / sneaker & electronics store: walnut shelving with steel brackets, backlit glass showcase,
-      // quartz checkout island with chrome espresso/POS, neon signage, glass refrigerator wall & indoor planters
-      for (const [a, bb] of [[L + 0.05, L + 0.58], [Rr - 0.58, Rr - 0.05]] as [number, number][]) {
-        stat(a, bb, 1.4, Math.max(2.2, back - 1.5), 0, 0.36, [0.24, 0.16, 0.11], MAT_WOOD);
-        // Vertical brushed-steel rack uprights
-        for (let w = 1.5; w <= back - 1.6; w += 1.2) {
-          geo.box(a + 0.04, a + 0.09, w - 0.02, w + 0.02, 0.36, 2.35, [0.68, 0.70, 0.74], MAT_METAL);
-        }
-        for (let y = 0.36; y <= 2.20; y += 0.46) {
-          geo.box(a, bb, 1.4, Math.max(2.2, back - 1.5), y, y + 0.045, [0.38, 0.25, 0.15], MAT_WOOD);
-          // Under-shelf warm LED display strip
-          geo.box(a + 0.08, bb - 0.08, 1.45, Math.max(2.15, back - 1.55), y - 0.015, y, [1.0, 0.92, 0.76], MAT_GLOW, 1.8);
-          if (y < 2.0) {
-            for (let w = 1.56; w < back - 1.75; w += 0.38) {
-              const hItem = 0.18 + R() * 0.17;
-              geo.box(a + 0.10, bb - 0.10, w, w + 0.25, y + 0.045, y + 0.045 + hItem, bright(), MAT_GLASS);
-            }
-          }
-        }
+    // ---- The furnished room: heavy pieces stop the car, light ones (tables, chairs) are thrown when it touches them
+    const own: { mesh: THREE.Mesh; size: THREE.Vector3; at: THREE.Vector3 }[] = [];
+    for (const p of room3d?.parts ?? []) {
+      const [x0, x1, y0, y1, z0, z1] = p.box;
+      if (!p.loose) {
+        geo.add(p.pos, p.nor, p.mat, mid);
+        // never a block in the hole itself: the car must get in
+        if (p.solid && z0 > 1.2) wallCol(mid + x0, mid + x1, z0, z1, 0, y1);
+        continue;
       }
-      // Quartz & brushed-brass checkout counter + dual POS displays
-      stat(mid - 1.55, mid + 0.95, back - 1.75, back - 1.02, 0, 0.98, [0.18, 0.19, 0.22], MAT_MARBLE);
-      geo.box(mid - 1.60, mid + 1.00, back - 1.80, back - 0.98, 0.98, 1.06, [0.84, 0.83, 0.80], MAT_MARBLE);
-      geo.box(mid - 1.56, mid + 0.96, back - 1.78, back - 1.73, 0.04, 0.08, [0.80, 0.66, 0.32], MAT_METAL);
-      geo.box(mid - 0.65, mid - 0.22, back - 1.44, back - 1.38, 1.06, 1.40, [0.12, 0.13, 0.15], MAT_METAL);
-      geo.quad([[mid - 0.62, back - 1.45, 1.11], [mid - 0.25, back - 1.45, 1.11], [mid - 0.25, back - 1.45, 1.37], [mid - 0.62, back - 1.45, 1.37]], [0, -1, 0], [0.40, 0.84, 1.0], MAT_GLASS, 2.4);
-      // Backlit frosted glass showcase wall + glowing neon logo bar
-      geo.framedBackWall(L + 0.78, Rr - 0.78, back, 0.30, 2.35, [0.22, 0.23, 0.26], [0.74, 0.90, 1.0], MAT_METAL, 1.9);
-      geo.framedBackWall(mid - 1.3, mid + 1.3, back, 2.55, 3.15, [0.14, 0.14, 0.16], [1.0, 0.22, 0.50], MAT_METAL, 3.2);
-      geo.planter(L + 0.92, back - 0.52, [0.76, 0.75, 0.72]);
-      geo.planter(Rr - 0.92, back - 0.52, [0.76, 0.75, 0.72]);
-      addDebris(mid - 0.95, D * 0.42, 0.95, 0.62, 0.88, [0.42, 0.28, 0.18], 24);
-      addDebris(mid + 0.95, D * 0.54, 0.95, 0.62, 0.88, [0.42, 0.28, 0.18], 24);
-    } else if (kind === 'deli') {
-      // NYC Bistro / Corner Café: checkerboard marble floor, exposed brick left wall, brushed-stainless counter,
-      // illuminated pastry/deli glass vitrine, chrome espresso machine, warm glowing menu boards & marble bistro tables
-      stat(L + 0.42, Rr - 0.42, back - 1.42, back - 0.65, 0, 1.02, [0.64, 0.66, 0.70], MAT_METAL);
-      geo.box(L + 0.46, Rr - 0.46, back - 1.38, back - 0.70, 1.02, 1.48, [0.80, 0.92, 0.96], MAT_GLASS, 1.35);
-      // Chrome espresso machine on the right end of counter
-      geo.box(Rr - 1.15, Rr - 0.58, back - 1.25, back - 0.78, 1.04, 1.56, [0.78, 0.80, 0.84], MAT_METAL);
-      for (let u = L + 0.62; u < Rr - 1.30; u += 0.52) {
-        geo.box(u, u + 0.40, back - 1.26, back - 0.82, 1.04, 1.16, bright(), MAT_PLASTER);
-      }
-      // Twin illuminated warm menu boards + neon espresso sign
-      geo.framedBackWall(mid - 2.0, mid - 0.15, back, 2.05, 3.05, [0.16, 0.15, 0.14], [1.0, 0.70, 0.28], MAT_METAL, 2.4);
-      geo.framedBackWall(mid + 0.15, mid + 2.0, back, 2.05, 3.05, [0.16, 0.15, 0.14], [0.98, 0.84, 0.42], MAT_METAL, 2.2);
-      // Marble-top round bistro tables + chrome pedestals + upholstered leather chairs
-      for (const [du, w] of [[-1.42, 2.4], [1.42, 2.4], [-1.42, 4.9], [1.42, 4.9]]) {
-        if (w > back - 2.0 || Math.abs(du) > W * 0.38) continue;
-        geo.cylinder(mid + du, w, 0.22, 0.015, 0.05, 10, [0.72, 0.74, 0.78], MAT_METAL);
-        geo.cylinder(mid + du, w, 0.045, 0.05, 0.74, 8, [0.72, 0.74, 0.78], MAT_METAL);
-        geo.cylinder(mid + du, w, 0.46, 0.74, 0.79, 14, [0.84, 0.82, 0.78], MAT_MARBLE);
-        for (const cx of [-0.64, 0.64]) {
-          geo.box(mid + du + cx - 0.20, mid + du + cx + 0.20, w - 0.20, w + 0.20, 0.44, 0.50, [0.36, 0.18, 0.12], MAT_FABRIC);
-          geo.box(mid + du + cx + (cx > 0 ? 0.16 : -0.20), mid + du + cx + (cx > 0 ? 0.20 : -0.16), w - 0.19, w + 0.19, 0.50, 0.90, [0.36, 0.18, 0.12], MAT_FABRIC);
-        }
-        addDebris(mid + du, w, 0.44, 0.44, 0.48, [0.46, 0.30, 0.20], 18);
-      }
-      geo.planter(L + 0.85, back - 1.95, [0.38, 0.24, 0.16]);
-    } else if (kind === 'apartment') {
-      // SoHo / Tribeca Loft: hardwood plank floor, exposed red brick left wall, plush woven rug, floor-to-ceiling
-      // walnut bookcase, tufted leather sectional sofa, marble coffee table, glowing 4K OLED TV, brass floor lamp & ficus
-      geo.quad([[mid - 1.9, 2.0, 0.022], [mid + 1.9, 2.0, 0.022], [mid + 1.9, Math.min(back - 0.5, 5.5), 0.022], [mid - 1.9, Math.min(back - 0.5, 5.5), 0.022]], [0, 0, 1], [0.48, 0.22, 0.18], MAT_FABRIC);
-      geo.quad([[mid - 1.65, 2.25, 0.026], [mid + 1.65, 2.25, 0.026], [mid + 1.65, Math.min(back - 0.75, 5.25), 0.026], [mid - 1.65, Math.min(back - 0.75, 5.25), 0.026]], [0, 0, 1], [0.64, 0.54, 0.42], MAT_FABRIC);
-      // Walnut floor-to-ceiling bookcase along right wall
-      stat(Rr - 0.46, Rr - 0.03, 1.4, Math.min(back - 0.5, 5.0), 0, 2.45, [0.32, 0.20, 0.12], MAT_WOOD);
-      for (let y = 0.32; y < 2.25; y += 0.44) {
-        for (let w = 1.55; w < Math.min(back - 0.65, 4.85); w += 0.14) {
-          geo.box(Rr - 0.40, Rr - 0.08, w, w + 0.10, y, y + 0.24 + R() * 0.12, bright(), MAT_FABRIC);
-        }
-      }
-      // Tufted leather sectional sofa + warm accent throw pillows
-      const sy = Math.min(back - 1.15, 5.3);
-      geo.box(mid - 1.25, mid + 1.25, sy - 0.44, sy + 0.44, 0.12, 0.46, [0.24, 0.28, 0.36], MAT_FABRIC);
-      geo.box(mid - 1.25, mid + 1.25, sy + 0.24, sy + 0.46, 0.46, 0.94, [0.22, 0.26, 0.34], MAT_FABRIC);
-      geo.box(mid - 1.36, mid - 1.16, sy - 0.44, sy + 0.46, 0.12, 0.68, [0.20, 0.24, 0.32], MAT_FABRIC);
-      geo.box(mid + 1.16, mid + 1.36, sy - 0.44, sy + 0.46, 0.12, 0.68, [0.20, 0.24, 0.32], MAT_FABRIC);
-      geo.box(mid - 0.96, mid - 0.60, sy + 0.05, sy + 0.22, 0.46, 0.74, [0.86, 0.44, 0.22], MAT_FABRIC);
-      geo.box(mid + 0.60, mid + 0.96, sy + 0.05, sy + 0.22, 0.46, 0.74, [0.88, 0.74, 0.26], MAT_FABRIC);
-      // Wall-mounted 4K OLED TV + media console + glowing brass floor lamp + indoor ficus
-      geo.box(mid - 1.45, mid + 1.45, back - 0.48, back - 0.04, 0.06, 0.56, [0.34, 0.22, 0.14], MAT_WOOD);
-      geo.framedBackWall(mid - 1.25, mid + 1.25, back, 1.25, 2.48, [0.10, 0.10, 0.12], [0.28, 0.54, 0.86], MAT_METAL, 2.2);
-      geo.cylinder(L + 0.55, back - 0.55, 0.16, 0.015, 0.05, 10, [0.76, 0.60, 0.30], MAT_METAL);
-      geo.cylinder(L + 0.55, back - 0.55, 0.025, 0.05, 1.65, 8, [0.76, 0.60, 0.30], MAT_METAL);
-      geo.cylinder(L + 0.55, back - 0.55, 0.22, 1.52, 1.88, 12, [1.0, 0.84, 0.52], MAT_GLOW, 2.8);
-      geo.planter(Rr - 0.72, back - 0.55, [0.78, 0.76, 0.72]);
-      addDebris(mid, Math.max(2.0, sy - 1.35), 1.18, 0.64, 0.42, [0.78, 0.76, 0.72], 22);
-    } else {
-      // Manhattan Tower Lobby: polished bookmatched Carrara marble floor & walls, brushed-brass inlays, twin stainless
-      // elevators with glowing floor indicators, curved marble concierge desk with glowing monitors & sculptural planters
-      for (const eu of [mid - 1.35, mid + 1.35]) {
-        geo.box(eu - 0.92, eu + 0.92, back - 0.14, back, 0, 2.68, [0.74, 0.60, 0.30], MAT_METAL);
-        geo.box(eu - 0.80, eu - 0.02, back - 0.10, back - 0.02, 0.02, 2.56, [0.68, 0.71, 0.76], MAT_METAL);
-        geo.box(eu + 0.02, eu + 0.80, back - 0.10, back - 0.02, 0.02, 2.56, [0.68, 0.71, 0.76], MAT_METAL);
-        // Glowing elevator floor indicator above doors
-        geo.box(eu - 0.24, eu + 0.24, back - 0.16, back - 0.10, 2.74, 2.94, [1.0, 0.76, 0.34], MAT_NEON, 3.0);
-      }
-      // Illuminated concierge desk with veined marble front & brass trim
-      stat(mid - 1.90, mid + 1.90, D * 0.48, D * 0.48 + 0.96, 0, 1.04, [0.76, 0.74, 0.70], MAT_MARBLE);
-      geo.box(mid - 1.96, mid + 1.96, D * 0.48 - 0.05, D * 0.48 + 1.02, 1.04, 1.12, [0.86, 0.84, 0.80], MAT_MARBLE);
-      geo.box(mid - 1.88, mid + 1.88, D * 0.48 - 0.04, D * 0.48 + 0.01, 0.08, 0.14, [1.0, 0.84, 0.52], MAT_GLOW, 2.4);
-      geo.box(mid - 0.70, mid - 0.22, D * 0.48 + 0.35, D * 0.48 + 0.41, 1.12, 1.46, [0.14, 0.15, 0.18], MAT_METAL);
-      geo.box(mid + 0.22, mid + 0.70, D * 0.48 + 0.35, D * 0.48 + 0.41, 1.12, 1.46, [0.14, 0.15, 0.18], MAT_METAL);
-      for (const pu of [L + 0.82, Rr - 0.82]) {
-        geo.planter(pu, D * 0.56, [0.74, 0.72, 0.68]);
-      }
-      addDebris(mid, D * 0.26, 0.95, 0.48, 0.48, [0.74, 0.72, 0.68], 26);
+      const c = local(mid + (x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2), one = new Geo((u, w, y) => local(u, w, y).sub(c), ao);
+      one.add(p.pos, p.nor, p.mat, mid);
+      const mesh = new THREE.Mesh(one.build(), this.roomMat);
+      mesh.renderOrder = ORDER_ROOM;
+      own.push({ mesh, size: new THREE.Vector3(f.ax === 'x' ? z1 - z0 : x1 - x0, y1 - y0, f.ax === 'x' ? x1 - x0 : z1 - z0), at: c });
     }
 
     this.host.replace(b.key, box, cols);
@@ -838,7 +773,7 @@ export class Breaches {
       const oldL = this.activeLights.shift();
       oldL?.removeFromParent();
     }
-    light = new THREE.PointLight(kind === 'shop' ? 0xeef5ff : 0xffddb0, 16, 18, 2);
+    light = new THREE.PointLight(['grocery', 'pharmacy', 'fastfood', 'electronics', 'bank', 'openplan', 'office', 'meeting'].includes(kind) ? 0xf4f6ff : 0xffddb0, 16, 18, 2);
     light.position.copy(local(mid, Math.min(D * 0.45, 3.2), H - 0.55));
     group.add(light);
     this.activeLights.push(light);
@@ -861,7 +796,7 @@ export class Breaches {
         quat: quat.clone(),
         angVel: new THREE.Vector3((R() - 0.5) * 6, (R() - 0.5) * 5, (R() - 0.5) * 6),
         size: size.clone(),
-        groundY: box.z0 + size.y * 0.5,
+        groundY: center.y + size.y * 0.5,
         slot,
         massKg,
         heavy: massKg >= 35,
@@ -874,14 +809,15 @@ export class Breaches {
 
     const inDir = mapW((h0 + h1) / 2, 1.0, 0).sub(mapW((h0 + h1) / 2, 0.0, 0)).normalize();
     const tanDir = new THREE.Vector3(-inDir.z, 0, inDir.x);
-    for (const d of debrisSpec) {
-      const p = local(d.u, d.w, d.y).applyQuaternion(quat).add(center);
-      const size = new THREE.Vector3(f.ax === 'x' ? d.sw : d.su, d.sy, f.ax === 'x' ? d.su : d.sw);
-      const sidePush = (d.u >= mid ? 1 : -1) * (2.5 + R() * 2.5);
-      const vel = crash
-        ? inDir.clone().multiplyScalar(3.5 + R() * 4).addScaledVector(tanDir, sidePush).add(new THREE.Vector3(0, 1.5 + R() * 2.0, 0))
-        : new THREE.Vector3(0, 0, 0);
-      spawnKin(p, size, d.c, vel, d.mass);
+    for (const o of own) {
+      const massKg = THREE.MathUtils.clamp(o.size.x * o.size.y * o.size.z * 45, 4, 34);
+      o.mesh.position.copy(o.at).applyQuaternion(quat).add(center);
+      o.mesh.quaternion.copy(quat);
+      this.scene.add(o.mesh);
+      live.pieces.push({
+        pos: o.mesh.position.clone(), vel: new THREE.Vector3(), quat: quat.clone(), angVel: new THREE.Vector3(), size: o.size, groundY: center.y + o.size.y / 2,
+        slot: -1, massKg, heavy: false, hitCarCd: 0, delay: 0, sleeping: false, mesh: o.mesh, resting: true,
+      });
     }
 
     // ---- Kinematic ballistic rubble:
@@ -889,9 +825,15 @@ export class Breaches {
     //  2) 7 HEAVY collapsing upper-lintel concrete/brick chunks (55-155 kg) cascading down onto the car's hood/roof!
     if (crash) {
       const out = inDir.clone().negate();
-      const storefront = height >= 22 && !(height <= 60 && spec.seed % 3 === 0);
-      this.host.burst?.(pc.x, box.z0, pc.z, out.x, out.z, crash.preV.x, crash.preV.z, storefront);
-      for (let i = 0; i < 10; i++) {
+      const storefront = glazed || (height >= 22 && !(height <= 60 && spec.seed % 3 === 0));
+      this.host.burst?.(pc.x, center.y, pc.z, out.x, out.z, crash.preV.x, crash.preV.z, storefront);
+      if (glazed) for (let i = 0; i < 16; i++) {                      // splinters of the frame and thick pieces of glass, no masonry
+        const bar = i % 3 === 0, p = mapW(h0 + 0.2 + R() * Math.max(0.4, holeW - 0.4), R() * 0.6, 0.4 + R() * (HOLE_H - 0.6));
+        const size = bar ? new THREE.Vector3(0.05, 0.05, 0.35 + R() * 0.7) : new THREE.Vector3(0.10 + R() * 0.22, 0.012, 0.08 + R() * 0.2);
+        const vel = inDir.clone().multiplyScalar((2.5 + R() * 5) * (R() < 0.75 ? 1 : -0.4)).addScaledVector(tanDir, (R() - 0.5) * 5).add(new THREE.Vector3(0, 0.8 + R() * 2.6, 0));
+        spawnKin(p, size, bar ? [0.10, 0.095, 0.09] : [0.55, 0.64, 0.62], vel, bar ? 4 : 1.5);
+      }
+      for (let i = 0; i < (glazed ? 0 : 10); i++) {
         const s = 0.15 + R() * 0.20;
         const brick = R() < 0.55;
         const p = mapW(h0 + 0.2 + R() * Math.max(0.4, holeW - 0.4), -0.15 + R() * 0.8, 0.5 + R() * (HOLE_H - 0.7));
@@ -904,7 +846,7 @@ export class Breaches {
         spawnKin(p, size, brick ? [0.46, 0.22, 0.16] : [0.44, 0.43, 0.41], vel, 12 + R() * 20);
       }
       // Heavy upper-lintel concrete & masonry slabs dropping down right onto the car!
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < (glazed ? 0 : 7); i++) {
         const s = 0.30 + R() * 0.22;
         const brick = R() < 0.45;
         const uDrop = (h0 + h1) * 0.5 + (R() - 0.5) * Math.min(2.4, holeW * 0.65);
@@ -938,14 +880,12 @@ export class Breaches {
   private dropOldest() {
     const oldest = this.live.shift();
     if (!oldest) return;
-    this.removeLight(oldest);
-    oldest.group.removeFromParent();
-    (oldest.group.children[0] as THREE.Mesh).geometry.dispose();
-    for (const p of oldest.pieces) this.release(p.slot);
+    this.remove(oldest);
   }
 
   private sync(l: Live) {
     for (const p of l.pieces) {
+      if (p.mesh) { p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.quat); continue; }
       if (p.delay > 0) {
         this.pool.setMatrixAt(p.slot, this.zero);
         continue;
@@ -965,7 +905,7 @@ export class Breaches {
     if (carBox) this.invQ.copy(carBox.quat).invert();
     const cvx = carVel?.x ?? 0, cvy = carVel?.y ?? 0, cvz = carVel?.z ?? 0;
 
-    for (const l of this.live) {
+    for (const l of this.street ? [...this.live, this.street] : this.live) {
       l.age += h;
       for (let i = l.pending.length - 1; i >= 0; i--) {
         if (l.age >= l.pending[i].at) { l.pending[i].make(); l.pending.splice(i, 1); }
@@ -975,7 +915,8 @@ export class Breaches {
 
       let moved = false;
       for (const p of l.pieces) {
-        if (p.sleeping) continue;
+        if (p.sleeping && !p.mesh) continue;
+        if (p.mesh && (p.resting || p.sleeping) && !(carBox && this.touch(p, carBox, cvx, cvz))) continue;
         if (p.delay > 0) {
           p.delay -= h;
           if (p.delay <= 0) moved = true;
@@ -993,7 +934,7 @@ export class Breaches {
         }
 
         // Exact OBB check against player car: heavy chunks falling onto hood/roof/trunk DENT & DAMAGE the car, then deflect cleanly!
-        if (carBox && p.hitCarCd <= 0) {
+        if (carBox && p.hitCarCd <= 0 && !p.mesh) {
           const r = Math.max(p.size.x, p.size.y, p.size.z) * 0.48;
           const lp = this.v2.copy(p.pos).sub(carBox.pos).applyQuaternion(this.invQ);
           const lx = lp.x - carBox.centre[0];
@@ -1025,6 +966,7 @@ export class Breaches {
           }
         }
 
+        if (p.mesh) this.settle(p, p.floor ?? l.center.y);
         if (p.pos.y <= p.groundY) {
           p.pos.y = p.groundY;
           if (Math.abs(p.vel.y) > 0.85) {
@@ -1037,7 +979,7 @@ export class Breaches {
             p.vel.x *= 0.78;
             p.vel.z *= 0.78;
             p.angVel.multiplyScalar(0.7);
-            if (p.vel.lengthSq() < 0.03 || l.age > 4.2) {
+            if (p.vel.lengthSq() < 0.03 || (l.age > 4.2 && !p.mesh)) {
               p.vel.set(0, 0, 0);
               p.angVel.set(0, 0, 0);
               p.sleeping = true;
@@ -1050,13 +992,67 @@ export class Breaches {
     }
   }
 
-  clear() {
-    for (const l of this.live) {
-      this.removeLight(l);
-      l.group.removeFromParent();
-      (l.group.children[0] as THREE.Mesh).geometry.dispose();
-      for (const p of l.pieces) this.release(p.slot);
+  /** Cafe tables and chairs from the pavement: stand where they stood until the car touches them (the oldest are cleared away). */
+  private street: Live | null = null;
+  loosen(sets: { x: number; y: number; z: number; yaw: number; parts: { pos: number[]; nor: number[]; mat: number[][]; box: number[] }[] }[]) {
+    const l = (this.street ??= {
+      spec: { cx: 0, cy: 0, face: 0, u: 0, seed: 0 }, key: '', group: new THREE.Group(), portal: new THREE.Mesh(this.box, this.portalMat), light: null,
+      face: { ax: 'x', s: 1, plane: 0 }, center: new THREE.Vector3(), quat: new THREE.Quaternion(), pieces: [], pending: [], age: 0,
+    });
+    for (const set of sets) {
+      const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), set.yaw);
+      for (const p of set.parts) {
+        const [x0, x1, y0, y1, z0, z1] = p.box, c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        const g = new Geo((u, w, y) => new THREE.Vector3(u, y, w).sub(c), () => 1);
+        g.add(p.pos, p.nor, p.mat.map((m) => [m[0], m[1], m[2], m[3], m[4], 0, 0] as RoomMat), 0);
+        const mesh = new THREE.Mesh(g.build(), this.roomMat), pos = c.clone().applyQuaternion(quat).add(new THREE.Vector3(set.x, set.y, set.z));
+        mesh.position.copy(pos); mesh.quaternion.copy(quat); mesh.receiveShadow = true;
+        this.scene.add(mesh);
+        l.pieces.push({
+          pos, vel: new THREE.Vector3(), quat: quat.clone(), angVel: new THREE.Vector3(), size: new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), groundY: set.y + (y1 - y0) / 2, floor: set.y,
+          slot: -1, massKg: 6, heavy: false, hitCarCd: 0, delay: 0, sleeping: false, mesh, resting: true,
+        });
+      }
     }
+    while (l.pieces.length > MAX_STREET) { const p = l.pieces.shift()!; p.mesh!.removeFromParent(); p.mesh!.geometry.dispose(); }
+  }
+
+  /** Does the car touch this standing or fallen piece? Then it flies off with the car's speed. */
+  private touch(p: KinPiece, car: CarObb, vx: number, vz: number) {
+    const speed = Math.hypot(vx, vz); if (speed < 0.4) return false;
+    const d = this.v2.copy(p.pos).sub(car.pos).applyQuaternion(this.invQ), r = Math.min(p.size.x, p.size.z) * 0.45;
+    const x = d.x - car.centre[0], y = d.y - car.centre[1], z = d.z - car.centre[2];
+    if (Math.abs(x) > car.half[0] + r || Math.abs(y) > car.half[1] + p.size.y / 2 || Math.abs(z) > car.half[2] + r) return false;
+    p.resting = p.sleeping = false;
+    const side = this.v.set(Math.sign(x) || 1, 0, 0).applyQuaternion(car.quat), k = 0.75 + Math.random() * 0.45;
+    p.vel.set(vx * k + side.x * (0.6 + speed * 0.12), 0.8 + Math.min(4.2, speed * 0.3) * Math.random(), vz * k + side.z * (0.6 + speed * 0.12));
+    p.angVel.set((Math.random() - 0.5) * speed, (Math.random() - 0.5) * speed, (Math.random() - 0.5) * speed);
+    p.pos.addScaledVector(p.vel, 0.02);
+    return true;
+  }
+
+  /** Furniture comes to rest on one of its sides, touching the floor with its lowest corner. */
+  private settle(p: KinPiece, floor: number) {
+    const e = this.m4.makeRotationFromQuaternion(p.quat).elements, up = [e[1], e[5], e[9]];
+    p.groundY = floor + (Math.abs(up[0]) * p.size.x + Math.abs(up[1]) * p.size.y + Math.abs(up[2]) * p.size.z) / 2;
+    if (p.pos.y > p.groundY + 0.05) return;
+    const i = up.reduce((b, v, j) => (Math.abs(v) > Math.abs(up[b]) ? j : b), 0), s = Math.sign(up[i]) || 1;
+    this.axis.set(e[i * 4] * s, e[i * 4 + 1] * s, e[i * 4 + 2] * s);
+    this.dq.setFromUnitVectors(this.axis, this.v.set(0, 1, 0));
+    p.quat.premultiply(this.q.identity().slerp(this.dq, 0.22)).normalize();
+  }
+
+  private remove(l: Live) {
+    this.removeLight(l);
+    l.group.removeFromParent();
+    (l.group.children[0] as THREE.Mesh).geometry.dispose();
+    for (const p of l.pieces) { this.release(p.slot); if (p.mesh) { p.mesh.removeFromParent(); p.mesh.geometry.dispose(); } }
+  }
+
+  clear() {
+    for (const l of this.live) this.remove(l);
+    for (const p of this.street?.pieces ?? []) { p.mesh!.removeFromParent(); p.mesh!.geometry.dispose(); }
+    this.street = null;
     this.live = [];
     this.specs = [];
     for (const o of this.warm) o.removeFromParent();
@@ -1070,12 +1066,7 @@ export class Breaches {
   }
 
   dropTile(key: string) {
-    for (const l of this.live.filter((x) => x.key === key)) {
-      this.removeLight(l);
-      l.group.removeFromParent();
-      (l.group.children[0] as THREE.Mesh).geometry.dispose();
-      for (const p of l.pieces) this.release(p.slot);
-    }
+    for (const l of this.live.filter((x) => x.key === key)) this.remove(l);
     this.live = this.live.filter((x) => x.key !== key);
   }
 

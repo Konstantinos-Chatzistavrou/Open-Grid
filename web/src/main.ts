@@ -1242,6 +1242,7 @@ async function main() {
   (globalThis as { __meshlets?: () => unknown; __readMeshletStats?: () => Promise<unknown> }).__meshlets = () => nyc?.meshletReport() ?? null;
   (globalThis as { __readMeshletStats?: () => Promise<unknown> }).__readMeshletStats = () => nyc?.readMeshletStats() ?? Promise.resolve(null);
   post.onPreset(post.preset);
+  let sunCastersAt = -1e9;
   // Headlight shadow map: only the car bodies cast into it (the city does not cast), re-rendered
   // every Nth frame by preset (stale by one frame = ~1 m of light travel at 130 km/h, invisible:
   // map and light matrix stay paired, so shadows stay anchored to their casters).
@@ -1314,6 +1315,8 @@ async function main() {
         fogDensity: num('fog', 0),
         farLoad: num('far', potato ? 420 : isTouch ? 560 : 1000),
         farKeep: num('farkeep', potato ? 500 : isTouch ? 660 : 1150),
+        facadeKit: !potato && params.get('fronts') !== '0',
+        ...(potato || params.get('sunshadow') === '0' ? {} : { sun: moon }),
         ...(potato ? { nearLoad: num('near', 300), nearKeep: num('nearkeep', 380), treeDensity: num('trees', 0.4) } : {}),
         onProgress: (f) => onProg?.(`Streaming ${cityInfo.name}… ${Math.round(f * 100)}%`, 25 + f * 45),
       }) : null;
@@ -3345,6 +3348,8 @@ async function main() {
         fogDensity: num('fog', 0),
         farLoad: num('far', potato ? 420 : isTouch ? 560 : 1000),
         farKeep: num('farkeep', potato ? 500 : isTouch ? 660 : 1150),
+        facadeKit: !potato && params.get('fronts') !== '0',
+        ...(potato || params.get('sunshadow') === '0' ? {} : { sun: moon }),
         ...(potato ? { nearLoad: num('near', 300), nearKeep: num('nearkeep', 380), treeDensity: num('trees', 0.4) } : {}),
         onProgress: (f) => loader.text(`Streaming ${cityInfo.name}… ${Math.round(f * 100)}%`, 32 + f * 48),
       });
@@ -4729,6 +4734,15 @@ async function main() {
           scene.environment = kitSky ? kitSky.during(cap) : cap();
           visual.root.visible = hidden;
           old?.dispose();
+        }
+        if (nyc.sun) {
+          nyc.sun.update(camera, mood, worldClock.weather === 'rain');
+          if (nyc.sun.active && now - sunCastersAt > 1000) {
+            sunCastersAt = now;
+            const cars: THREE.Mesh[] = [];
+            visual.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.attributes.position.count > 300 && !/glass|contact|driver|seat|interior|lamp|dash|steer|blur|flame|screen/i.test(m.name)) cars.push(m); });
+            nyc.sun.casters([...nyc.sunCasters(), ...cars, ...(cityTraffic?.sunCasters() ?? [])]);
+          }
         }
         goldenBirds?.update(frame, camera, nyc.atmosphere?.golden.nightFactor ?? 1, worldClock.weather === 'rain');
         goldenGrass?.update(

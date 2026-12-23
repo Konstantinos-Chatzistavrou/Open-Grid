@@ -3,6 +3,10 @@
 //   producing real receding 3D ceilings, floors, side walls, back walls, mid-room furniture depth, and
 //   world-space 3D exterior glass reflections with per-pane thermal warp.
 // (Wall breaches are geometry + a depth portal, breach.ts: the facade shader never changes.)
+import { SHARE } from './facadeLayout';
+import { KIT_NEAR, kitOn } from './facadeKit';
+import { getRoomAtlas, HOME0, roomAt } from './rooms';
+import facadesJson from '../../../../data/cities/facades.json';
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, dFdx, dFdy,
@@ -23,6 +27,7 @@ const SIGN_EM = uniform(3.6);
 const v3 = (r: number, g: number, b: number) => vec3(r, g, b);
 const hash11 = (p: any) => fract(sin(p.mul(127.1)).mul(43758.5453));
 const hash12 = (p: any) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
+const pickF = (seed: any, k: number) => fract(seed.mul(k));   // = facadeLayout.pick
 const cov = (d: any, w: any) => smoothstep(w.negate(), w, d);
 
 // ---- Per-city architecture (setCityStyle, called by the streamer when a city loads; uniforms: no recompile) -------------------
@@ -37,55 +42,29 @@ const styleDeco = uniform(new THREE.Vector4(0, 0, 0, 0));
 const styleWall = uniform(new THREE.Vector2(0, 0.8));
 /** Brick of the city: walls whose baked tint is reddish are pulled to this colour by w (0 = as baked). Paris' few red utility buildings become
  *  limestone, London's and the others' brick loses its orange cast. Same rule in the near and the far shader. */
+/** window frames: colour, w 1 = casements (centre post and a transom) instead of sashes */
+const styleFrame = uniform(new THREE.Vector4(0.05, 0.052, 0.055, 0));
 const styleBrick = uniform(new THREE.Vector4(0.3, 0.17, 0.125, 0));
-const BRICKS: Record<string, [number, number, number, number]> = {
-  paris: [0.56, 0.5, 0.4, 0.92], london: [0.25, 0.15, 0.115, 0.75], amsterdam: [0.2, 0.115, 0.09, 0.6], tokyo: [0.4, 0.37, 0.33, 0.6], seoul: [0.33, 0.24, 0.2, 0.6],
-  lisbon: [0.55, 0.44, 0.36, 0.5], singapore: [0.5, 0.42, 0.35, 0.6],
-};
-function cityTint(c: any) {
+const BRICKS = facadesJson.bricks as unknown as Record<string, number[]>;
+export function cityTint(c: any) {
   const red = smoothstep(0.74, 0.62, c.g.div(max(c.r, 0.01)));
   const target = styleBrick.xyz.mul(dot(c, vec3(0.3, 0.5, 0.2)).div(0.25).clamp(0.8, 1.25));
   // New York's night look was tuned on the baked brick: there the correction fades out after dark
-  return mix(c, target, red.mul(styleBrick.w).mul(mix(float(1), styleWall.x, facadeNight)));
+  // deep blue and teal are the colour of the towers' glass, not of walls and frames: those are grey stone, metal and concrete
+  const blue = smoothstep(1.4, 2.4, c.b.div(max(c.r, 0.01))).mul(styleWall.x).mul(0.85), grey = vec3(0.98, 1, 1.03).mul(dot(c, vec3(0.3, 0.5, 0.2)).mul(1.5).add(0.03));
+  return mix(mix(c, target, red.mul(styleBrick.w).mul(mix(float(1), styleWall.x, facadeNight))), grey, blue);
 }
 const shutterCol = uniform(new THREE.Color(0.2, 0.26, 0.2));
 type CityStyle = [dims: [number, number, number, number], deco: [number, number, number, number], shutter: [number, number, number]];
-const CITY_STYLES: Record<string, CityStyle> = {
-  // Haussmann: tall French windows, stone, balcony bands on the 2nd and 5th floors
-  paris: [[1.0, 0.8, 1.2, 0.95], [0.9, 0.12, 0.55, 1.0], [0.17, 0.2, 0.18]],
-  // Eixample: stone and render, a balcony at every window, green louvred shutters
-  barcelona: [[1.0, 0.76, 1.22, 1.0], [0.88, 0.45, 0.75, 0.0], [0.12, 0.2, 0.13]],
-  madrid: [[1.05, 0.78, 1.18, 1.0], [0.78, 0.25, 0.7, 0.0], [0.24, 0.16, 0.1]],
-  // pastel render, iron balconies, shutters
-  lisbon: [[0.95, 0.76, 1.12, 0.95], [0.62, 0.5, 0.95, 0.0], [0.12, 0.2, 0.28]],
-  // Altbau: rendered facades, tall windows, some balconies
-  berlin: [[1.05, 0.82, 1.15, 1.05], [0.35, 0.0, 0.85, 0.0], [0.2, 0.2, 0.2]],
-  // brick and stucco terraces, sash windows
-  london: [[0.95, 0.74, 1.15, 1.0], [0.06, 0.0, 0.25, 0.0], [0.15, 0.15, 0.15]],
-  // narrow brick canal houses, big white-framed windows
-  amsterdam: [[0.82, 0.8, 1.22, 0.95], [0.0, 0.0, 0.1, 0.0], [0.1, 0.15, 0.1]],
-  // tiled concrete mid-rises, wide windows, balcony railings on the apartments
-  tokyo: [[1.15, 1.12, 0.82, 0.88], [0.5, 0.0, 0.9, 0.0], [0.3, 0.3, 0.3]],
-  seoul: [[1.12, 1.12, 0.85, 0.9], [0.45, 0.0, 0.9, 0.0], [0.3, 0.3, 0.3]],
-  singapore: [[1.1, 1.08, 0.9, 1.0], [0.3, 0.25, 0.9, 0.0], [0.15, 0.3, 0.22]],
-  miami: [[1.1, 1.0, 0.95, 1.0], [0.4, 0.05, 0.95, 0.0], [0.2, 0.3, 0.32]],
-  losangeles: [[1.1, 1.0, 1.0, 1.0], [0.12, 0.0, 0.8, 0.0], [0.2, 0.2, 0.2]],
-  // narrow bays (bay windows), painted wood and render
-  sanfrancisco: [[0.85, 0.8, 1.15, 0.95], [0.08, 0.0, 0.85, 0.0], [0.2, 0.2, 0.2]],
-  melbourne: [[1.0, 0.95, 1.05, 1.0], [0.12, 0.0, 0.5, 0.0], [0.2, 0.2, 0.2]],
-  toronto: [[1.0, 1.0, 1.0, 1.0], [0.08, 0.0, 0.3, 0.0], [0.2, 0.2, 0.2]],
-  chicago: [[1.0, 1.0, 1.0, 1.0], [0.04, 0.0, 0.1, 0.0], [0.2, 0.2, 0.2]],
-  // Cretan mountain villages: whitewashed plaster, wooden blue-green shutters, low balconies
-  crete: [[0.92, 0.72, 0.96, 0.92], [0.35, 0.65, 0.95, 0.0], [0.10, 0.22, 0.32]],
-};
 /** The city's architecture for every facade (unknown ids, New York: the original look). */
 export function setCityStyle(id: string) {
-  const st = CITY_STYLES[id] ?? [[1, 1, 1, 1], [0, 0, 0, 0], [0.2, 0.26, 0.2]];
-  styleDims.value.set(...st[0]);
-  styleDeco.value.set(...st[1]);
-  shutterCol.value.setRGB(...st[2]);
-  styleWall.value.set(id in CITY_STYLES ? 1 : 0, id === 'london' ? 0.87 : id === 'toronto' ? 0.82 : 0.8);
-  const brick = BRICKS[id] ?? (id in CITY_STYLES ? [0.28, 0.165, 0.125, 0.45] : [0.25, 0.14, 0.105, 0.75]);
+  const known = id in facadesJson.cities && id !== 'nyc', c = facadesJson.cities[(known ? id : 'nyc') as keyof typeof facadesJson.cities];
+  styleDims.value.set(c.scale[0], c.scale[1], c.scale[2], c.scale[3]);
+  styleDeco.value.set(c.balcony, c.shutters, c.plaster, c.bands);
+  shutterCol.value.setRGB(c.shutter_col[0], c.shutter_col[1], c.shutter_col[2]);
+  styleFrame.value.set(c.frame[0], c.frame[1], c.frame[2], c.casement);
+  const brick = BRICKS[known ? id : 'nyc'] ?? BRICKS.other;
+  styleWall.value.set(known ? 1 : 0, brick[4]);
   styleBrick.value.set(brick[0], brick[1], brick[2], brick[3]);
 }
 const pulse = (x: any, a: any, b: any, w: any) => cov(x.sub(a), w).mul(cov(b.sub(x), w));
@@ -225,11 +204,13 @@ function facadeGraph() {
   const dist = positionView.z.negate();
   const dfade = float(1).sub(smoothstep(90.0, 260.0, dist));
   const mfade = float(1).sub(smoothstep(22.0, 72.0, dist));
+  // where the 3D pieces (facadeKit.ts) stand, their painted versions step back
+  const painted = mix(float(1), smoothstep(KIT_NEAR * 0.8, KIT_NEAR * 0.95, length(positionWorld.sub(cameraPosition))), kitOn);
 
   // World-space view vector & wall tangent basis for true 3D interior ray-casting and 3D glass reflections
   const V = positionWorld.sub(cameraPosition).normalize();
   const Nw = normalWorld.normalize();
-  const Tw = vec3(Nw.z.negate(), float(0.0), Nw.x).normalize();
+  const Tw = vec3(Nw.z, float(0.0), Nw.x.negate()).normalize();   // along +u (walls run counter-clockwise round the footprint)
   const rayX = dot(V, Tw);
   const rayY = V.y;
   const rayZ = max(dot(V.negate(), Nw), 0.05);
@@ -265,7 +246,9 @@ function facadeGraph() {
   const isMon = step(5.5, kind);   // kind 6: churches, towers, monuments: stone, no window grid, no shopfronts
   const fh = fh0.mul(styleDims.w), bw = bw0.mul(styleDims.x);
   const wf = min(wf0.mul(styleDims.y), float(0.92)), hf = min(hf0.mul(styleDims.z), float(0.8));
-  const xF = u.div(bw), yF = v.sub(gf).div(fh);
+  // walls without shops (facadeLayout.assignShops marks them with + 0.5 floors): flats down to the street
+  const homes = step(0.25, fract(bld.y.add(0.001))).mul(step(kind, 5.5));
+  const xF = u.div(bw), yF = select(v.lessThan(gf).and(homes.greaterThan(0.5)), max(v, 0).sub(gf).div(gf), v.sub(gf).div(fh));   // (v < 0: the base below a sloping street)
   const bid = floor(xF), fidx = floor(yF);
   const fx = fract(xF), fy = fract(yF);
   const wx = fw.x.div(bw), wy = fw.y.div(fh);
@@ -275,9 +258,15 @@ function facadeGraph() {
   const inX = pulse(fx, x0, x1, wx);
   const inY = pulse(fy, y0, y1, wy);
   const notMon = float(1).sub(isMon);
-  const hasSh = step(hash11(seed.mul(5.3)), styleDeco.y).mul(notMon).mul(float(1).sub(k3)).mul(step(0.0, fidx));
-  const closedSh = hasSh.mul(step(hash12(vec2(bid, fidx).add(seed.mul(31.0))), 0.3));
-  const win = inX.mul(inY).mul(notMon).mul(float(1).sub(closedSh));
+  const hasSh = step(pickF(seed, SHARE.shutters), styleDeco.y).mul(notMon).mul(float(1).sub(k3)).mul(step(0.0, fidx));
+  const closedSh = hasSh.mul(step(fract(bid.mul(0.754877).add(fidx.mul(0.56984)).add(seed.mul(SHARE.closed))), 0.3));
+  // The glass sits ~20 cm behind the wall: follow the view ray to that plane. What it leaves on the way is the reveal (jamb, soffit, sill).
+  const deep = mix(float(0.2), float(0.05), k3).mul(dfade);
+  const gx = fx.add(clamp(rayX.div(rayZ), -4, 4).mul(deep).div(bw)), gy = fy.add(clamp(rayY.div(rayZ), -4, 4).mul(deep).div(fh));
+  const opening = inX.mul(inY).mul(notMon).mul(float(1).sub(closedSh));
+  const win = opening.mul(pulse(gx, x0, x1, wx)).mul(pulse(gy, y0, y1, wy));
+  const reveal = opening.sub(win);
+  const revealShade = select(gy.greaterThan(y1), float(0.42), select(gy.lessThan(y0), float(1.05), float(0.66)));
 
   const hasTrim = float(1).sub(k3);
   const sill = pulse(fx, x0.sub(0.04), x1.add(0.04), wx).mul(pulse(fy, y0.sub(0.055), y0, wy)).mul(k0.add(k1).add(k4));
@@ -287,9 +276,13 @@ function facadeGraph() {
   const quoin = cov(float(0.38).sub(u), fw.x).mul(step(0.5, fract(v.mul(1.25)))).mul(k0.add(k1));
   const trim = sill.add(lint).add(spandrel.mul(0.6)).add(belt.mul(0.8)).add(quoin.mul(0.5)).mul(dfade);
 
-  const wl = clamp(fy.sub(y0).div(hf), 0, 1);
-  const sash = float(1).sub(cov(abs(wl.sub(0.5)).sub(0.022), wy)).mul(k0.add(k1).add(k4));
-  const munt = float(1).sub(cov(abs(fx.sub(0.5)).sub(0.018), wx)).mul(k4);
+  const wl = clamp(gy.sub(y0).div(hf), 0, 1);
+  const wide = styleFrame.w, mAcross = gx.sub(x0).mul(bw), mUp = gy.sub(y0).mul(fh);   // metres from the opening's edge
+  const line = (d: any, half: number, w: any) => float(1).sub(cov(abs(d).sub(half), w));
+  const border = float(1).sub(cov(min(min(mAcross, wf.mul(bw).sub(mAcross)), min(mUp, hf.mul(fh).sub(mUp))).sub(0.055), fw.x));
+  const centre = line(gx.sub(0.5).mul(bw), 0.035, fw.x), meet = line(mix(wl.sub(0.5), wl.sub(0.74), wide).mul(hf).mul(fh), 0.028, fw.y);
+  const sash = clamp(max(border, max(meet, centre.mul(max(wide, k4)))), 0, 1).mul(k0.add(k1).add(k4)).add(border.mul(k2).mul(0.8));
+  const munt = float(0);
   const mull = float(1).sub(cov(min(fx, float(1).sub(fx)).sub(0.03), wx)).mul(k2.add(k3));
   const rail = sash.mul(dfade);
 
@@ -300,9 +293,10 @@ function facadeGraph() {
   const bRow = floor(v.mul(12.0));
   const bCols = fract(u.mul(4.2).add(mod(bRow, 2.0).mul(0.5)));
   const brickJ = float(1).sub(smoothstep(0.0, 0.14, bCourses).mul(smoothstep(0.0, 0.1, bCols)));
-  const sCourses = fract(v.mul(2.2));
-  const sRow = floor(v.mul(2.2));
-  const sCols = fract(u.mul(0.9).add(mod(sRow, 2.0).mul(0.5)));
+  const blockV = mix(float(2.2), float(1.1), isMon.mul(styleWall.x)), blockU = mix(float(0.9), float(0.42), isMon.mul(styleWall.x));   // monuments: big blocks
+  const sCourses = fract(v.mul(blockV));
+  const sRow = floor(v.mul(blockV));
+  const sCols = fract(u.mul(blockU).add(mod(sRow, 2.0).mul(0.5)));
   const stoneJ = float(1).sub(smoothstep(0.0, 0.06, sCourses).mul(smoothstep(0.0, 0.05, sCols)));
   const plasterW = styleDeco.z.mul(float(1).sub(isBrick)).mul(notMon);
   const joint = mix(stoneJ, brickJ, isBrick).mul(mfade).mul(float(1).sub(plasterW));
@@ -334,14 +328,15 @@ function facadeGraph() {
     const nonBrickRough = mix(stArm.g, plRough, plasterW);
     const nonBrickNor = mix(stNor, plNor, plasterW);
     const scanDiff = mix(nonBrickDiff, bkDiff, isBrick);
-    const scanAo = mix(nonBrickAo, bkArm.r, isBrick);
-    const scanRough = mix(nonBrickRough, bkArm.g, isBrick);
+    // (the rubble scan belongs to New York's old walls; cut stone, render and concrete elsewhere are smooth)
+    const scanAo = mix(mix(nonBrickAo, plAo, styleWall.x), bkArm.r, isBrick);
+    const scanRough = mix(mix(nonBrickRough, plRough, styleWall.x), bkArm.g, isBrick);
     const scanNor = mix(nonBrickNor, bkNor, isBrick);
     // Keep per-building tint diversity while bringing scanned brick, stone and plaster detail + AO.
     const tintedScan = mix(scanDiff, tint.mul(scanDiff.mul(2.1)), 0.55).mul(mix(0.68, 1.0, scanAo));
     // other cities: the colour is the palette's, the scans bring only their relief of light and dark (divided by their mean colour,
     // measured on the shipped textures); smooth cut stone and render share the plaster grain, the joints above mark the stone
-    const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), bkDiff.div(v3(0.282, 0.136, 0.089)), isBrick);
+    const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), mix(vec3(dot(bkDiff, vec3(0.3, 0.5, 0.2)).div(0.17)), bkDiff.div(v3(0.282, 0.136, 0.089)), 0.2), isBrick);   // mortar stays grey
     const cityScan = tint.mul(mix(vec3(1), grain, 0.85)).mul(mix(0.74, 1.0, scanAo)).mul(float(1).sub(joint.mul(0.2))).mul(0.92);
     wallLit = mix(wallLit, mix(tintedScan, cityScan, max(styleWall.x, float(1).sub(facadeNight))), mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
     kitWallRough = scanRough;
@@ -366,15 +361,17 @@ function facadeGraph() {
 
   // Ground-floor bay layout & per-bay independent 2D hashes
   const atlas = getSignAtlasTexture();
-  const gAA = cov(gf.sub(v), fw.y).mul(notMon);
-  const isGround = step(v, gf);
-  const sbw = hash11(seed.mul(3.3)).mul(2.6).add(4.6);
-  const sxF = u.div(sbw).add(fract(seed.mul(5.9)));
+  const gAA = cov(gf.sub(v), fw.y).mul(notMon).mul(float(1).sub(homes));
+  const isGround = step(v, gf).mul(float(1).sub(homes));
+  const sbw = bw.mul(facadesJson.shop_bays);   // a shopfront spans whole window bays (facadeLayout.ts starts every wall on one)
+  const sxF = u.div(sbw);
   const sid = floor(sxF), sf = fract(sxF), swx = fw.x.div(sbw);
-  const pier = select(kind.greaterThan(2.5), float(0.09), hash11(seed.mul(5.1)).mul(0.05).add(0.12));
+  const pier = select(kind.greaterThan(2.5), float(0.09), pickF(seed, SHARE.pier).mul(0.05).add(0.12));
   const sgx = cov(sf.sub(pier), swx).mul(cov(float(1).sub(pier).sub(sf), swx));
   const sgy = cov(v.sub(0.58), fw.y).mul(cov(gf.sub(1.28).sub(v), fw.y));
-  const shopGlass = sgx.mul(sgy);
+  // where the 3D shops stand (facadeKit.ts) the wall behind them is plain; New York keeps its painted shopfronts where the map shows none
+  const shopHere = max(painted, float(1).sub(styleWall.x));
+  const shopGlass = sgx.mul(sgy).mul(shopHere);
 
   const hs = hash12(vec2(sid.mul(1.37), sd2.add(11.0)));
   const hs2 = hash12(vec2(sid.mul(3.91).add(19.7), sd2.add(47.3)));
@@ -384,7 +381,7 @@ function facadeGraph() {
   const lobby = step(0.91, hs);
 
   // Unified 3D Ray-Box trace: selects upper-window cell UVs or ground-shop cell UVs and traces ONCE per fragment
-  const uWin = clamp(fx.sub(x0).div(wf), 0, 1);
+  const uWin = clamp(gx.sub(x0).div(wf), 0, 1);
   const vWin = wl;
   const roomDepth = mix(0.36, 0.56, h2);
   const uShop = clamp(sf.sub(pier).div(max(float(1).sub(pier.mul(2.0)), 0.2)), 0, 1);
@@ -397,7 +394,7 @@ function facadeGraph() {
   const signY = cov(v.sub(gf.sub(1.18)), fw.y).mul(cov(gf.sub(0.36).sub(v), fw.y));
   const signX = cov(sf.sub(0.16), swx).mul(cov(float(0.84).sub(sf), swx));
   const signOn = step(0.28, hs2).mul(float(1).sub(k3)).mul(open);
-  const sign = signX.mul(signY).mul(signOn);
+  const sign = signX.mul(signY).mul(signOn).mul(shopHere);
   const sIdx = clamp(floor(mod(sid.add(sd2), 8.0)), 0, 7);
   const signCol = mod(sIdx, 2.0), signRow = floor(sIdx.div(2.0));
   const su = clamp(sf.sub(0.16).div(0.68), 0.02, 0.98);
@@ -444,6 +441,7 @@ function facadeGraph() {
       atlas, signUV: signAtlasUV.toVar(), signDx: dFdx(signAtlasUV).toVar(), signDy: dFdy(signAtlasUV).toVar(),
     };
     const g = gAA.toVar();
+    const paneUV = vec2(rbu, rbv), gradX = dFdx(paneUV).toVar(), gradY = dFdy(paneUV).toVar();
     const eU = vec3(0).toVar(), eG = vec3(0).toVar();
     If(glassHere.greaterThan(0), () => {
     const rm = rayBoxRoom(rbu, rbv, rxv, ryv, rzv, rbd);
@@ -453,8 +451,24 @@ function facadeGraph() {
       inMid: rm.inMid, onCeil: rm.onCeil, onSide: rm.onSide, onBack: rm.onBack, roomAO: rm.roomAO,
       zAtten: float(1.04).sub(rm.hitZ.mul(0.36)), floorBounce: rm.onFloor.mul(mix(0.22, 0.44, float(1).sub(rm.hitZ))),
     };
-    If(g.lessThan(1), () => { eU.assign(upperRoomEmissive(E)); });
-    If(g.greaterThan(0), () => { eG.assign(storefrontEmissive(E)); });
+    const drawn = () => {
+      If(g.lessThan(1), () => { eU.assign(upperRoomEmissive(E)); });
+      If(g.greaterThan(0), () => { eG.assign(storefrontEmissive(E)); });
+    };
+    if (!getRoomAtlas()) drawn();
+    else {
+      // the furnished rooms of rooms.ts; New York keeps its approved night windows
+      If(styleWall.x.greaterThan(0.5).or(facadeNight.lessThan(0.5)), () => {
+        const flat = floor(E0.h2.mul(5.99)), work = select(E0.h2.greaterThan(0.8), float(7), float(6));
+        const kindAt = select(g.greaterThan(0.5), floor(E0.hs.mul(15.99)), select(E0.office.greaterThan(0.5), work, flat).add(HOME0));
+        const turn = step(0.5, fract(E0.h1.mul(7.0).add(E0.h2.mul(3.0)))), across = mix(E.hitX, float(1).sub(E.hitX), turn);   // half of the rooms mirrored
+        const room = roomAt(kindAt, across, E.hitY, E.hitZ, gradX, gradY).toVar();
+        const lamp = mix(E0.litFrac, mix(float(0.1), float(1), E0.litOn), E0.dfade);
+        eU.assign(room.mul(E0.win).mul(mix(float(0.42), lamp.mul(WINDOW_EM).mul(0.6), facadeNight)).mul(float(1).sub(E0.rail.mul(0.9))));
+        eG.assign(room.mul(E0.shopGlass).mul(E0.frame).mul(mix(float(0.42), SHOP_EM.mul(0.68), facadeNight))
+          .add(texture(E0.atlas, E0.signUV).grad(E0.signDx, E0.signDy).rgb.mul(E0.sign).mul(mix(float(0.35), float(1), facadeNight))));
+      }).Else(drawn);
+    }
     });
     return mix(eU, eG, g);
   })();
@@ -482,18 +496,18 @@ function facadeGraph() {
   const glassKind = mix(v3(0.012, 0.016, 0.024), tint.mul(0.85), k3);
   const stoneMix = clamp(trim, 0, 1);
   const upperWall = mix(wallCol, stoneCol, stoneMix);
-  const upperAlb = mix(upperWall, glassKind, win.mul(float(1).sub(rail.mul(0.7)).sub(munt.mul(0.7))));
+  const upperAlb = mix(mix(mix(upperWall, wallLit.mul(revealShade), reveal), glassKind, win), styleFrame.xyz, win.mul(rail));
   // the city's balconies (iron rail and balusters across the lower window; Paris: continuous bands) and shutters
-  const hasBal = step(hash11(seed.mul(7.7)), styleDeco.x).mul(notMon).mul(float(1).sub(k3)).mul(step(0.0, fidx));
+  const hasBal = step(pickF(seed, SHARE.balcony), styleDeco.x).mul(notMon).mul(float(1).sub(k3)).mul(step(0.0, fidx));
   const bandFloors = step(abs(fidx.sub(1.0)), 0.5).add(step(abs(fidx.sub(4.0)), 0.5));
   const balRow = mix(float(1), bandFloors, styleDeco.w);
   const balXs = max(pulse(fx, x0.sub(0.07), x1.add(0.07), wx), styleDeco.w.mul(bandFloors));
   const balY = pulse(fy, y0.sub(0.005), y0.add(hf.mul(0.3)), wy);
   const bars = float(1).sub(smoothstep(0.22, 0.38, abs(fract(u.div(0.11)).sub(0.5)))).mul(0.8);
   const railTop = pulse(fy, y0.add(hf.mul(0.26)), y0.add(hf.mul(0.31)), wy);
-  const balcony = hasBal.mul(balRow).mul(balXs).mul(balY).mul(max(railTop, bars)).mul(dfade);
+  const balcony = hasBal.mul(balRow).mul(balXs).mul(balY).mul(max(railTop, bars)).mul(dfade).mul(painted);
   const shOpen = hasSh.mul(float(1).sub(closedSh)).mul(max(pulse(fx, x0.sub(wf.mul(0.48)), x0.sub(0.01), wx), pulse(fx, x1.add(0.01), x1.add(wf.mul(0.48)), wx))).mul(inY);
-  const shutter = clamp(shOpen.add(closedSh.mul(inX).mul(inY)), 0, 1).mul(dfade);
+  const shutter = clamp(shOpen.mul(painted).add(closedSh.mul(inX).mul(inY)), 0, 1).mul(dfade);
   const slats = float(0.8).add(smoothstep(0.25, 0.45, abs(fract(fy.mul(fh).div(0.06)).sub(0.5))).mul(0.2));
   const upperDeco = mix(mix(upperAlb, shutterCol.mul(slats), shutter), v3(0.018, 0.018, 0.02), balcony);
   const albedo = mix(upperDeco, gAlb, gAA);
@@ -568,14 +582,16 @@ function farFacadeGraph() {
   const isMon = step(5.5, kind);   // kind 6: churches, towers, monuments: stone, no window grid, no shopfronts
   const fh = fh0.mul(styleDims.w), bw = bw0.mul(styleDims.x);
   const wf = min(wf0.mul(styleDims.y), float(0.92)), hf = min(hf0.mul(styleDims.z), float(0.8));
-  const xF = u.div(bw), yF = v.sub(gf).div(fh);
+  // walls without shops (facadeLayout.assignShops marks them with + 0.5 floors): flats down to the street
+  const homes = step(0.25, fract(bld.y.add(0.001))).mul(step(kind, 5.5));
+  const xF = u.div(bw), yF = select(v.lessThan(gf).and(homes.greaterThan(0.5)), max(v, 0).sub(gf).div(gf), v.sub(gf).div(fh));   // (v < 0: the base below a sloping street)
   const bid = floor(xF), fidx = floor(yF);
   const fx = fract(xF), fy = fract(yF);
   const wx = fw.x.div(bw), wy = fw.y.div(fh);
 
   const x0 = float(1).sub(wf).mul(0.5), x1 = float(1).sub(x0);
   const y0 = float(0.18), y1 = y0.add(hf);
-  const win = pulse(fx, x0, x1, wx).mul(pulse(fy, y0, y1, wy)).mul(step(gf, v)).mul(float(1).sub(isMon));
+  const win = pulse(fx, x0, x1, wx).mul(pulse(fy, y0, y1, wy)).mul(max(step(gf, v), homes)).mul(float(1).sub(isMon));
 
   const sd2 = floor(seed.mul(997.0));
   const cell = vec2(bid.add(sd2), fidx.add(sd2.mul(0.73)));
@@ -675,7 +691,8 @@ function roofGraph() {
   const g2 = hash12(floor(U.mul(19.0))).sub(0.5).mul(0.08);
   const tar = col.rgb.mul(float(1).add(g1).add(g2));
   const seam = float(1).sub(cov(abs(fract(U.y.mul(0.9)).sub(0.5)).sub(0.03), fw.y.mul(0.9))).mul(0.18);
-  const flatCol = mix(col.rgb.mul(float(1).sub(seam)), tar, up);
+  const granite = float(1).add(hash12(floor(U.mul(90.0))).sub(0.5).mul(0.22).mul(float(1).sub(smoothstep(0.004, 0.02, max(fw.x, fw.y)))));   // speckle, no joints: monoliths, plinths
+  const flatCol = mix(col.rgb.mul(mix(float(1).sub(seam), granite, styleWall.x)), tar, up);
   const kit = getActiveKitMaterials();
   // 1: clay tiles: courses every 0.34 m up the slope, rounded tiles every 0.21 m along it, half-offset per course
   const tv = U.y.div(0.34);

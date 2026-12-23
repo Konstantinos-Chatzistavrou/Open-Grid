@@ -307,6 +307,163 @@ def _import_state(did_import: bool, asset_path: str) -> str:
     return "exists" if _asset_exists(asset_path) else "MISSING: import failed"
 
 
+def _facade_piece_master() -> Optional[str]:
+    """The pieces' own stone: the instance's custom data 1..3 is the colour of the wall it stands on."""
+
+    def build(mat: Any) -> None:
+        mel = unreal.MaterialEditingLibrary
+        col = mel.create_material_expression(mat, unreal.MaterialExpressionPerInstanceCustomData3Vector, -420, -120)
+        _set_prop_any(col, ("data_index",), 1)
+        _set_prop_any(col, ("const_default_value",), unreal.LinearColor(0.5, 0.45, 0.38, 1.0))
+        mat.set_editor_property("used_with_instanced_static_meshes", True)
+        mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        rough = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 80)
+        rough.set_editor_property("parameter_name", "Roughness")
+        rough.set_editor_property("default_value", 0.82)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    return _create_master_material(f"{CONTENT_ROOT}/Materials", "M_OG_Facade_Piece", build, False)
+
+
+def _facade_wall_materials(cities_root: str, force_reimport: bool) -> Dict[str, str]:
+    """Wall materials by slot: scanned light and dark (tools/ue5/build_facade_textures.py) x the building's vertex colour, UVs in metres."""
+    folder = os.path.join(cities_root, "_shared", "walls")
+    info_path = os.path.join(folder, "walls.json")
+    info: Dict[str, Any] = {"gain": 0.4, "walls": {}}
+    if os.path.isfile(info_path):
+        with open(info_path, "r", encoding="utf-8") as f:
+            info = json.load(f)
+    else:
+        _warn("  Wall textures are not built (run tools/ue5/build_facade_textures.py in Blender): walls stay plain colours")
+    dest = f"{CITIES_CONTENT_ROOT}/_shared/Walls"
+    maps = (("BaseColor", "basecolor"), ("Normal", "normal"), ("ORM", "orm"))
+    textures: Dict[str, Dict[str, str]] = {}
+    for wall in info["walls"]:
+        textures[wall] = {}
+        for name, kind in maps:
+            _, path = _import_texture_file(os.path.join(folder, f"{wall}_{name}.png"), dest, f"T_{wall}_{name}", force_reimport)
+            _configure_texture_asset(path, kind)
+            textures[wall][name] = path
+    mel = unreal.MaterialEditingLibrary
+
+    def build_plain(mat: Any) -> None:
+        col = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -420, -120)
+        mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    def build(mat: Any) -> None:
+        uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1100, 0)
+        scale = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1100, 160)
+        scale.set_editor_property("parameter_name", "RepeatsPerMetre")
+        scale.set_editor_property("default_value", unreal.LinearColor(0.5, 0.5, 0.0, 0.0))
+        rg = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -940, 160)
+        for channel, on in (("r", True), ("g", True), ("b", False), ("a", False)):
+            rg.set_editor_property(channel, on)
+        mel.connect_material_expressions(scale, "", rg, "")
+        at = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -800, 40)
+        mel.connect_material_expressions(uv, "", at, "A")
+        mel.connect_material_expressions(rg, "", at, "B")
+        samples = {}
+        first = next(iter(textures.values()))
+        types = {"BaseColor": "SAMPLERTYPE_COLOR", "Normal": "SAMPLERTYPE_NORMAL", "ORM": "SAMPLERTYPE_MASKS"}
+        for k, (name, _) in enumerate(maps):
+            smp = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -600, -260 + 260 * k)
+            smp.set_editor_property("parameter_name", name)
+            smp.set_editor_property("texture", unreal.EditorAssetLibrary.load_asset(first[name]))
+            smp.set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, types[name]))
+            mel.connect_material_expressions(at, "", smp, "UVs")
+            samples[name] = smp
+        tint = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -600, -460)
+        lit = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, -320)
+        mel.connect_material_expressions(tint, "", lit, "A")
+        mel.connect_material_expressions(samples["BaseColor"], "RGB", lit, "B")
+        gain = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, -320)
+        gain.set_editor_property("const_b", 1.0 / float(info["gain"]))
+        mel.connect_material_expressions(lit, "", gain, "A")
+        mel.connect_material_property(gain, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mel.connect_material_property(samples["Normal"], "RGB", unreal.MaterialProperty.MP_NORMAL)
+        mel.connect_material_property(samples["ORM"], "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+        mel.connect_material_property(samples["ORM"], "G", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    plain = _create_master_material(f"{CONTENT_ROOT}/Materials", "M_OG_Facade_Plain", build_plain, False)
+    slots = {k: plain for k in ("wall_brick", "wall_stone", "wall_plaster", "wall_panel", "monument", "roof") if plain}
+    if not textures:
+        return slots
+    master = _create_master_material(f"{CONTENT_ROOT}/Materials", "M_OG_Facade_Wall", build, force_reimport)
+    parent = unreal.EditorAssetLibrary.load_asset(master) if master else None
+    for wall, maps_of in textures.items():
+        path = f"{dest}/MI_Wall_{wall}"
+        if parent and (force_reimport or not _asset_exists(path)):
+            try:
+                mi = unreal.EditorAssetLibrary.load_asset(path) if _asset_exists(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+                    f"MI_Wall_{wall}", dest, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+                mel.set_material_instance_parent(mi, parent)
+                w, h = info["walls"][wall]["metres"]
+                mel.set_material_instance_vector_parameter_value(mi, "RepeatsPerMetre", unreal.LinearColor(1.0 / w, 1.0 / h, 0.0, 0.0))
+                for name, tex in maps_of.items():
+                    mel.set_material_instance_texture_parameter_value(mi, name, unreal.EditorAssetLibrary.load_asset(tex))
+                unreal.EditorAssetLibrary.save_asset(path)
+            except Exception as exc:
+                _warn(f"Could not create wall material {path}: {exc}")
+                continue
+        slots[f"wall_{wall}"] = path
+    slots["monument"] = slots["wall_stone"]
+    return slots
+
+
+def _set_slot_materials(mesh_path: str, slots: Tuple[str, ...], mat_path: Optional[str]) -> None:
+    """Give the named material slots of a static mesh the material; Interchange keeps the glTF names, sometimes with a prefix."""
+    mesh = unreal.EditorAssetLibrary.load_asset(mesh_path)
+    mat = unreal.EditorAssetLibrary.load_asset(mat_path) if mat_path else None
+    if not mesh or not mat:
+        return
+    for i, sm in enumerate(mesh.get_editor_property("static_materials")):
+        slot = str(sm.get_editor_property("material_slot_name")).lower()
+        if any(slot == s or slot.endswith("_" + s) for s in slots):
+            mesh.set_material(i, mat)
+    unreal.EditorAssetLibrary.save_asset(mesh_path)
+
+
+def _import_city_facades(cities_root: str, city_id: str, force_reimport: bool) -> Optional[Dict[str, Any]]:
+    """Buildings (tools/ue5/export_facades_for_ue.mjs): walls with real openings, the pieces on them, the furnished rooms behind."""
+    folder = os.path.join(cities_root, city_id, "facades")
+    index_path = os.path.join(folder, "index.json")
+    if not os.path.isfile(index_path):
+        return None
+    with open(index_path, "r", encoding="utf-8") as f:
+        index = json.load(f)
+    with open(os.path.join(folder, "pieces.json"), "r", encoding="utf-8") as f:
+        need = json.load(f)
+    wall_mats, piece_mat = _facade_wall_materials(cities_root, force_reimport), _facade_piece_master()
+    dest = f"{CITIES_CONTENT_ROOT}/{city_id}/Facades"
+    walls: Dict[str, str] = {}
+    meshes: Dict[str, str] = {}
+    missing: List[str] = []
+    for tile in index["tiles"]:
+        src = os.path.join(folder, f"walls_{tile}.glb")
+        did, walls[tile] = _import_glb_mesh(src, f"{dest}/Walls", f"walls_{tile}", enable_nanite=True, force_reimport=force_reimport)
+        if did:
+            for slot, mat_path in wall_mats.items():
+                _set_slot_materials(walls[tile], (slot,), mat_path)
+    for name in need["pieces"]:
+        src = os.path.join(folder, f"{name}.glb")
+        if not os.path.isfile(src):
+            missing.append(name)
+            continue
+        did, meshes[name] = _import_glb_mesh(src, f"{dest}/Pieces", name, enable_nanite=True, force_reimport=force_reimport)
+        if did:
+            _set_slot_materials(meshes[name], ("wall",), piece_mat)
+            _set_slot_materials(meshes[name], ("clear",), f"{CONTENT_ROOT}/Materials/M_OG_Glass_Laminated")
+    for kind in need["rooms"]:
+        src = os.path.join(cities_root, "_shared", "rooms", f"{kind}.glb")
+        if not os.path.isfile(src):
+            missing.append(f"room_{kind}")
+            continue
+        _, meshes[f"room_{kind}"] = _import_glb_mesh(src, f"{CITIES_CONTENT_ROOT}/_shared/Rooms", f"room_{kind}", enable_nanite=True, force_reimport=force_reimport)
+    if missing:
+        _warn(f"  [{city_id}] {len(missing)} facade meshes are not built yet ({', '.join(missing[:4])} ...): run facade_kit.py -- ue {city_id} and shop_rooms.py -- ue")
+    return {"folder": folder, "walls": walls, "meshes": meshes}
+
+
 def _import_glb_mesh(
     source_file: str,
     dest_path: str,
@@ -1338,6 +1495,7 @@ def step_import_cities(
                     os.path.join(furniture_dir, fname), f"{CITIES_CONTENT_ROOT}/{city_id}/Furniture", shape, enable_nanite=True, force_reimport=force_reimport
                 )
         props_json = os.path.join(city_dir, files.get("pcg_props_json", "pcg_props.json"))
+        facades = _import_city_facades(cities_root, city_id, force_reimport)
 
         # Count spline/landmark records for clear diagnostic logging
         road_count = 0
@@ -1375,6 +1533,7 @@ def step_import_cities(
                 "landmarksJson": landmarks_json if os.path.isfile(landmarks_json) else None,
                 "propsJson": props_json if os.path.isfile(props_json) else None,
                 "furniture": furniture_assets,
+                "facades": facades,
                 "roadSplineCount": road_count,
                 "landmarkCount": landmark_count,
                 "spawnUe": spawn,
@@ -1772,9 +1931,9 @@ def main() -> None:
     lut_asset_path = step_import_lut(repo_root, force_reimport)
     dt_stats = step_import_datatables(repo_root, force_reimport)
     ppv_ok = step_configure_postprocess(repo_root, lut_asset_path)
+    mat_stats = step_generate_materials(repo_root, only_cars, force_reimport)      # before the cities: shop windows use its glass
     city_stats = step_import_cities(repo_root, only_cities, force_reimport)
     audio_stats = step_import_audio(repo_root, force_reimport)
-    mat_stats = step_generate_materials(repo_root, only_cars, force_reimport)
     bp_stats = step_generate_car_blueprints(repo_root, only_cars, force_reimport)
     step_save_all(save_level=ppv_ok)
 

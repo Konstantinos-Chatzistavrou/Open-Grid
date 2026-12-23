@@ -7,6 +7,10 @@
 // per-frame time budget: scene.add, one mesh revealed per job (its GPU upload happens at its first draw, forced once even if off-screen), a
 // batch of colliders per job. A slow frame (dt > SLOW_DT) pauses commits. Materials are shared singletons (never disposed with a tile); unloading
 // disposes geometries only. Tile roots are static (matrixAutoUpdate off) and frustum-tested as a whole.
+import { assignShops, fitFacade, surroundings, type Run } from './facadeLayout';
+import { CLOSED_KIND, HOME0, KINDS, loadRoomAtlas, loadRoomModels } from './rooms';
+import { FacadeKit, loadFacadeKit } from './facadeKit';
+import { SunShadow } from './sunShadow';
 import { loadFurniture } from './streetFurniture';
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -98,6 +102,8 @@ interface ColJson { ground?: number; buildings?: ColBox[]; walls?: ColBox[] }
 type Part = 'ground' | 'bld' | 'far';
 
 interface Tile {
+  /** the walls of this tile with their shops (facadeLayout.ts) */
+  runs?: Run[];
   key: string; ix: number; iy: number;
   has: Record<Part | 'col' | 'props', boolean>;
   box: THREE.Box3;                 // three coordinates, for the frustum test
@@ -125,7 +131,12 @@ export interface NycStats {
 export interface NycOptions {
   surfaces: { asphalt: number; pavement: number; wall: number };
   base?: string; nearLoad?: number; nearKeep?: number; farLoad?: number; farKeep?: number; colLoad?: number; colKeep?: number;
-  receiveShadow?: boolean; debug?: boolean; budgetMs?: number; fogDensity?: number;
+  receiveShadow?: boolean; debug?: boolean;
+  /** 3D windows, balconies, cornices and shopfronts near the camera (facadeKit.ts); off in potato mode */
+  facadeKit?: boolean;
+  /** the light that throws sun shadows by day (sunShadow.ts); none in potato mode */
+  sun?: THREE.DirectionalLight;
+  budgetMs?: number; fogDensity?: number;
   /** share of the street trees drawn (and solid), 0..1: potato mode halves them (they are most of its triangles) */
   treeDensity?: number;
   onProgress?: (f: number) => void;
@@ -135,7 +146,7 @@ const SLOW_DT = 0.05;
 
 /** Streams the NYC tile set around the car. update(carPos, dt) every frame (carPos in three coordinates). */
 export class NycStreamer {
-  readonly o: Required<Omit<NycOptions, 'surfaces' | 'onProgress'>> & { surfaces: NycOptions['surfaces']; onProgress?: (f: number) => void };
+  readonly o: Required<Omit<NycOptions, 'surfaces' | 'onProgress' | 'sun'>> & Pick<NycOptions, 'sun'> & { surfaces: NycOptions['surfaces']; onProgress?: (f: number) => void };
   private index: IndexJson | null = null;
   private tiles = new Map<string, Tile>();
   private mats!: NycMaterials;
@@ -166,10 +177,23 @@ export class NycStreamer {
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGPURenderer, private pw: PhysicsWorld, private camera: THREE.Camera, opts: NycOptions) {
     this.o = {
       base: pubUrl('/assets/nyc/tiles/'), nearLoad: 380, nearKeep: 460, farLoad: 1000, farKeep: 1150, colLoad: 260, colKeep: 330,
-      receiveShadow: true, debug: false, budgetMs: 2.5, fogDensity: 0, treeDensity: 1, ...opts,
+      receiveShadow: true, debug: false, facadeKit: true, budgetMs: 2.5, fogDensity: 0, treeDensity: 1, ...opts,
     };
     this.o.base = pubUrl(this.o.base);
     this.atm = applyNycAtmosphere(this.scene, this.renderer, { fogDensity: this.o.fogDensity });
+    const roomKind = (wx: number, wz: number): string | null => {
+      // the shop (or the home) the map shows behind this piece of wall
+      let best = 5, r0: Run | null = null, s0 = 0;
+      for (const t of this.tiles.values()) for (const r of t.runs ?? []) if (r.low < 0.6) for (const e of r.edges) {
+        const dx = e.bx - e.ax, dz = e.bz - e.az, k = Math.max(0, Math.min(1, ((wx - e.ax) * dx + (wz - e.az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(wx - e.ax - dx * k, wz - e.az - dz * k);
+        if (d < best) { best = d; r0 = r; s0 = e.s0 + (e.s1 - e.s0) * k; }
+      }
+      if (!r0) return null;
+      const q = Math.floor(r0.seed * 997 + s0 * 0.2), office = r0.kind === 2 || r0.kind === 3;
+      if (!r0.shops?.length) return this.cityId === 'nyc' ? null : KINDS[HOME0 + (office ? 6 + (q % 2) : q % 6)];
+      const k = r0.shops[Math.min(r0.shops.length - 1, Math.floor((s0 / r0.length) * r0.shops.length))];
+      return k >= 0 ? KINDS[Math.floor(k)] : this.cityId === 'nyc' ? null : KINDS[CLOSED_KIND];
+    };
     this.breaches = new Breaches(this.scene, this.pw, {
       building: (h) => { const e = this.buildingOf.get(h); return e && !e.bc.breached ? { key: e.t.key, box: e.bc.box } : null; },
       find: (cx, cy) => {
@@ -190,6 +214,9 @@ export class NycStreamer {
         bc.breached = true;
         for (const d of descs) { const c = this.pw.world.createCollider(d); t.colliders.push(c); surf.set(c.handle, this.o.surfaces.wall); }
       },
+      streetAt: (wx, wz) => this.terrain?.atThree(wx, wz),
+      roomKind,
+      glazed: (wx, wz) => { const k = KINDS.indexOf(roomKind(wx, wz) ?? ''); return k >= 0 && k < HOME0 && k !== CLOSED_KIND; },
       burst: (wx, gy, wz, nx, nz, vx, vz, glass) => this.streetProps?.burst(wx, gy, wz, nx, nz, vx, vz, glass),
       facadeDepth: (from, dir, max) => {
         // the drawn facades of the tiles around the hole (once per breach; ~ms)
@@ -239,14 +266,19 @@ export class NycStreamer {
       // revalidated on every start: the index names the tile set's version (see url())
       fetch(this.o.base + 'index.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`NYC tiles missing (${r.status} ${this.o.base}index.json): run python3 tools/nyc/stub_tiles.py or build_tiles.py`); return r.json() as Promise<IndexJson>; }),
       fetch(this.o.base + 'map.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      loadNycMaterials(), createNycProps(this.scene, this.camera, /cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc'),
+      (this.o.facadeKit ? loadRoomAtlas().catch((e) => console.warn('nyc: no room pictures', e)) : Promise.resolve()).then(() => loadNycMaterials()), createNycProps(this.scene, this.camera, /cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc'),
     ]);
     this.index = idx; this.mats = mats; this.props = props;
+    this.shops = await fetch(this.o.base.replace(/tiles\/$/, 'shops.json')).then((r) => (r.ok ? r.json() : null)).then((j: { tiles?: Record<string, number[][]> } | null) => j?.tiles ?? {}).catch(() => ({}));
+    loadRoomModels().catch((e) => console.warn('nyc: no rooms', e));
+    if (this.o.sun) this.sun = new SunShadow(this.scene, this.o.sun);
+    if (this.o.facadeKit) try { await loadFacadeKit(); this.kit = new FacadeKit(this.scene, this.cityId); } catch (e) { console.warn('nyc: no facade kit', e); }
     this.ver = (idx as { version?: string }).version ? `?v=${(idx as { version?: string }).version}` : '';
     // the ground's real heights: before any tile, so the first physics ground already follows the hills
     setCityStyle(/cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc');   // the city's architecture on every facade
     if (idx.terrain) {
       this.terrain = await Terrain.load(this.o.base, idx.terrain, this.ver);
+      if (this.kit) this.kit.ground = (x, z) => this.terrain!.atThree(x, z);
       const relief = (idx.terrain.max ?? 0) - (idx.terrain.min ?? 0);
       if (this.terrain && relief > 200) {
         // Mountain pass: extend distant terrain LOD visibility and ease night fog so ridges & valleys read down the gorge
@@ -533,6 +565,7 @@ export class NycStreamer {
           g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
           grp.add(g.scene);
         }
+        const pieces = this.facadePieces(t, bb?.scene);
         // ?batchcity=1: hand the tile's meshes to the per-material batch and keep only the ones it refused
         if (this.batcher) {
           const rest: THREE.Mesh[] = [];
@@ -547,6 +580,7 @@ export class NycStreamer {
           for (const m of rest) meshes.push(m);
         }
         t.nearGroup = grp; t.near = 2;
+        if (pieces) this.queue.push({ tile: t, kind: 'near', gen, cost: 1.5, run: pieces });
         this.stat.loaded++; this.stat.loadMs += performance.now() - t0;
         // jobs: attach (hidden meshes), then one reveal per mesh (GPU upload spread over frames), then props + hide far
         // Attach, then stop the scene graph from walking this static tile every frame: `matrixWorldAutoUpdate = false`
@@ -584,11 +618,55 @@ export class NycStreamer {
       if (!this.mats.ground[name] && name !== 'facade' && name !== 'roof') console.warn('nyc: unknown glb material name', name);
       old.dispose();
       m.material = mat;
+      if (name === 'facade') this.fitWalls(m);
       m.visible = false;
       m.geometry.computeBoundingSphere();
       if (!this.templates[part]) this.templates[part] = m.geometry;
     });
   }
+
+  /** Whole bays and floors on every wall (facadeLayout.ts); the runs stay on the mesh for the facade modules. */
+  private fitWalls(m: THREE.Mesh) {
+    const g = m.geometry, P = g.attributes.position, uv = g.attributes.uv, bld = g.attributes._bld, col = g.attributes.color;
+    if (!bld || !(uv?.array instanceof Float32Array) || (uv as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return;
+    const pos = new Float32Array(P.count * 3), rgb = new Float32Array(P.count * 3), v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
+      rgb[i * 3] = col.getX(i); rgb[i * 3 + 1] = col.getY(i); rgb[i * 3 + 2] = col.getZ(i);
+    }
+    const runs = fitFacade({ pos, uv: uv.array, bld: bld.array, col: rgb, colSize: 3, index: g.index?.array ?? null }, this.cityId, this.terrain ? (x, z) => this.terrain!.atThree(x, z) : undefined);
+    // the real shops in and around this tile
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < pos.length; i += 3) { x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); }
+    const near: number[][] = [], T = (v: number) => Math.floor(v / TILE);
+    for (let ix = T(x0 - 17); ix <= T(x1 + 17); ix++) for (let iy = T(-z1 - 17); iy <= T(-z0 + 17); iy++) for (const s of this.shops[`${ix}_${iy}`] ?? []) if (s[0] > x0 - 17 && s[0] < x1 + 17 && -s[1] > z0 - 17 && -s[1] < z1 + 17) near.push(s);
+    assignShops(runs, near, surroundings(runs), this.cityId, bld.array as Float32Array);
+    for (const r of runs) r.verts = [];
+    m.userData.runs = runs;
+  }
+  /** The job that places the 3D pieces on this tile's fronts. The roof is copied now: batching disposes the tile's own geometry. */
+  private facadePieces(t: Tile, root?: THREE.Object3D) {
+    if ((!this.kit && !this.sun) || !root) return null;
+    let runs: Run[] | undefined; const parts: { pos: Float32Array; index: ArrayLike<number> | null }[] = [];
+    let roof: { pos: Float32Array; index: ArrayLike<number> | null } | undefined;
+    const v = new THREE.Vector3();
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const P = m.geometry.attributes.position, pos = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; }
+      const part = { pos, index: m.geometry.index?.array ?? null }; parts.push(part);
+      if (m.userData.runs) { runs = m.userData.runs as Run[]; t.runs = runs; delete m.userData.runs; } else roof = part;
+    });
+    return () => { this.sun?.setTile(t.key, parts); if (runs) this.kit?.setTile(t.key, runs, new THREE.Vector3(), roof); };
+  }
+  /** tile -> [x, y, kind, tables outside] (tools/nyc/shops.py, from OpenStreetMap) */
+  private shops: Record<string, number[][]> = {};
+  kit: FacadeKit | null = null;
+  sun: SunShadow | null = null;
+  /** what else throws a sun shadow near the camera */
+  sunCasters(): (THREE.Mesh | undefined)[] { return [...(this.kit?.casters() ?? []), ...(this.props instanceof NycProps ? this.props.treeMeshes() : [])]; }
+  private get cityId() { return /cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc'; }
 
   private attach(t: Tile) {
     if (t.group.parent !== this.scene) this.scene.add(t.group);
@@ -747,6 +825,7 @@ export class NycStreamer {
   private buildingOf = new Map<number, { t: Tile; bc: { box: BuildingColliderBox; col: RAPIER.Collider; breached: boolean } }>();
   /** Ground-floor wall crashes: rooms behind holes, rubble. main.ts calls breaches.check() after each physics step. */
   readonly breaches: Breaches;
+  private carAx = new THREE.Vector3();
 
   // ---- unloading ----------------------------------------------------------------------------------------------------------------------
   private disposeObject(root: THREE.Object3D) {
@@ -758,7 +837,7 @@ export class NycStreamer {
   }
 
   private unloadNear(t: Tile) {
-    this.batcher?.removeTile(t.key);
+    this.batcher?.removeTile(t.key); this.kit?.removeTile(t.key); this.sun?.removeTile(t.key);
     if (t.propsSet) { this.props?.removeTile(t.key); t.propsSet = false; }
     const g = t.nearGroup;
     t.nearGroup = null; t.near = 0; t.gen.near++;
@@ -899,8 +978,15 @@ export class NycStreamer {
       used += this.drain(Math.max(this.o.budgetMs, Math.min(12, dt * 100)));
     }
     this.updateVisibility();
+    this.kit?.update(this.camera);
     this.props?.update(dt, carPos, carVel, onImpact);
-    this.breaches.update(dt, this.camera, this.props instanceof NycProps ? this.props.carBox : null, carVel);
+    const carBox = this.props instanceof NycProps ? this.props.carBox : null, speed = carVel ? Math.hypot(carVel.x, carVel.z) : 0;
+    if (carBox && speed > 0.4 && this.kit) {        // cafe tables on the pavement come loose just before the car reaches them
+      const ax = this.carAx.set(0, 0, 1).applyQuaternion(carBox.quat), l = Math.hypot(ax.x, ax.z) || 1, fx = ax.x / l, fz = ax.z / l, long = carBox.half[2] + 2.2 + speed * 0.06, wide = carBox.half[0] + 2.2 + speed * 0.06;
+      const found = this.kit.takeTerraces((x, z) => { const dx = x - carBox.pos.x, dz = z - carBox.pos.z; return Math.abs(dx * fx + dz * fz) < long && Math.abs(dx * fz - dz * fx) < wide; });
+      if (found.length) this.breaches.loosen(found);
+    }
+    this.breaches.update(dt, this.camera, carBox, carVel);
     const ms = performance.now() - t0;
     this.stat.streamMs += (ms - this.stat.streamMs) * 0.05;
     this.stat.commitMs += (used - this.stat.commitMs) * 0.05;
@@ -1050,6 +1136,7 @@ export class NycStreamer {
     this.queue.length = 0;
     this.endWarm();
     this.props?.dispose();
+    this.kit?.dispose(); this.kit = null; this.sun?.dispose(); this.sun = null;
     this.atm?.dispose();
     this.overlay?.remove();
   }

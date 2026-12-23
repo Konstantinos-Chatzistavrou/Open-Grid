@@ -143,6 +143,93 @@ def _verify_city(city_id, expect_terrain_bin):
     return meta, arr_png, layer_Arrays, route_json
 
 
+def _glb(path):
+    """positions, normals and indices of every primitive of an uncompressed .glb"""
+    with open(path, "rb") as f:
+        raw = f.read()
+    n = int.from_bytes(raw[12:16], "little")
+    doc, body = json.loads(raw[20:20 + n]), raw[28 + n:]
+
+    def read(i, dtype):
+        acc = doc["accessors"][i]
+        view = doc["bufferViews"][acc["bufferView"]]
+        k = {"SCALAR": 1, "VEC2": 2, "VEC3": 3}[acc["type"]]
+        return np.frombuffer(body, dtype, acc["count"] * k, view["byteOffset"]).reshape(-1, k)
+
+    return {
+        doc["materials"][q["material"]]["name"]: (read(q["attributes"]["POSITION"], "<f4"), read(q["attributes"]["NORMAL"], "<f4"), read(q["indices"], "<u4").reshape(-1, 3))
+        for q in doc["meshes"][0]["primitives"]
+    }
+
+
+def _verify_facades(city, x, y):
+    """Exports the tiles around (x, y) to a temporary folder's worth of files and checks them; an existing export of the city is left alone."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not shutil.which("node") or not os.path.isdir(os.path.join(ROOT, "web", "node_modules", "three")):
+        print("  [SKIP] facades: needs node and web/node_modules")
+        return
+    with tempfile.TemporaryDirectory() as out:
+        run = subprocess.run(
+            ["node", "--no-warnings", os.path.join(ROOT, "tools", "ue5", "export_facades_for_ue.mjs"), city, "--radius", "10", "--at", f"{x},{y}", "--out", out],
+            capture_output=True, text=True,
+        )
+        _check(run.returncode == 0, f"{city}: facade export runs {run.stderr[-300:]}")
+        with open(os.path.join(out, "index.json"), encoding="utf-8") as f:
+            index = json.load(f)
+        with open(os.path.join(out, "pieces.json"), encoding="utf-8") as f:
+            need = json.load(f)
+        holes = placed = inside = rays = 0
+        bad = []
+        for tile in index["tiles"]:
+            parts = _glb(os.path.join(out, f"walls_{tile}.glb"))
+            walls = [v for k, v in parts.items() if k.startswith("wall_")]
+            _check(len(walls) > 0 and set(parts) <= {"wall_brick", "wall_stone", "wall_plaster", "wall_panel", "monument", "roof"}, f"{city} {tile}: material slots {sorted(parts)}")
+            a, b, c = (np.concatenate([pos[tri[:, k]] for pos, _, tri in walls]) for k in range(3))
+            first = np.concatenate([nor[tri[:, 0]] for _, nor, tri in walls])
+            face, tri = np.cross(b - a, c - a), a
+            _check(bool((np.einsum("ij,ij->i", face, first) > 0).all()), f"{city} {tile}: all {len(tri)} wall triangles face the street")
+            with open(os.path.join(out, f"place_{tile}.json"), encoding="utf-8") as f:
+                place = json.load(f)
+            _check(place["origin"] == [int(tile.split("_")[0]) * 25600, -int(tile.split("_")[1]) * 25600, 0], f"{city} {tile}: origin is the tile's corner in Unreal centimetres")
+            for name, rows in place["pieces"].items():
+                known = name[5:] in need["rooms"] if name.startswith("room_") else name in need["pieces"]
+                if not known:
+                    bad.append(name)
+                placed += len(rows)
+                arr = np.asarray(rows)
+                if name.startswith("sign_word") and (np.ptp(arr[:, 4:7], axis=1) > 1e-3).any():
+                    bad.append(f"{name}: letters out of proportion")
+                if not name.startswith(("room_", "sign_word")) and ((arr[:, [4, 6]] < 0.85) | (arr[:, [4, 6]] > 1.17)).any():
+                    bad.append(f"{name} stretched")
+                if (arr[:, 8:11] < 0).any() or (arr[:, 8:11] > 1.001).any():
+                    bad.append(f"{name} colour")
+                if name.startswith("window_"):
+                    holes += len(rows)
+                    h = need["pieces"][name]["h"]
+                    for r in rows[:3]:                                        # a ray through the middle of the window meets no wall
+                        yaw = np.radians(r[3])
+                        p = np.array([r[0] / 100, r[2] / 100 + h * r[6] / 2, r[1] / 100])
+                        d = np.array([-np.sin(yaw), 0.0, np.cos(yaw)])
+                        o = p + 0.05 * d
+                        e1, e2 = b - a, c - a
+                        q = np.cross(np.broadcast_to(-d, e2.shape), e2)
+                        det = np.einsum("ij,ij->i", e1, q)
+                        ok = np.abs(det) > 1e-9
+                        inv = np.where(ok, 1 / np.where(ok, det, 1), 0)
+                        t0 = o - a
+                        u = np.einsum("ij,ij->i", t0, q) * inv
+                        w = np.cross(t0, e1)
+                        v = (w @ -d) * inv
+                        t = np.einsum("ij,ij->i", e2, w) * inv
+                        rays += 1
+                        inside += bool((ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t < 0.1)).any())
+        _check(not bad, f"{city}: {placed} pieces placed, each one is in the list of meshes and stretched by less than 17 % {bad[:3]}")
+        _check(rays > 0 and inside == 0, f"{city}: {holes} windows, {rays} looked through: none has wall behind the glass")
+
+
 def main():
     print("== Testing UE 5.8 City Landscape & PCG Exporter (crete & nyc)")
 
@@ -205,6 +292,9 @@ def main():
             _check(want == sorted((r[0], r[1]) for _, r in got), f"{city}: {kind} positions match in Unreal centimetres")
         mirrored = sum(1 for d in src for r in d.get("signal") or [] if r[3] == -1)
         _check(mirrored == sum(1 for g in groups if g["kind"] == "signal" for r in g["instances"] if r[5] < 0), f"{city}: {mirrored} signals mirrored")
+
+    # 4. Buildings: real openings in the walls, a mesh for every placed piece, colours and sizes in range
+    _verify_facades("paris", 330.0, 215.0)
 
     print("== All UE 5.8 city export checks passed!")
 

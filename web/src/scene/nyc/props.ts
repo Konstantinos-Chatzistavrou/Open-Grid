@@ -19,6 +19,7 @@ import { DARK, GREY, Kit, type RGB } from './propKit';
 import { furnitureFor, hydrantGeo, lampGeo, signalGeo, subwayGeo, wasteGeo } from './streetFurniture';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
+import { kitOn } from './facadeKit';
 import { cityNight, lampNight } from './cityNight';
 import { HiFiStreetDressing } from './hifiProps';
 import { HiFiNature, isPhotoTreeSlot } from './hifiNature';
@@ -481,6 +482,7 @@ interface Particle {
   maxAge: number;
 }
 
+const NEON_CITIES = new Set(['nyc', 'tokyo', 'seoul', 'singapore']);
 export interface NycPropsOptions { cityId?: string; lights?: number; lampLightIntensity?: number }
 
 const _mat4 = new THREE.Matrix4();
@@ -493,6 +495,7 @@ const _inv = new THREE.Quaternion(), _quat2 = new THREE.Quaternion(), _axis = ne
 export class NycProps {
   readonly root = new THREE.Group();
   readonly signs: NycSigns;
+  private readonly cityId: string;
   private readonly hifi: HiFiStreetDressing;
   private readonly nature: HiFiNature;
   readonly meshes: THREE.Mesh[] = [];
@@ -518,6 +521,8 @@ export class NycProps {
   private tilePoles = new Map<string, BreakablePole[]>();
   private tileTrees = new Map<string, { set: string; slot: number; x: number; y: number; z: number; scale: number }[]>();
   /** 3-tier distance-aware foliage: LOD0 full near (<~38 m) + LOD1 reduced-card mid (~38-92 m) + LOD2 far crown (>92 m) */
+  /** trees near the camera, for the sun's shadows */
+  treeMeshes(): THREE.Mesh[] { return Object.values(this.nearTrees).flatMap((n) => { n.bark.userData.sunGeometry = n.barkMid.geometry; n.leaves.userData.sunGeometry = n.leavesMid.geometry; return [n.bark, n.leaves, n.barkMid, n.leavesMid]; }); }   // (the light version is enough for a shadow)
   private nearTrees: Partial<Record<TreeSpecies, { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; barkMid: THREE.InstancedMesh; leavesMid: THREE.InstancedMesh }>> = {};
   private nearNow = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 | 2; m: Float32Array }>();
   private nearAt = 0;
@@ -563,7 +568,8 @@ export class NycProps {
     this.root.name = 'nyc_props';
     this.root.matrixAutoUpdate = false;   // it and every instanced mesh below sit at identity and never move
     this.lampIntensity = opts.lampLightIntensity ?? 55;
-    this.style = furnitureFor(opts.cityId ?? 'nyc');
+    this.cityId = opts.cityId ?? 'nyc';
+    this.style = furnitureFor(this.cityId);
     const mk = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, cap: number, stride = 0, attr?: THREE.InstancedBufferAttribute) => {
       const s = new InstanceSet(geo, mat, cap, stride, 'nyc_' + name, attr);
       this.sets[name] = s; this.root.add(s.mesh); this.meshes.push(s.mesh);
@@ -960,7 +966,8 @@ export class NycProps {
     const puffs: number[][] = [];
     for (const r of d.steam ?? []) for (let k = 0; k < PUFFS; k++) puffs.push([r[0], r[1], r[2] ?? 3.3, k / PUFFS + ((Math.abs(r[0]) * 0.31) % 0.14)]);
     this.steamSet.add(key, puffs, (r, m, mo, ex, eo) => { ex![eo] = r[0]; ex![eo + 1] = zAt(r[0], r[1]) + r[2] + 0.1; ex![eo + 2] = -r[1]; ex![eo + 3] = r[3]; writeMatrix(m, mo, 0, 0, 0, 0); });
-    this.signs.setTile(key, d.sign, z, hAt);
+    // invented neon signs belong to the neon cities; elsewhere the real shops carry their own boards (facadeKit.ts shop_sign)
+    this.signs.setTile(key, kitOn.value && !NEON_CITIES.has(this.cityId) ? d.sign?.filter((r) => r[6] < 8) : d.sign, z, hAt);
 
     this.tilePoles.set(key, poles);
     const [ix, iy] = key.split('_').map(Number);

@@ -454,8 +454,8 @@ export class HiFiStreetDressing {
         const wx = b.cx + nx * (halfOut + 0.08);
         const wy = b.cy + ny * (halfOut + 0.08);
 
-        // Fire escape + lower ladder on ~12% of mid-rise walls
-        if (height >= 11 && height <= 38 && fh0 < 0.12 && halfSpan >= 3.2) {
+        // Fire escape + lower ladder on ~12% of mid-rise walls (American cities)
+        if (['nyc', 'chicago', 'sanfrancisco'].includes(this.cityId) && height >= 11 && height <= 38 && fh0 < 0.12 && halfSpan >= 3.2) {
           const shift = (fh2 - 0.5) * Math.max(0, halfSpan - 2.2);
           const fx = wx + tx * shift;
           const fy = wy + ty * shift;
@@ -464,7 +464,8 @@ export class HiFiStreetDressing {
         }
 
         // Ground-floor urban storefront roller shutters on ~18% of walls
-        if (halfSpan >= 3.4 && fh1 < 0.18) {
+        const wallKit = this.cityId !== 'nyc';   // the other cities' fronts have their own 3D shops, sills and units (facadeKit.ts)
+        if (!wallKit && halfSpan >= 3.4 && fh1 < 0.18) {
           const shift = (fh0 - 0.5) * Math.max(0, halfSpan - 2.6);
           const sx = wx + tx * shift;
           const sy = wy + ty * shift;
@@ -473,7 +474,7 @@ export class HiFiStreetDressing {
         }
 
         // Architectural wall lantern / security light flanking ground-floor wall (~26%)
-        if (halfSpan >= 2.6 && fh0 < 0.26) {
+        if (!wallKit && halfSpan >= 2.6 && fh0 < 0.26) {
           const lShift = (fh2 - 0.5) * Math.max(0, halfSpan - 1.2);
           const lx = wx + tx * lShift;
           const ly = wy + ty * lShift;
@@ -482,7 +483,7 @@ export class HiFiStreetDressing {
         }
 
         // Projecting 3D window sills on 2nd floor (~18% of walls)
-        if (height >= 9.0 && halfSpan >= 3.0 && fh1 > 0.82) {
+        if (!wallKit && height >= 9.0 && halfSpan >= 3.0 && fh1 > 0.82) {
           for (const sgn of [-1, 1]) {
             const sx = wx + tx * (sgn * Math.min(halfSpan * 0.48, 2.8));
             const sy = wy + ty * (sgn * Math.min(halfSpan * 0.48, 2.8));
@@ -491,7 +492,7 @@ export class HiFiStreetDressing {
         }
 
         // Exterior wall-mounted AC units on ~22% of walls
-        if (fh1 < 0.22 && halfSpan >= 2.5) {
+        if (!wallKit && fh1 < 0.22 && halfSpan >= 2.5) {
           const shift = (fh0 - 0.5) * Math.max(0, halfSpan - 1.4);
           aircons.push([wx + tx * shift, wy + ty * shift, baseZ + 4.6 + (fh2 > 0.5 ? 3.5 : 0), wallYaw]);
         }

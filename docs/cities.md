@@ -149,6 +149,16 @@ American double-yellow centre lines and Manhattan sidewalks. Now:
 What is not 1:1: individual facades (window positions, ornament). No open dataset records them; the photo-based 3D
 city models that do (Google's) do not allow this use. Massing, roofs, colours and landmarks follow the data.
 
+## Fronts, shops and rooms (2026-12)
+- **What is real:** outline, height and floors of the buildings, and the place and kind of the shops (`tools/nyc/shops.py`, OpenStreetMap ->
+  `<city>/shops.json`). **What is typical:** the front itself (windows, balconies, cornices) follows the city's architecture in
+  `data/cities/facades.json`; there is no open data of every single front. Shop signs say the kind in the city's language, never a real name.
+- Crete's extract was not on the machine that built this, so Crete has homes but no mapped shops: put the `.osm.pbf` in place and run `shops.py`.
+- `facadeLayout.ts` decides where a piece stands (browser and Unreal), `facadeKit.ts` draws it, `rooms.ts` holds the furnished rooms
+  (`tools/nyc/shop_rooms.py`, `data/cities/shops.json`): the same room is seen through the glass and behind a broken wall (`breach.ts`).
+- After changing a room: `shop_rooms.py -- render <kind>`, `room_atlas.py`, `shop_rooms.py -- web` (and `-- ue`).
+- URL switches for comparing: `fronts=0`, `sunshadow=0`. New York keeps its own painted night windows.
+
 ## Notes
 
 - Heights: explicit `height` / `building:levels` first; a building without one takes the tallest `building:part` inside

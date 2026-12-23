@@ -223,11 +223,14 @@ function sidewalk() {
   const joint = sw.kind === 'asphalt' ? float(0) : float(1).sub(smoothstep(jw, jw1, dj)).mul(nearSmall);
   const jointV = joint.mul(mix(0.35, 1.0, near));
   const tone = sw.kind === 'paver' ? mix(float(0.78), float(1.12), cellHash(id.add(vec2(9.0, 4.0)))) : float(1);
-  const tint = cellHash(id).mul(sw.kind === 'brick' ? 0.4 : 0.24).add(sw.kind === 'brick' ? 0.8 : 0.88).mul(tone);
+  const paved = sw.kind === 'asphalt' ? float(0) : float(1);   // asphalt has no slabs of its own tone
+  const tint = sw.kind === 'asphalt' ? float(1) : cellHash(id).mul(sw.kind === 'brick' ? 0.4 : 0.24).add(sw.kind === 'brick' ? 0.8 : 0.88).mul(tone);
   const wearLo = n01(P.mul(0.05).add(vec2(2.0, 8.0)));
   const wearMid = n01(P.mul(0.31));
   const speck = n01(P.mul(17.0));
-  const damp = step(0.76, cellHash(id.add(vec2(5.0, 1.0)))).mul(0.8).add(smoothstep(0.62, 0.8, wearMid).mul(0.5)).mul(mix(0.45, 1.35, roadWetnessU));
+  // damp patches: New York's night sheen always; by day and elsewhere only when it has rained
+  const sheen = mix(0.45, 1.35, roadWetnessU), rained = smoothstep(0.3, 0.8, roadWetnessU).mul(1.35);
+  const damp = step(0.76, cellHash(id.add(vec2(5.0, 1.0)))).mul(0.8).mul(paved).add(smoothstep(0.62, 0.8, wearMid).mul(0.5)).mul(isNycGround ? mix(rained, sheen, cityNight) : mix(rained, max(rained, sheen.mul(0.6)), cityNight));
   // 1:1 NYC Midtown subway sidewalk ventilation grates (1.52 m x 1.52 m iron bar grates embedded near curbs where ao < 0.90)
   const grateCell = sw.grates ? step(0.88, cellHash(id.add(vec2(23.0, 41.0)))).mul(step(ao, 0.90)) : float(0);
   const grateInset = step(0.08, f.x).mul(step(f.x, 0.92)).mul(step(0.06, f.y)).mul(step(f.y, 0.94));

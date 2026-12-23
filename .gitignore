@@ -85,3 +85,6 @@ __pycache__/
 # EPA import cache (downloaded CSVs, not data to commit)
 data/validation/.cache/
 /dist/
+
+# rendered room pictures (tools/nyc/shop_rooms.py -- render): the atlas made from them is what ships
+assets_source/masters/shop_rooms/
