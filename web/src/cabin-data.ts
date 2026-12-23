@@ -50,13 +50,14 @@ export function cleanCabin(v: unknown): Cabin {
   return d as unknown as Cabin;
 }
 
+/** sway / level were called motion / horizon and were on by default: the new names leave the old saved values behind. */
 /** Cockpit view settings: the player's own (seat, eyes, screen), not the car's. */
 export interface CockpitView {
   fov: number; seatX: number; seatY: number; seatZ: number; tilt: number;
-  wheel: boolean; arms: boolean; wheelRange: number; motion: number; look: number; horizon: number; mph: boolean; hud: boolean;
+  wheel: boolean; arms: boolean; wheelRange: number; sway: number; look: number; level: number; mph: boolean; hud: boolean;
 }
-export const VIEW_RANGES = { fov: [35, 100], seatX: [-0.12, 0.12], seatY: [-0.10, 0.10], seatZ: [-0.20, 0.20], tilt: [-15, 15], wheelRange: [180, 1080], motion: [0, 1.5], look: [0, 1], horizon: [0, 1] } as const;
-export const defaultView = (): CockpitView => ({ fov: 68, seatX: 0, seatY: 0, seatZ: 0, tilt: -5, wheel: true, arms: true, wheelRange: 0, motion: 0.6, look: 0.35, horizon: 0.25, mph: false, hud: true });
+export const VIEW_RANGES = { fov: [35, 100], seatX: [-0.12, 0.12], seatY: [-0.10, 0.10], seatZ: [-0.20, 0.20], tilt: [-15, 15], wheelRange: [180, 1080], sway: [0, 1.5], look: [0, 1], level: [0, 1] } as const;
+export const defaultView = (): CockpitView => ({ fov: 68, seatX: 0, seatY: 0, seatZ: 0, tilt: -5, wheel: true, arms: true, wheelRange: 0, sway: 0, look: 0.35, level: 0, mph: false, hud: true });
 export function cleanView(v: unknown): CockpitView {
   const d = defaultView() as unknown as Record<string, unknown>, s = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   for (const k of Object.keys(d)) { const x = s[k]; if (typeof x !== typeof d[k]) continue; const r = (VIEW_RANGES as Record<string, readonly [number, number]>)[k]; if (!r) d[k] = x; else if (k === 'wheelRange' && x === 0) d[k] = 0; else if (Number.isFinite(x)) d[k] = Math.min(r[1], Math.max(r[0], x as number)); }
