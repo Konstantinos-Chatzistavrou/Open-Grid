@@ -12,7 +12,7 @@ type Kind = 'lamp' | 'signal' | 'hydrant' | 'metro' | 'bin';
 interface Role { rough: number; metal: number; col?: number[]; glow?: number }
 export interface Furniture { shapes: Record<Kind, string | null>; colours: Record<string, number[]>; red_right?: boolean }
 const DATA = furnitureJson as unknown as { roles: Record<string, Role>; cities: Record<string, Furniture> };
-const URL_ = 'assets/kit/furniture/furniture.glb';
+const URL_ = 'assets/cities/street_furniture.glb';
 const LENS: Record<string, number> = { lens_r: 1, lens_a: 2, lens_g: 3 }, OPTIONAL = new Set(['board', 'border', 'blade']);
 
 const models = new Map<string, THREE.Mesh[]>();

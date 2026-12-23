@@ -94,7 +94,7 @@ import { updateGoldenWind } from './scene/goldenLine/materials';
 import { updateGoldenWater } from './scene/goldenLine/water';
 import { createGoldenBirds, type GoldenBirdsHandle } from './scene/goldenLine/birds';
 import { createGoldenGrass, type GoldenGrassHandle } from './scene/goldenLine/grass';
-import { setCityNight } from './scene/nyc/cityNight';
+import { dimBeam, setCityNight } from './scene/nyc/cityNight';
 import { CityLandmarks } from './scene/nyc/cityLandmarks';
 import { CityTraffic } from './cityTraffic';
 import { CityPeople } from './cityPeople';
@@ -4717,6 +4717,8 @@ async function main() {
         });
         const mood = nyc.atmosphere?.golden.nightFactor ?? 1;
         setCityNight(mood, worldClock.weather === 'rain'); followSky(mood);
+        for (const l of visual.headlights) dimBeam(l);
+        if (ai) for (const c of ai.cars) dimBeam(c.light);
         // the city's reflections were captured once at load: take them again when the light has changed a lot
         if (!potato && Math.abs(mood - envMood) > 0.17) {
           envMood = mood;

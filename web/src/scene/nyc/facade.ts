@@ -35,6 +35,19 @@ const styleDeco = uniform(new THREE.Vector4(0, 0, 0, 0));
  *  building), 0 = New York's original rule (brick by building type and age); y = green/red share under which a dark wall is brick
  *  (London's yellow stock brick is far less red than the rest) */
 const styleWall = uniform(new THREE.Vector2(0, 0.8));
+/** Brick of the city: walls whose baked tint is reddish are pulled to this colour by w (0 = as baked). Paris' few red utility buildings become
+ *  limestone, London's and the others' brick loses its orange cast. Same rule in the near and the far shader. */
+const styleBrick = uniform(new THREE.Vector4(0.3, 0.17, 0.125, 0));
+const BRICKS: Record<string, [number, number, number, number]> = {
+  paris: [0.56, 0.5, 0.4, 0.92], london: [0.25, 0.15, 0.115, 0.75], amsterdam: [0.2, 0.115, 0.09, 0.6], tokyo: [0.4, 0.37, 0.33, 0.6], seoul: [0.33, 0.24, 0.2, 0.6],
+  lisbon: [0.55, 0.44, 0.36, 0.5], singapore: [0.5, 0.42, 0.35, 0.6],
+};
+function cityTint(c: any) {
+  const red = smoothstep(0.74, 0.62, c.g.div(max(c.r, 0.01)));
+  const target = styleBrick.xyz.mul(dot(c, vec3(0.3, 0.5, 0.2)).div(0.25).clamp(0.8, 1.25));
+  // New York's night look was tuned on the baked brick: there the correction fades out after dark
+  return mix(c, target, red.mul(styleBrick.w).mul(mix(float(1), styleWall.x, facadeNight)));
+}
 const shutterCol = uniform(new THREE.Color(0.2, 0.26, 0.2));
 type CityStyle = [dims: [number, number, number, number], deco: [number, number, number, number], shutter: [number, number, number]];
 const CITY_STYLES: Record<string, CityStyle> = {
@@ -72,6 +85,8 @@ export function setCityStyle(id: string) {
   styleDeco.value.set(...st[1]);
   shutterCol.value.setRGB(...st[2]);
   styleWall.value.set(id in CITY_STYLES ? 1 : 0, id === 'london' ? 0.87 : id === 'toronto' ? 0.82 : 0.8);
+  const brick = BRICKS[id] ?? (id in CITY_STYLES ? [0.28, 0.165, 0.125, 0.45] : [0.25, 0.14, 0.105, 0.75]);
+  styleBrick.value.set(brick[0], brick[1], brick[2], brick[3]);
 }
 const pulse = (x: any, a: any, b: any, w: any) => cov(x.sub(a), w).mul(cov(b.sub(x), w));
 
@@ -203,7 +218,7 @@ function facadeGraph() {
   const u = U.x, v = U.y;
   const col = attribute('color', 'vec4');
   const bld = attribute('_bld', 'vec4');
-  const tint = col.rgb, ao = col.a;
+  const tint = cityTint(col.rgb), ao = col.a;
   const seed = bld.x, kind = bld.z, era = bld.w;
 
   const fw = max(fwidth(U), vec2(1e-4, 1e-4)).toVar();
@@ -328,7 +343,7 @@ function facadeGraph() {
     // measured on the shipped textures); smooth cut stone and render share the plaster grain, the joints above mark the stone
     const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), bkDiff.div(v3(0.282, 0.136, 0.089)), isBrick);
     const cityScan = tint.mul(mix(vec3(1), grain, 0.85)).mul(mix(0.74, 1.0, scanAo)).mul(float(1).sub(joint.mul(0.2))).mul(0.92);
-    wallLit = mix(wallLit, mix(tintedScan, cityScan, styleWall.x), mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
+    wallLit = mix(wallLit, mix(tintedScan, cityScan, max(styleWall.x, float(1).sub(facadeNight))), mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
     kitWallRough = scanRough;
     kitWallNor = mix(scanNor, mix(plNor, bkNor, isBrick), styleWall.x);
   }
@@ -523,7 +538,7 @@ function farFacadeGraph() {
   const u = U.x, v = U.y;
   const col = attribute('color', 'vec4');
   const bld = attribute('_bld', 'vec4');
-  const tint = col.rgb, ao = col.a;
+  const tint = cityTint(col.rgb), ao = col.a;
   const seed = bld.x, kind = bld.z;
   const fw = max(fwidth(U), vec2(1e-4, 1e-4)).toVar();
 

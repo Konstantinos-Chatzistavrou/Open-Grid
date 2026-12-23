@@ -164,20 +164,20 @@ export function buildTree(sp: TreeSpecies, detail: 'near' | 'mid' = 'near'): { b
     const fy = h.leader ? h.crown.y0 + (h.crown.y1 - h.crown.y0) * (0.08 + 0.78 * (i / h.limbs)) : top.y;
     const start = h.leader ? V(top.x, fy, top.z) : top.clone();
     const ty = h.leader ? fy + (0.4 - h.droop) * 1.2 : h.crown.y0 + (h.crown.y1 - h.crown.y0) * (0.35 + 0.35 * R());
-    const rr = Math.max(0.6, crownR(h, ty) * (0.75 + 0.2 * R()));
+    const rr = Math.max(0.6, crownR(h, ty) * (0.58 + 0.17 * R()));
     const end = V(Math.cos(ang) * rr, ty, Math.sin(ang) * rr);
     const mid = start.clone().lerp(end, 0.5); mid.y += 0.5 - h.droop;
     const r0 = h.trunkR * (h.leader ? 0.38 : 0.58) * (0.85 + 0.3 * R());
-    B.tube([start, mid, end], r0, r0 * 0.4, radLimb);
+    B.tube([start, mid, end], r0, 0.028, radLimb);   // thins out inside the crown: no sawn-off ends
     // sub-branches and twigs towards the crown shell (reduced on LOD1 mid trees)
     const subCount = isMid ? 1 : 3;
     for (let j = 0; j < subCount; j++) {
       const s0 = start.clone().lerp(end, 0.45 + 0.25 * j);
       const a2 = ang + (R() - 0.5) * 1.4, y2 = s0.y + (R() - 0.25) * 1.6;
-      const r2 = Math.max(0.4, crownR(h, y2) * (0.85 + 0.15 * R()));
+      const r2 = Math.max(0.4, crownR(h, y2) * (0.68 + 0.14 * R()));
       const e2 = V(Math.cos(a2) * r2, Math.max(h.crown.y0, Math.min(h.crown.y1, y2)), Math.sin(a2) * r2);
       const m2 = s0.clone().lerp(e2, 0.5); m2.y += 0.25 - h.droop * 0.6;
-      B.tube([s0, m2, e2], r0 * 0.45, 0.025, isMid ? 4 : 5);
+      B.tube([s0, m2, e2], r0 * 0.4, 0.014, isMid ? 4 : 5);
       tips.push(e2);
     }
     tips.push(end);

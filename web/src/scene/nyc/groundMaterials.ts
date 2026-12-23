@@ -7,8 +7,9 @@
 // detail (grain, cracks, bump) fades out beyond ~90 m.
 //
 // Special UVs: `crosswalk` uses LOCAL metres (u across the road, v along it, 0..3.2) so the zebra bars are drawn by the shader at any road angle.
+import { cityNight } from './cityNight';
 import * as THREE from 'three/webgpu';
-import {
+import { dot,
   uv, vec2, vec3, float, mix, smoothstep, step, fract, floor, abs, max, min, clamp, hash, vertexColor, positionView, positionWorld, time,
   bumpMap, normalMap, texture, length, normalWorld, uniform, mod, sin,
 } from 'three/tsl';
@@ -61,9 +62,12 @@ const PLAZAS: Record<string, [number, number, number]> = {
 let plazaCol: [number, number, number] | null = null;
 let SW: Sidewalk = { kind: 'slab', a: 1.52, b: 1.52, col: [0.165, 0.162, 0.158] };
 let isRuralGround = false;
+/** New York: steel-faced kerbs and its patched avenues; everywhere else stone kerbs and fewer repairs */
+let isNycGround = true;
 export function setGroundCity(id: string) {
   SW = SIDEWALKS[id] ?? { kind: 'slab', a: 1.5, b: 1.5, col: [0.165, 0.162, 0.158] };
   isRuralGround = id === 'crete';
+  isNycGround = id === 'nyc' || id === 'old';
   plazaCol = PLAZAS[id] ?? null;
 }
 
@@ -112,7 +116,7 @@ function road() {
   const x0 = float(0.1), y0 = float(0.15).add(h3.mul(0.2));
   const inX = step(x0, loc.x).mul(step(loc.x, x0.add(h2.mul(0.5).add(0.12))));
   const inY = step(y0, loc.y).mul(step(loc.y, y0.add(h2.mul(0.25).add(0.12))));
-  const patch = step(h1, 0.14).mul(inX).mul(inY);
+  const patch = step(h1, isNycGround ? 0.14 : 0.05).mul(inX).mul(inY);
   // NYC cast-iron manhole covers (r = 0.42 m with tar collar & waffle pattern); omitted on rural mountain roads
   const mcs = vec2(12.0, 19.0);
   const mCell = floor(R.div(mcs));
@@ -130,7 +134,7 @@ function road() {
     // Kit v1 scanned 2K asphalt PBR (dry_asphalt + worn_asphalt blended by macro wear; wetness from shader only).
     const uvDry = kitUV(P, dryKit, 1.35);
     const uvWorn = kitUV(P, wornKit, 1.35);
-    const wornMix = smoothstep(0.34, 0.74, wearLo).mul(float(1).sub(patch.mul(0.85)));
+    const wornMix = smoothstep(0.34, 0.74, wearLo).mul(float(1).sub(patch.mul(0.85))).mul(isNycGround ? 1 : 0.3);   // well kept streets outside New York
     const dryDiff = texture(dryKit.diff, uvDry).rgb;
     const wornDiff = texture(wornKit.diff, uvWorn).rgb;
     const dryArm = texture(dryKit.arm, uvDry);
@@ -158,10 +162,12 @@ function road() {
 
     // Scanned dry asphalt darkened by porosity when wet, plus tire-track polish, repair patches and kerb AO.
     let albedo: any = scanAlb.mul(0.84).mul(mix(0.86, 1.14, wearMid)).mul(mix(0.68, 1.0, scanAo));
-    albedo = albedo.mul(mix(1.0, 0.66, patch)).mul(mix(1.0, 0.86, tireTrack)).mul(mix(1.0, 0.45, mCollar));
+    albedo = albedo.mul(mix(1.0, isNycGround ? 0.66 : 0.86, patch)).mul(mix(1.0, 0.86, tireTrack)).mul(mix(1.0, 0.45, mCollar));
     albedo = albedo.mul(mix(1.0, 0.50, wetFilm));
     albedo = mix(albedo, ironCol, manhole).mul(mix(1.0, 0.48, pud)).mul(mix(0.52, 1.0, ao));
-    m.colorNode = albedo;
+    // by day dry worn asphalt is a neutral mid grey (albedo ~0.1); the night grade was tuned on the darker scan
+    const grey = vec3(dot(albedo, vec3(0.3, 0.55, 0.15))).mul(vec3(1.0, 1.0, 1.02));
+    m.colorNode = mix(mix(albedo, grey, 0.75).mul(1.9), albedo, cityNight);
 
     let rough: any = scanRough.mul(mix(1.04, 0.44, wetFilm)).sub(tireTrack.mul(0.08)).add(patch.mul(0.04));
     rough = mix(rough, float(0.36).sub(waffle.mul(0.12)), manhole);
@@ -247,7 +253,10 @@ function sidewalk() {
     const wetFilm = smoothstep(0.14, 0.85, roadWetnessU);
     const dampClamped = clamp(damp, 0, 1);
     // Blend scanned surface micro-variation with the city's characteristic pavement colour and joints.
-    let albedo: any = mix(kDiff.mul(0.85), base.mul(kDiff.mul(2.1)), 0.55).mul(tint).mul(mix(0.82, 1.12, wearLo)).mul(mix(0.7, 1.0, kArm.r));
+    // New York keeps the blend its night look was tuned on; elsewhere the colour is the city's and the scan (over its mean colour) only its grain
+    const mean = sw.kind === 'asphalt' ? vec3(0.061, 0.061, 0.061) : swKit === kit.concrete_kerb ? vec3(0.147, 0.125, 0.104) : vec3(0.166, 0.12, 0.08);
+    const own = base.mul(mix(vec3(1), kDiff.div(mean), 0.7)).mul(mix(1.25, 1, cityNight));
+    let albedo: any = (isNycGround ? mix(own, mix(kDiff.mul(0.85), base.mul(kDiff.mul(2.1)), 0.55), cityNight) : own).mul(tint).mul(mix(0.82, 1.12, wearLo)).mul(mix(0.7, 1.0, kArm.r));
     albedo = albedo.mul(mix(1.0, 0.42, jointV)).mul(mix(1.0, 0.56, dampClamped)).mul(mix(1.0, 0.72, wetFilm)).mul(mix(0.48, 1.0, ao));
     m.colorNode = mix(albedo, grateCol, isGrate);
     const rough = mix(kArm.g.mul(mix(1.0, 0.55, wetFilm)), float(0.18), dampClamped);
@@ -270,11 +279,12 @@ function sidewalk() {
 function curb() {
   const kit = getActiveKitMaterials();
   const m = std(0.62);
+  m.side = THREE.DoubleSide;   // many tiles' kerb faces run backwards (ground.py lost the outline's direction): one side only leaves a gap to the sky
   const top = step(0.5, normalWorld.y);
   const s = n01(P.mul(6.0));
   // 1:1 NYC granite curb blocks (1.8 m stone joints + steel-faced corner edge strip gleaming under headlights)
   const stoneJoint = float(1).sub(smoothstep(0.004, 0.018, min(fract(P.x.div(1.8)), float(1).sub(fract(P.x.div(1.8)))).mul(1.8)));
-  const steelLip = smoothstep(0.11, 0.145, abs(P.y)).mul(float(1).sub(top));
+  const steelLip = isNycGround ? smoothstep(0.11, 0.145, abs(P.y)).mul(float(1).sub(top)) : float(0);
   const grime = mix(0.42, 1.0, smoothstep(0.0, 0.14, abs(P.y)));    // faces: UV v = height above the road (m)
   const gradient = mix(grime, float(1.0), top);
   if (kit.concrete_kerb) {
@@ -287,7 +297,7 @@ function curb() {
     // Detect painted kerbs from vertex colour saturation (or periodic yellow/red no-parking kerb runs)
     const sat = max(vc.r, max(vc.g, vc.b)).sub(min(vc.r, min(vc.g, vc.b)));
     const isPainted = smoothstep(0.08, 0.22, sat);
-    let baseCol: any = cDiff.mul(vc.rgb).mul(1.15);
+    let baseCol: any = isNycGround ? cDiff.mul(vc.rgb).mul(1.15) : mix(vec3(1), cDiff.div(vec3(0.147, 0.125, 0.104)), 0.7).mul(vc.rgb).mul(vec3(0.27, 0.268, 0.262));   // grey granite
     let baseRough: any = cArm.g;
     let baseAo: any = cArm.r;
     let baseNor: any = cNor;
@@ -424,6 +434,8 @@ function grass() {
     m.roughnessNode = clamp(float(0.90).sub(mud.mul(0.14)).mul(mix(1.0, 0.65, roadWetnessU)), 0.35, 0.96);
     m.normalNode = bumpMap(fine.mul(0.5).add(mid.mul(0.3)), near.mul(0.5));
   }
+  // mown park grass is a duller, lighter green than the scan under this sky
+  albedo = mix(mix(vec3(dot(albedo, vec3(0.3, 0.6, 0.1))), albedo, 0.68).mul(vec3(0.98, 1.04, 1.05)), albedo, cityNight);
   m.colorNode = albedo;
   if (atm) m.emissiveNode = albedo.mul(atm.uniforms.bounce);
   return m;

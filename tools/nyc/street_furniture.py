@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Street furniture kit (lamps, traffic lights, hydrants, metro entrances, bins) for every city: own models, real dimensions.
 
-    blender -b --factory-startup -P tools/nyc/street_furniture.py -- web            # web/public/assets/kit/furniture/furniture.glb (light)
+    blender -b --factory-startup -P tools/nyc/street_furniture.py -- web            # web/public/assets/cities/street_furniture.glb (light)
     blender -b --factory-startup -P tools/nyc/street_furniture.py -- ue paris ...   # ue5/Import/Cities/<city>/furniture/*.glb (full detail, Nanite)
 
 Which city uses which shape and colour: data/cities/street_furniture.json, read by the browser and by this script for Unreal.
@@ -440,7 +440,7 @@ def main():
         used = sorted({v for c in DATA["cities"] for v in shapes_of(c).values()})
         for s in used:
             print(f"[furniture] {s}: {build(s, False)['triangles']} triangles")
-        export(os.path.join(ROOT, "web", "public", "assets", "kit", "furniture", "furniture.glb"))
+        export(os.path.join(ROOT, "web", "public", "assets", "cities", "street_furniture.glb"))
         return
     for city in (args[1:] or sorted(DATA["cities"])):
         colours = DATA["cities"][city]["colours"]
