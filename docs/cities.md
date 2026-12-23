@@ -58,7 +58,8 @@ Europe, SRTM / GMTED elsewhere; attribution in CREDITS.md), fetched once per cit
 5. The EXPORT grid: 8 m, aligned to the 256 m tiles. The pipeline drapes and seats everything on it and the game loads it
    (`<tiles>/terrain.bin`, int16 cm; `index.json` `terrain`), so visuals and physics share one surface.
 6. Bridges over dips (rivers, valleys) get a straight deck from bank to bank baked into the grid; overpasses over flat
-   ground follow the ground. Each water body gets one level (the low end of the ground inside it).
+   ground follow the ground. Each water body gets one level (the low end of the ground inside it). Areas longer than the city (rivers, big
+   parks) are cut at the map's edge; `tools/nyc/update_areas.py` adds missing ones to a city that is already extracted, `tools/nyc/test_water.py` checks the rivers.
 
 How the stages use it:
 - ground.py: every tile's meshes are DRAPED (`terrain.drape`): an edge is split only where the ground bends away from it

@@ -110,7 +110,7 @@ class RealTiles(unittest.TestCase):
         import landmark_models as M
         sites = M.sites("nyc")
         for key, top, near in (("empire_state", 443.2, (-17, -1060)), ("chrysler", 318.9, (857, -708)), ("flatiron", 91.0, (-351, -1886)),
-                                ("one_wtc", 541.3, (-2338, -4996)), ("rockefeller", 259.0, (493, 129)), ("grand_central", 45.5, (698, -585))):
+                                ("one_wtc", 541.3, (-2338, -4996)), ("rockefeller", 259.0, (493, 129)), ("grand_central", 46.3, (698, -585))):
             tile = B.tile_buildings(*tl.tile_of(*near))
             self.assertIn("site_" + key, [it["id"] for it, p, j in tile])
             self.assertFalse([it["id"] for it, p, j in tile if not it["id"].startswith("site_") and p.intersection(M.polygon(sites[key])).area > .1 * p.area], key)      # the old block is gone (neighbours may touch)

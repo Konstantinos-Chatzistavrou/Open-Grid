@@ -850,8 +850,18 @@ def drape(meshes):
                 tol, min_e = 0.025, 1.0
             pos, idx, at = _subdivide(m.pos, m.idx, attrs, tol=tol, min_edge=min_e)
         if m.material == "water":
-            # one level per connected piece: the water body under its centre
-            lvl = water_level_at(float(pos[:, 0].mean()), float(pos[:, 1].mean()))
+            # one level per connected piece: the water body under its biggest triangle (one level for the whole tile once
+            # lifted the Seine to the height of the fountains in front of the Louvre)
+            key = np.unique(np.round(pos[:, :2], 2), axis=0, return_inverse=True)[1].reshape(-1); e = key[idx]
+            lab = np.arange(key.max() + 1)
+            while True:                                                # connected pieces: every corner takes the lowest number it is joined to
+                old = lab.copy(); np.minimum.at(lab, e.ravel(), np.repeat(lab[e].min(1), 3)); lab = lab[lab]
+                if np.array_equal(lab, old): break
+            u, v = pos[idx[:, 1], :2] - pos[idx[:, 0], :2], pos[idx[:, 2], :2] - pos[idx[:, 0], :2]; area = np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+            lvl = np.zeros(len(lab)); tl_ = lab[e[:, 0]]
+            for c in np.unique(tl_):
+                t = np.where(tl_ == c)[0]; q = pos[idx[t[np.argmax(area[t])]], :2].mean(0); lvl[c] = water_level_at(float(q[0]), float(q[1]))
+            lvl = lvl[lab[key]]
             pos[:, 2] += lvl
         else:
             pos[:, 2] += H(pos[:, 0], pos[:, 1])

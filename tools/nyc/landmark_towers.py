@@ -202,7 +202,113 @@ def grand_central(k):     # 1913; 42nd Street front: three arches 18 m high betw
     for u in (-1, 1): k.figure(cx + u * 5.6, y0 - .4, 33.4, 4.6, d, ROCK); k.beam((cx + u * 5.6, y0 - 1.3, 34.6), (cx + u * 8.8, y0 - 1.3, 33.9), 1.5, d, ROCK, .7)
 
 
+def big_ben(k):           # Elizabeth Tower, 1859: 96.3 m; the clock faces are 6.9 m across, their centre 55 m up
+    s, g, ir = (.47, .385, .25), (.56, .37, .075), (.135, .15, .165); far = k.far
+    side = lambda i, u, o, z: ((u, -o, z), (o, u, z), (-u, o, z), (-o, -u, z))[i]                     # face i of 4: u to the right, o metres out
+    def flat(i, u0, u1, z0, z1, o, rgb, code=ROCK): k.quad(side(i, u0, o, z0), side(i, u1, o, z0), side(i, u1, o, z1), side(i, u0, o, z1), rgb, code)
+    def bar(i, u, w, z0, z1, o0, o1, rgb, code=None):                                                # upright strip standing proud of the wall (stone unless code)
+        q = [(u - w, o0), (u - w, o1), (u + w, o1), (u + w, o0)]
+        if code is None: L3.ring_walls(k.Fa, [[k.P(side(i, *p, z)) for p in q] for z in (z0, z1)], k.c(rgb), bld_vec(PLAIN, z1), close=False)
+        else: [k.quad(side(i, *a, z0), side(i, *b, z0), side(i, *b, z1), side(i, *a, z1), rgb, code) for a, b in zip(q[:-1], q[1:])]
+    def ring(h, z0, z1, rgb=s, **o): k.stone(-h, h, -h, h, z0, z1, rgb, **o)
+    ring(5.5, 0, 46); k.hit(-6.1, 6.1, -6.1, 6.1, 46)
+    for x in (-5.35, 5.35):                                                                          # octagonal corner buttresses
+        for y in (-5.35, 5.35): k.cyl([(1.0, 0), (1.0, 9), (.85, 9.4), (.85, 47)], s, n=8, x=x, y=y, bld=bld_vec(PLAIN, 47), turn=PI / 8)
+    for z, h in ((0, 1.6), (8.6, .7), (17.6, .5), (26.4, .5), (35.2, .5), (44.2, .8)): ring(6.0 if z else 6.5, z, z + h)
+    if not far:
+        for i in range(4):
+            for u in np.linspace(-4.2, 4.2, 8): bar(i, u, .17, 1.6, 44.2, 5.5, 5.82, np.array(s) * 1.05)
+            for a, b in ((9.6, 17.2), (18.4, 26), (27.2, 34.8), (36, 43.6)):                         # slit windows in the two middle panels of each storey
+                for u in (-1.8, -.6, .6, 1.8): flat(i, u - .2, u + .2, a + 1, b - .6, 5.53, (.035, .04, .05), GLASS)
+    ring(6.25, 45, 46.4); ring(6.55, 46.4, 49.4); ring(6.8, 49.4, 50.2, g if not far else s)          # corbelled stage with its row of small arches
+    ring(6.45, 50.2, 60.4); ring(6.85, 60.4, 61.4)
+    for i in range(4):
+        if not far:
+            for u in np.linspace(-4.9, 4.9, 8): flat(i, u - .42, u + .42, 46.8, 48.9, 6.58, (.05, .04, .03))
+        flat(i, -4.25, 4.25, 50.7, 59.3, 6.5, (.04, .055, .10)); n = 14 if far else 36; c = 55.0      # the square frame: blue and gold, white opal glass that is lit at night
+        disc = lambda r0, r1, o, rgb, code: [k.quad(*(side(i, r * math.sin(t), o, c + r * math.cos(t)) for r, t in ((r0, a), (r0, b), (r1, b), (r1, a))), rgb, code) for a, b in zip(np.linspace(0, 2 * PI, n + 1)[:-1], np.linspace(0, 2 * PI, n + 1)[1:])]
+        disc(.001, 3.45, 6.54, (.74, .73, .66), LIT)
+        if far: continue
+        disc(3.45, 3.85, 6.60, g, METAL)
+        for r in (3.36, 2.62, 1.55): disc(r - .035, r + .035, 6.57, (.03, .05, .12), METAL)
+        P = lambda r, t, o=6.60: side(i, r * math.sin(t), o, c + r * math.cos(t))
+        for j in range(12): k.beam(P(2.66, j * PI / 6), P(3.30, j * PI / 6), .17, (.03, .05, .12), METAL)
+        for j in range(24): k.beam(P(.5, j * PI / 12), P(1.55, j * PI / 12), .05, (.05, .07, .13), METAL)
+        k.beam(P(-.6, PI / 3, 6.66), P(3.05, PI / 3, 6.66), .20, (.03, .05, .12), METAL, .10); k.beam(P(-.5, 10.17 * PI / 6, 6.68), P(1.95, 10.17 * PI / 6, 6.68), .34, (.03, .05, .12), METAL, .16)      # ten past ten
+        for u, w in ((-4.05, .2), (4.05, .2)): bar(i, u, w, 50.6, 59.4, 6.5, 6.72, g, METAL)
+        for z in (50.5, 59.1): k.beam(side(i, -4.25, 6.62, z + .15), side(i, 4.25, 6.62, z + .15), .32, g, METAL)
+        for a in (-1, 1):
+            for b in (-1, 1): k.beam(side(i, a * 3.1, 6.58, c + b * 3.1), side(i, a * 3.75, 6.58, c + b * 3.75), .5, g, METAL, .8)
+            for u in (4.75, 5.35, 5.95): bar(i, a * u, .12, 50.4, 60.2, 6.45, 6.68, np.array(s) * 1.06)
+    ring(5.3, 61.4, 66.2, (.07, .06, .05)); ring(6.5, 65.4, 66.6)                                    # the belfry: dark behind seven open arches a side
+    if far: ring(6.0, 61.4, 65.4)
+    else:
+        for i in range(4):
+            for j in range(8): bar(i, -5.6 + 1.6 * j, .22, 61.4, 65.5, 5.4, 6.3, s)
+            for j in range(7):
+                u = -4.8 + 1.6 * j; [k.tri(side(i, u + a * .8, 6.2, 65.5), side(i, u + a * .8, 6.2, 63.9), side(i, u, 6.2, 65.5), s, both=True) for a in (-1, 1)]
+            k.beam(side(i, -6.4, 6.45, 61.7), side(i, 6.4, 6.45, 61.7), .3, g, METAL)
+    sq = lambda pr, rgb, code=SLATE: k.cyl([(r * math.sqrt(2), z) for r, z in pr], rgb, code, 4, turn=PI / 4)
+    sq([(6.35, 66.6), (5.2, 69.0), (4.35, 71.4), (3.75, 73.4)], ir)                                  # cast-iron roof with gilded dormers
+    sq([(3.9, 73.4), (3.9, 74.0)], g, METAL); sq([(2.7, 74), (2.7, 78)], (.10, .085, .05)); sq([(3.7, 77.6), (3.95, 78.3)], g, METAL)
+    sq([(3.75, 78.3), (2.75, 80.8), (1.75, 84.2), (.95, 88), (.38, 91.4)], ir)
+    k.cyl([(.42, 91.3), (.2, 92), (.55, 92.6), (.18, 93.2), (.1, 96.3)], g, METAL, 6)
+    if far: return
+    for i in range(4):
+        for j in range(8): bar(i, -3.3 + .943 * j, .13, 74, 77.7, 2.7, 3.55, np.array(g) * .9, LIT)                       # the lantern of the Ayrton light
+        for z, o, h, us in ((67.6, 5.9, .9, (-3.6, -1.2, 1.2, 3.6)), (69.6, 5.0, .8, (-2.4, 0, 2.4)), (71.6, 4.35, .7, (-1.2, 1.2)), (79.5, 3.3, .7, (-1.3, 0, 1.3)), (82.2, 2.4, .6, (-.6, .6))):
+            for u in us:
+                flat(i, u - .28, u + .28, z, z + h, o + .12, (.03, .03, .035)); [k.beam(side(i, u + a * .4, o + .14, z + h * .7), side(i, u, o + .14, z + h * 1.7), .13, g, METAL) for a in (-1, 1)]
+        for r0, z0, r1, z1 in ((6.35, 66.6, 5.2, 69), (5.2, 69, 4.35, 71.4), (4.35, 71.4, 3.75, 73.4), (3.75, 78.3, 2.75, 80.8), (2.75, 80.8, 1.75, 84.2), (1.75, 84.2, .95, 88), (.95, 88, .38, 91.4)):
+            k.beam(side(i, r0, r0, z0), side(i, r1, r1, z1), .22, g, METAL)                            # gilded hips
+            for f in (-.5, 0, .5): k.beam(side(i, r0 * f, r0 + .02, z0), side(i, r1 * f, r1 + .02, z1), .09, np.array(ir) * 1.5, METAL)
+        x, y, _ = side(i, 6.3, 6.3, 0); k.cyl([(.42, 60), (.42, 66.4), (.55, 66.6), (.12, 69.2), (.05, 71.6)], s, n=6, x=x, y=y, bld=bld_vec(PLAIN, 72)); k.ball(x, y, 70.6, .22, g, METAL, n=6, m=4)
+        x, y, _ = side(i, 3.8, 3.8, 0); k.cyl([(.2, 73.8), (.18, 78.4), (.04, 81.2)], g, METAL, 6, x, y)
+
+
+def shibuya_109(k):       # 1979: the 44 m silver cylinder on the corner of two streets, panelled blocks jutting out over glass shop fronts on both sides
+    import copy
+    si, ln, gl = (.50, .52, .54), (.20, .21, .23), (.07, .10, .13); R0 = 5.25; H = 33.0
+    o, ex, ey = (np.array(k.P(q)) for q in ((0, 0, 0), (1, 0, 0), (0, 1, 0))); loc = lambda x, y: (float((np.array([x, y]) - o[:2]) @ (ex - o)[:2]), float((np.array([x, y]) - o[:2]) @ (ey - o)[:2]))
+    cx, cy = loc(-131.35, 6.05)
+    ring = [loc(*p) for p in k.site["ring"]]; ring = [p for p in ring if math.dist(p, (cx, cy)) > R0 + .6]                     # the outline without the bulge of the cylinder
+    if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) < 0: ring = ring[::-1]
+    from shapely.geometry import Polygon
+    P = Polygon(ring).buffer(0).simplify(.6); up = P.buffer(1.1, join_style=2).simplify(.3)
+    def skin(Q, z0, z1, rgb, code, grid=0.0, rows=()):
+        c = list(Q.exterior.coords)[:-1]; c = c if Q.exterior.is_ccw else c[::-1]
+        for a, b in zip(c, c[1:] + c[:1]):
+            L = math.dist(a, b); k.quad((*a, z0), (*b, z0), (*b, z1), (*a, z1), rgb, code)
+            if k.far or not grid or L < 2: continue
+            t = np.subtract(b, a) / L; n = np.array([t[1], -t[0]]) * .04; at = lambda u: tuple(np.array(a) + t * u + n); m = max(1, round(L / grid))
+            for i in range(1, m): u = L * i / m; k.quad((*at(u - .05), z0), (*at(u + .05), z0), (*at(u + .05), z1), (*at(u - .05), z1), ln, METAL)
+            for z in rows: k.quad((*at(0), z - .05), (*at(L), z - .05), (*at(L), z + .05), (*at(0), z + .05), ln, METAL)
+    def lid(Q, z, rgb, down=False):
+        from shapely.ops import triangulate
+        for t in triangulate(Q):
+            if not Q.contains(t.representative_point()): continue
+            v = list(t.exterior.coords)[:3]; v = v if t.exterior.is_ccw != down else v[::-1]; k.tri(*[(*q, z) for q in v], rgb, ROCK)
+    skin(P, 0, 5.2, (.16, .15, .13), LIT); skin(P.buffer(.12, join_style=2), 4.2, 5.4, (.60, .61, .62), METAL)                    # lit shop fronts under a white band
+    skin(P, 5.2, 19, gl, GLASS, 3.0, (9.6, 14.2)); lid(up, 19, (.25, .26, .27), True); skin(up, 19, H, si, METAL, 3.2, np.arange(20.75, H, 1.75)); lid(up, H, (.24, .24, .25))
+    k.hit(min(p[0] for p in ring), max(p[0] for p in ring), min(p[1] for p in ring), max(p[1] for p in ring), H)
+    n = 14 if k.far else 32; k.cyl([(R0, 0), (R0, 44)], si, METAL, n, cx, cy); k.cyl([(R0 + .12, 43.2), (R0 + .12, 44.4), (R0 - .2, 44.4)], (.62, .63, .65), METAL, n, cx, cy); k.hit(cx - 4.6, cx + 4.6, cy - 4.6, cy + 4.6, 44)
+    if k.far: return
+    pt = lambda a, r, z: (cx + r * math.cos(a), cy + r * math.sin(a), z)
+    def patch(a0, a1, z0, z1, r, rgb, code):
+        A = np.linspace(a0, a1, max(2, int(abs(a1 - a0) * 6) + 1))
+        for a, b in zip(A[:-1], A[1:]): k.quad(pt(a, r, z0), pt(b, r, z0), pt(b, r, z1), pt(a, r, z1), rgb, code)
+    for z in np.arange(4.4, 43, 1.75): k.cyl([(R0 + .03, z - .045), (R0 + .03, z + .045)], ln, METAL, n, cx, cy, cap=False)
+    for i in range(20): a = 2 * PI * i / 20; patch(a - .009, a + .009, 4.4, 43.2, R0 + .035, ln, METAL)
+    for z in (7.6, 11.1, 14.6, 18.1): patch(-.24, .24, z, z + .75, R0 + .06, (.03, .035, .045), GLASS)                          # slit windows over the entrance
+    patch(-.75, .75, .2, 3.9, R0 + .05, (.40, .34, .24), LIT); patch(-.95, .95, 4.0, 4.6, R0 + .6, (.55, .06, .08), LIT)          # the corner entrance
+    patch(-.62, .62, 21.4, 34.2, R0 + .10, (.62, .60, .58), LIT)                                                                # the poster: own abstract design, no brand
+    for i, c in enumerate(((.55, .05, .20), (.10, .30, .55), (.70, .42, .05), (.12, .42, .30))): patch(-.50 + .25 * i, -.29 + .25 * i, 22.6 + 1.5 * (i % 2), 31.0 + 1.6 * ((i + 1) % 2), R0 + .14, c, LIT)
+    w = copy.copy(k); w.P = lambda q: k.P((cx + R0 - .45 - q[1], cy + q[0], q[2])); w.hit = lambda *a: None; w.text("SHIBUYA", -3.65, 38.4, 1.25, y=-.9, t=.4, rgb=(.62, .03, .05))
+
+
 def add(sites, S):
     sites["nyc"].update(empire_state=S(empire_state, (128.4, 58.2), -28.9, drop=True, inside=2), chrysler=S(chrysler, (61.7, 60.7), -29.1, drop=True, inside=0),
                         flatiron=S(flatiron, drop=True, inside=1), one_wtc=S(one_wtc, (62.3, 62.2), 150.7, drop=True, inside=0),
                         rockefeller=S(rockefeller, (162.8, 59.8), -29.3, drop=True, inside=0), grand_central=S(grand_central, (91.4, 87.0), -29.2, drop=True, inside=0))
+    sites["london"].update(ben=S(big_ben, (12.2, 12.2), -6.4, drop=True, inside=1.0))
+    sites["tokyo"].update(s109=S(shibuya_109, (62, 44), -7.2, drop=True, inside=1.0))

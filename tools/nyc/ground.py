@@ -709,6 +709,15 @@ def road_surface(drive_polys, park_lot, B):
     return road
 
 
+def bank_height(line):
+    """how far the ground along a bank stands above the level of its water: the quay wall has to reach down that far"""
+    import terrain
+    if not terrain.active():
+        return 0.0
+    p = np.asarray(line.coords); q = line.interpolate(0.5, normalized=True)
+    return float(np.clip(np.max(terrain.H(p[:, 0], p[:, 1])) - terrain.water_level_at(q.x, q.y), 0.0, 60.0))
+
+
 def build_tile(ctx, ix, iy, debug=False):
     x0, y0, x1, y1 = tile_bounds(ix, iy)
     T = box(x0, y0, x1, y1)
@@ -840,7 +849,7 @@ def build_tile(ctx, ix, iy, debug=False):
             rz = clean(unary_union([orient(p, 1.0) for p in polys(raised0)]))
             for l in linesof(rz.boundary.intersection(water.buffer(0.15)).intersection(T)):
                 for ll in (l,):
-                    w = wall_strip(ll, Z_WATER - 0.1, KERB_H, False, (0.55, 0.55, 0.55, 1.0))   # raised surface is on the left, wall faces right (water)
+                    w = wall_strip(ll, Z_WATER - 0.1 - bank_height(ll), KERB_H, False, (0.55, 0.55, 0.55, 1.0))   # raised surface is on the left, wall faces right (water)
                     if w:
                         acc.add("curb", w[0], w[1], w[2], w[3], w[4])
 
@@ -1014,6 +1023,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--box", nargs=4, type=int, metavar=("IX0", "IX1", "IY0", "IY1"))
     ap.add_argument("--tile", nargs=2, type=int)
+    ap.add_argument("--tiles", help="ix,iy;ix,iy;...")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--out", default=tilelib.OUT_TILES)
@@ -1024,6 +1034,7 @@ def main():
     _CTX = Context()
     print(f"data loaded in {_CTX.load_s:.1f}s, {len(_CTX.net.edges)} graph edges, {len(_CTX.net.crossings)} crossing marks", flush=True)
     if a.tile: tiles = [tuple(a.tile)]
+    elif a.tiles: tiles = [tuple(int(v) for v in t.split(",")) for t in a.tiles.split(";")]
     elif a.box: tiles = [(i, j) for i in range(a.box[0], a.box[1] + 1) for j in range(a.box[2], a.box[3] + 1)]
     elif a.all: tiles = all_tiles(_CTX)
     else:

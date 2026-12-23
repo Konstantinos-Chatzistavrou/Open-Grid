@@ -694,12 +694,18 @@ _W = None          # World (fork-inherited by the pool workers)
 _BUCKETS = None    # {(ix,iy): [building index]}
 
 
+# famous buildings without a height in OSM, where the guess from the neighbours is far too low (metres to the roof edge, approximate)
+KNOWN_H = {"paris": {"Palais du Louvre": 27.0, "Église Saint-Roch": 26.0}}
+
+
 def init_world():
     global _W, _BUCKETS
     if _W is not None:
         return
     _W = tl.World(layers=("buildings", "roads", "areas"))
     _BUCKETS = {}
+    for d in _W.items["buildings"]:
+        if d.get("name") in KNOWN_H.get(tl.CITY_ID, {}): d["h"] = KNOWN_H[tl.CITY_ID][d["name"]]
     # drawn carriageways (same widths as ground.py): low structures lying mostly on a road are left out (a racing map
     # cannot have a 4 m block across a street; e.g. a viaduct footprint at 639,-692 that was 100 % road)
     from ground import road_width

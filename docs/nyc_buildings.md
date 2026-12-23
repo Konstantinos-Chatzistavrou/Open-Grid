@@ -7,7 +7,7 @@ Contract and tile frame: docs/nyc_tiles.md. Everything here regenerates from `as
 `python3 tools/nyc/buildings.py --box -3 4 -4 6` (Midtown test box), `--all` (every tile that owns a building), `--tiles=-1,-5;0,0`, `--no-compress`
 (skip the meshopt step), `--test-streets` (also writes `_test_streets.json`, roads + lamps for the visual harness). Tiles are built in parallel
 (one process per core). Output per tile in `web/public/assets/nyc/tiles/`: `{ix}_{iy}.bld.glb` (LOD0), `.far.glb` (LOD1), `.col.json`.
-`python3 tools/nyc/test_buildings.py` runs the checks (winding, UV in metres, setbacks, far LOD, colliders, one-tile-per-building, Empire State match).
+`python3 tools/nyc/test_buildings.py` runs the checks (winding, UV in metres, setbacks, far LOD, colliders, one-tile-per-building, height and place of the famous towers).
 
 ### Footprint cleaning
 shapely `make_valid`, multi-part geometries become several buildings, `simplify(0.15 m)` (this also drops collinear points), courtyards smaller than 12 m2
@@ -26,9 +26,9 @@ tall), 4 loft / industrial (big footprint, prewar or low), 5 landmark. Floor hei
   setback, modern 1-2 tiers; the ledge between tiers is a roof-material polygon. Mechanical penthouse + antenna on towers, bulkheads and AC boxes on every
   roof (more on bigger roofs), water tanks on stilts on old 14-70 m buildings (30 %), parapets on 55 % of flat roofs, a thin stone cornice (outset 22 cm,
   underside included) on pre-1942 low/mid-rises.
-- Landmarks (matched to the real footprint by bbl or to the tallest footprint near a point, `LANDMARKS`): Empire State Building (setbacks as fractions of
-  the real 377.6 m + 65 m mast), Chrysler (stepped crown + 40 m spire), One WTC (spire), 30 Rockefeller, Flatiron (the real wedge), Grand Central, Penn
-  Station / MSG: kind 5, hand-picked tint. Exact crowns/arches are not modelled.
+- Landmarks: Penn Station / MSG is matched to the real footprint by bbl (`LANDMARKS`, kind 5). The Empire State Building, Chrysler, One WTC, 30 Rockefeller Plaza,
+  the Flatiron and Grand Central (and Big Ben in London) are own models in `tools/nyc/landmark_towers.py`: outline from the map, heights as published, setbacks,
+  bays, crowns, arches and clocks measured on photographs that were only looked at.
 - Walls (`facade`): one quad row per tier, UV = (cumulative metres along the ring, metres up from the ground), COLOR_0 = tint (palette per kind), alpha =
   AO (upper tiers start at 0.9; ground contact AO is done in the shader from the height). UVs are rounded to 6 cm: it halves the meshopt size.
 - Roofs / trims (`roof`): COLOR_0 tint, alpha = AO, UV in metres.

@@ -14,7 +14,7 @@ OUT = os.path.join(HERE, "landmark_sites.json")
 WANT = {
     "nyc": {"wsq_arch": "^Washington Square Arch$", "guggenheim": "w170149134", "vessel": "^(The )?Vessel$", "columbus": "w608947452", "atlas": "n5654226941", "bull": "n373069793",
             "bb_tower": "w375157262", "bb_bridge": "^Brooklyn Bridge$", "love": "^LOVE$", "alma": "^Alice in Wonderland$", "bethesda": "^Bethesda Fountain$", "prometheus": "^Prometheus$"},
-    "london": {"wellington": "w24923117", "victoria": "w374945234", "eros": "w583928480", "marble": "^Marble Arch$", "monument": "^(The )?Monument$|Monument to the Great Fire", "albert": "^Albert Memorial$", "achilles": "Achilles"},
+    "london": {"ben": "w123557148", "wellington": "w24923117", "victoria": "w374945234", "eros": "w583928480", "marble": "^Marble Arch$", "monument": "^(The )?Monument$|Monument to the Great Fire", "albert": "^Albert Memorial$", "achilles": "Achilles"},
     "paris": {"obelisk": "w72937686", "vendome": "w227762241", "st_denis": "r3170072", "st_martin": "^Porte Saint-Martin$", "louvre": "w375076234", "grand_palais": "w56185523", "fleuves": "w72937684", "mers": "w72937685",
               "alex3": "w183620685", "republique": "^Monument à la République$|^Marianne", "madeleine": "^Église de la Madeleine$|^La Madeleine$"},
     "tokyo": {"hachiko": "n597685675", "torii": "w469908912", "cocoon": "^モード学園コクーンタワー$", "godzilla": "w820507320", "love": "n3807698033", "yoyogi": "w1452614349", "yoyogi_any": "国立代々木競技場", "meiji": "w469908925", "s109": "w55895868",
