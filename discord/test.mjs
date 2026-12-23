@@ -48,7 +48,6 @@ for (const cat of CATEGORIES) {
       everyoneId: '100',
       founderId: '200',
       stewardsId: '201',
-      supporterId: '202',
       botId: '300',
     });
     if (ch.access === 'community') assert.equal(ow.length, 0);

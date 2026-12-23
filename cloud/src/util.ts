@@ -10,19 +10,6 @@ export interface Env {
   VERIFIER_KEY?: string;
   /** HMAC-SHA256 admin webhook secret for manual Pro grants (wrangler secret put BILLING_SECRET) */
   BILLING_SECRET?: string;
-  /** Non-profit Patreon page URL (e.g. https://www.patreon.com/opengrid) — funds official ranked servers */
-  PATREON_URL?: string;
-  /** Patreon webhook secret for HMAC-MD5 X-Patreon-Signature verification (wrangler secret put PATREON_WEBHOOK_SECRET) */
-  PATREON_WEBHOOK_SECRET?: string;
-  /** Optional Patreon OAuth2 credentials for 1-click "Connect Patreon" in-game */
-  PATREON_CLIENT_ID?: string;
-  PATREON_CLIENT_SECRET?: string;
-  PATREON_CAMPAIGN_ID?: string;
-  /** Minimum monthly pledge in USD cents for OpenGrid Pro (default 500 = $5) and Team Pro (default 1000 = $10) */
-  PATREON_PRO_CENTS?: string;
-  PATREON_TEAM_CENTS?: string;
-  /** "1" brings the 7-day-trial + Supporter Pass paywall back for ranked features; anything else (default) keeps them free */
-  REQUIRE_SUPPORTER_PASS?: string;
   /** Optional 1-click OAuth2 sign-in providers (buttons auto-hide in UI until secrets are configured) */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -63,7 +50,7 @@ export function cors(r: Response, env: Env) {
   if (r.status === 101) return r;   // WebSocket upgrade: headers are immutable
   const h = new Headers(r.headers);
   h.set('access-control-allow-origin', env.ALLOWED_ORIGINS === '*' || !env.ALLOWED_ORIGINS ? '*' : env.ALLOWED_ORIGINS.split(',')[0]);
-  h.set('access-control-allow-headers', 'content-type, authorization, x-opengrid-signature, x-patreon-signature, x-patreon-event');
+  h.set('access-control-allow-headers', 'content-type, authorization, x-opengrid-signature');
   h.set('access-control-allow-methods', 'GET, POST, OPTIONS');
   h.set('cross-origin-resource-policy', 'cross-origin');
   return new Response(r.body, { status: r.status, headers: h });
@@ -122,7 +109,6 @@ export const profileOf = (a: AccountRow) => {
     subTier,
     subExpiresAt,
     subActive: isSubscriptionActive(subTier, subExpiresAt),
-    patreonLinked: Boolean(a.billing_customer_id?.startsWith('patreon:')),
     dr,
     drRd: Math.round((a.dr_rd ?? 180) * 10) / 10,
     drGrade: driverGradeOf(dr),

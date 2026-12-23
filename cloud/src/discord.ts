@@ -11,7 +11,6 @@ const DISCORD_API = 'https://discord.com/api/v10';
 const LINKS = {
   invite: 'https://discord.gg/RhKdTvAdf',
   cloudApi: 'https://opengrid.opengrid-racing.workers.dev',
-  patreon: 'https://www.patreon.com/Open_Grid',
   github: 'https://github.com/Konstantinos-Chatzistavrou/Open-Grid',
 };
 
@@ -561,7 +560,6 @@ async function handleSlashCommand(ix: DiscordInteraction, env: Env): Promise<Res
             { name: 'Discord Invite', value: LINKS.invite, inline: false },
             { name: 'GitHub Source', value: LINKS.github, inline: false },
             { name: 'Cloud Network API', value: `${LINKS.cloudApi}/v1`, inline: false },
-            { name: 'Patreon (Optional Supporter Role)', value: LINKS.patreon, inline: false },
           ],
         },
       ],

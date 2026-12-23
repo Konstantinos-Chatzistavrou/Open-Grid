@@ -10,17 +10,16 @@ Zero paywalled third-party bots required — uses **Discord's native AutoMod** +
 
 Safe to re-run at any time — existing roles, channels (including `#general`), AutoMod rules, and pinned panels are synced in-place without duplicates.
 
-### 1. Roles (18 roles)
+### 1. Roles (17 roles)
 - **Staff:** `Founder / Maintainer`, `Stewards & Mods`
-- **Community & Recognition:** `Patreon Supporter` (unlocks `#supporter-lounge` & `#supporter-polls`), `Content Creator`, `Modder / Track Builder`, `Verified Driver`
+- **Community & Recognition:** `Content Creator`, `Modder / Track Builder`, `Verified Driver`
 - **License Ladder (`R → PRO`):** `PRO License`, `A License`, `B License`, `C License`, `D License`, `Rookie License`
 - **Opt-In Ping Roles (clickable buttons in `#roles-and-links`):** `Race Splits Ping`, `Car Meets & Cruise`, `Hotlap Challenges`, `LFG / P2P Lobbies`, `Dev Updates`, `Modding & Liveries`
 
-### 2. Server Layout (7 categories, 25 text + 5 voice channels)
+### 2. Server Layout (6 categories, 23 text + 5 voice channels)
 - **`🏁 START HERE`** — `#welcome` (pinned Welcome + `✅ Verify Driver` button), `#rules` (pinned Racing & 0x Victim Shield rules), `#announcements`, `#dev-updates`, `#roles-and-links` (pinned interactive role-picker buttons)
 - **`💬 COMMUNITY`** — `#general`, `#car-meets-and-garages`, `#livery-and-media`, `#radio-and-music`, `#off-topic`
 - **`🏎️ RACING & ONLINE`** — `#lfg-and-lobbies`, `#sof-splits-schedule`, `#hotlap-leaderboards`, `#championships-and-teams`, `#steward-reports`
-- **`⭐ SUPPORTERS`** *(Patreon Supporter + Staff)* — `#supporter-lounge`, `#supporter-polls`
 - **`🛠️ DEVELOPMENT & SUPPORT`** — `#help-and-setup`, `#bug-reports`, `#feature-suggestions`, `#modding-and-tracks`, `#open-source-dev`
 - **`🎙️ VOICE & PADDOCK`** — `Paddock Lounge`, `Split Lobby 1`, `Split Lobby 2`, `Street Cruise & Cop Chase`, `Garage Hangout`
 - **`🛡️ STAFF`** *(Founder & Stewards only)* — `#staff-chat`, `#mod-logs`, `#server-alerts`
@@ -41,7 +40,7 @@ Safe to re-run at any time — existing roles, channels (including `#general`), 
 | `/radio` | All 5 copyright-free Open Grid in-game radio stations & 15 tracks |
 | `/lobby <mode> <code> [track] [notes]` | Posts a P2P Lobby / Car Meet / Cop Chase invite with a live **Join / Leave RSVP** button |
 | `/report <driver> <incident> [replay]` | Files a formatted Steward Incident Report in `#steward-reports` + `#mod-logs` |
-| `/poll <question> <options>` | Interactive live-tally button voting poll (great for `#supporter-polls`) |
+| `/poll <question> <options>` | Interactive live-tally button voting poll |
 | `/license <tier>` | Updates your Open Grid License Class role (`R`, `D`, `C`, `B`, `A`) |
 | `/links` | Official Open Grid links card |
 | `/mod timeout \| kick \| clear` | Steward moderation tools with automatic `#mod-logs` audit trail |
@@ -92,5 +91,3 @@ Then set **Interactions Endpoint URL** in Discord Developer Portal → General I
 1. **GitHub Commits & Releases → `#dev-updates`**
    - In `#dev-updates` → **Edit Channel → Integrations → Webhooks → New Webhook** → copy URL.
    - In your GitHub repo → **Settings → Webhooks → Add webhook** → paste `<webhook_url>/github`, Content type `application/json`, select **Pushes** & **Releases**.
-2. **Patreon Supporter Role Sync → `Patreon Supporter`**
-   - In your [Patreon Creator Dashboard](https://www.patreon.com/Open_Grid) → **Settings → Apps → Discord** → connect the **Open Grid** server and map your supporter tier to the `Patreon Supporter` role. Supporters will automatically unlock `#supporter-lounge` and `#supporter-polls`!

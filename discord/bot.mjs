@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Open Grid Community Discord Bot (discord.js v14)
 // Connects live Open Grid Cloud API (SOF splits, hotlaps, championships, leagues)
-// with interactive roles, P2P lobby RSVPs, community/supporter polls, steward
+// with interactive roles, P2P lobby RSVPs, community polls, steward
 // reports, welcome greetings, and moderation logging.
 
 import {
@@ -374,7 +374,6 @@ async function handleLinks(interaction) {
       { name: 'Discord Invite', value: OPEN_GRID_LINKS.invite, inline: false },
       { name: 'GitHub Source', value: OPEN_GRID_LINKS.github, inline: false },
       { name: 'Cloud Network API', value: `${CLOUD_API}/v1`, inline: false },
-      { name: 'Patreon (Optional Supporter Role)', value: OPEN_GRID_LINKS.patreon, inline: false },
     );
   await interaction.reply({ embeds: [embed] });
 }

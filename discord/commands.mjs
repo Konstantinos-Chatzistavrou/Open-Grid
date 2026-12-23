@@ -135,7 +135,7 @@ export const SLASH_COMMANDS = [
   },
   {
     name: 'poll',
-    description: 'Create an interactive button voting poll for the community or supporters',
+    description: 'Create an interactive button voting poll for the community',
     options: [
       {
         name: 'question',
@@ -172,7 +172,7 @@ export const SLASH_COMMANDS = [
   },
   {
     name: 'links',
-    description: 'Get official Open Grid links (Cloud API, GitHub, Patreon, Discord invite)',
+    description: 'Get official Open Grid links (Cloud API, GitHub, Discord invite)',
   },
   {
     name: 'mod',
