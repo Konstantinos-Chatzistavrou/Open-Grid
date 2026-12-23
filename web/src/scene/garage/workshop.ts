@@ -2,14 +2,14 @@
 // 1. Heavy-duty Asymmetric 2-Post Hydraulic Car Lift framing the hero bay (raises the car smoothly for
 //    damage repairs, oil changes, scheduled services, or manual undercarriage inspection).
 // 2. Rolling 2-Ton Hydraulic Shop Engine Crane ("cherry picker") with extending jib, chrome hydraulic ram,
-//    load leveler chain, 11 distinct 3D engine architectures (matching every SwapId in nightRunners.ts),
+//    load leveler chain, 11 distinct 3D engine architectures (matching every SwapId in streetTuning.ts),
 //    and a realistic 7-stage engine swap choreography:
 //      open hood -> roll empty crane in -> hook & pull old engine out -> swap at side bay ->
 //      roll new engine in -> drop into bay & fire up -> retract crane & close hood.
 import * as THREE from 'three/webgpu';
 import { loadGLTF } from '../loaders';
 import { pubUrl } from '../../assetBase';
-import type { SwapId } from '../../nightRunners';
+import type { SwapId } from '../../streetTuning';
 
 const LIFT_MAX_M = 1.28;
 const POST_X = 2.48;

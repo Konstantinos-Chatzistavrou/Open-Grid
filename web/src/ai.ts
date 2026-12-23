@@ -1086,6 +1086,13 @@ export class AiTraffic {
 
       if (c.defendHoldT > 0) {
         desiredLat = c.defendLat;
+      } else if (leadBlocker && leadBlockerDs > 3 && leadBlockerDs < 22 && Math.abs(this.lane.signedCurv(c.s, 14, 52)) > 0.0055) {
+        // PR-P27 Over-Under Switchback: if defender blocks the inside approaching a corner, swing wide for stronger apex exit
+        const kTurn = this.lane.signedCurv(c.s, 14, 52);
+        const insideSign = Math.sign(kTurn);
+        if (leadBlocker.lat * insideSign > 0.55) {
+          desiredLat = -insideSign * Math.min(2.5, (insideSign > 0 ? room.left : room.right) - 0.8);
+        }
       } else if (draftTarget && draftDs > 12 && !leadBlocker) {
         // Tuck cleanly into the slipstream on a straight before pulling out to pass
         desiredLat = draftTarget.lat;
@@ -1284,6 +1291,16 @@ export class AiTraffic {
         }
         if (c.mistakeTimer > 0) {
           targetSpeed *= 0.94;
+        }
+        // PR-P27 Lap-1 Turn-1 Funnel Caution: smooth braking margin in dense packs during opening 12 s to eliminate T1 pileups
+        if (this.simTime < 12.0 && this.lane.curv[laneIdx] > 0.006 && c.v > 14) {
+          let closePack = 0;
+          for (let k = 0; k < this.cars.length; k++) {
+            if (k === carIdx) continue;
+            const oc = this.cars[k];
+            if (!oc.wrecked && Math.abs(this.arcDelta(c.s, oc.s)) < 18) closePack++;
+          }
+          if (closePack >= 2) targetSpeed *= 0.91;
         }
       }
 

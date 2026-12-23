@@ -386,15 +386,37 @@ AIOutput NeuralDriver::update(const ChassisState& chassis, const VehicleOutput& 
 }
 
 // =================================================================================================
-// Open-Grid Neural Sophy v2 (26 -> 48 -> 32 -> 3)
+// Open-Grid Apex Neural Driver v2 (26 -> 48 -> 32 -> 3)
 // =================================================================================================
 
-NeuralSophyPolicy NeuralSophyPolicy::from_base_policy(const NeuralPolicy& base) noexcept {
-    SophyWeights w{};
+std::array<double, kApexParamCount> ApexWeights::to_flat() const noexcept {
+    std::array<double, kApexParamCount> flat{};
+    std::size_t off = 0;
+    std::copy(w1.begin(), w1.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += w1.size();
+    std::copy(b1.begin(), b1.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += b1.size();
+    std::copy(w2.begin(), w2.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += w2.size();
+    std::copy(b2.begin(), b2.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += b2.size();
+    std::copy(w3.begin(), w3.end(), flat.begin() + static_cast<std::ptrdiff_t>(off)); off += w3.size();
+    std::copy(b3.begin(), b3.end(), flat.begin() + static_cast<std::ptrdiff_t>(off));
+    return flat;
+}
+
+void ApexWeights::from_flat(const std::array<double, kApexParamCount>& flat) noexcept {
+    std::size_t off = 0;
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), w1.size(), w1.begin()); off += w1.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), b1.size(), b1.begin()); off += b1.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), w2.size(), w2.begin()); off += w2.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), b2.size(), b2.begin()); off += b2.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), w3.size(), w3.begin()); off += w3.size();
+    std::copy_n(flat.begin() + static_cast<std::ptrdiff_t>(off), b3.size(), b3.begin());
+}
+
+NeuralApexPolicy NeuralApexPolicy::from_base_policy(const NeuralPolicy& base) noexcept {
+    ApexWeights w{};
     const auto& bw = base.weights();
-    for (int i = 0; i < kSophyHidden1; ++i) {
+    for (int i = 0; i < kApexHidden1; ++i) {
         for (int j = 0; j < kNeuralObsDim; ++j) {
-            w.w1[static_cast<std::size_t>(i * kSophyObsDim + j)] =
+            w.w1[static_cast<std::size_t>(i * kApexObsDim + j)] =
                 bw.w1[static_cast<std::size_t>(i * kNeuralObsDim + j)];
         }
     }
@@ -404,10 +426,10 @@ NeuralSophyPolicy NeuralSophyPolicy::from_base_policy(const NeuralPolicy& base) 
     w.w3 = bw.w3;
     w.b3 = bw.b3;
     w.meta = bw.meta;
-    return NeuralSophyPolicy(w);
+    return NeuralApexPolicy(w);
 }
 
-bool NeuralSophyPolicy::load_file(const std::string& path) {
+bool NeuralApexPolicy::load_file(const std::string& path) {
     std::ifstream ifs(path);
     if (!ifs) return false;
     std::ostringstream oss;
@@ -415,7 +437,7 @@ bool NeuralSophyPolicy::load_file(const std::string& path) {
     return parse_json(oss.str());
 }
 
-bool NeuralSophyPolicy::parse_json(const std::string& json_text) {
+bool NeuralApexPolicy::parse_json(const std::string& json_text) {
     try {
         const nlohmann::json j = nlohmann::json::parse(json_text);
         if (!j.is_object()) return false;
@@ -427,14 +449,14 @@ bool NeuralSophyPolicy::parse_json(const std::string& json_text) {
                 *this = from_base_policy(base);
                 return true;
             }
-            if (in_dim != kSophyObsDim ||
-                j["arch"][1].get<int>() != kSophyHidden1 ||
-                j["arch"][2].get<int>() != kSophyHidden2 ||
-                j["arch"][3].get<int>() != kSophyActDim) {
+            if (in_dim != kApexObsDim ||
+                j["arch"][1].get<int>() != kApexHidden1 ||
+                j["arch"][2].get<int>() != kApexHidden2 ||
+                j["arch"][3].get<int>() != kApexActDim) {
                 return false;
             }
         }
-        SophyWeights parsed{};
+        ApexWeights parsed{};
         if (!detail_neural::read_array_exact(j, "w1", parsed.w1)) return false;
         if (!detail_neural::read_array_exact(j, "b1", parsed.b1)) return false;
         if (!detail_neural::read_array_exact(j, "w2", parsed.w2)) return false;
@@ -460,14 +482,14 @@ bool NeuralSophyPolicy::parse_json(const std::string& json_text) {
     }
 }
 
-std::string NeuralSophyPolicy::to_json() const {
+std::string NeuralApexPolicy::to_json() const {
     std::ostringstream oss;
     oss << std::setprecision(6);
     oss << '{';
-    oss << "\"schema\":\"open-grid-neural-sophy/2\",";
-    oss << "\"name\":\"Open Grid Neural Sophy v2\",";
+    oss << "\"schema\":\"open-grid-apex-ai/2\",";
+    oss << "\"name\":\"Open Grid Apex Neural Driver v2\",";
     oss << "\"license\":\"Apache-2.0\",";
-    oss << "\"arch\":[" << kSophyObsDim << ',' << kSophyHidden1 << ',' << kSophyHidden2 << ',' << kSophyActDim << "],";
+    oss << "\"arch\":[" << kApexObsDim << ',' << kApexHidden1 << ',' << kApexHidden2 << ',' << kApexActDim << "],";
     oss << "\"activations\":[\"tanh\",\"tanh\",\"tanh_sig_sig\"],";
     oss << "\"training\":{"
         << "\"bc_epochs\":" << weights_.meta.bc_epochs << ','
@@ -489,40 +511,40 @@ std::string NeuralSophyPolicy::to_json() const {
     return oss.str();
 }
 
-bool NeuralSophyPolicy::save_file(const std::string& path) const {
+bool NeuralApexPolicy::save_file(const std::string& path) const {
     std::ofstream ofs(path);
     if (!ofs) return false;
     ofs << to_json();
     return ofs.good();
 }
 
-void NeuralSophyPolicy::infer(const SophyObs& obs, NeuralAction& out) const noexcept {
-    std::array<double, kSophyHidden1> h1{};
-    std::array<double, kSophyHidden2> h2{};
+void NeuralApexPolicy::infer(const ApexObs& obs, NeuralAction& out) const noexcept {
+    std::array<double, kApexHidden1> h1{};
+    std::array<double, kApexHidden2> h2{};
 
-    for (int i = 0; i < kSophyHidden1; ++i) {
+    for (int i = 0; i < kApexHidden1; ++i) {
         double acc = weights_.b1[static_cast<std::size_t>(i)];
-        const std::size_t row = static_cast<std::size_t>(i * kSophyObsDim);
-        for (int j = 0; j < kSophyObsDim; ++j) {
+        const std::size_t row = static_cast<std::size_t>(i * kApexObsDim);
+        for (int j = 0; j < kApexObsDim; ++j) {
             acc += weights_.w1[row + static_cast<std::size_t>(j)] * obs[static_cast<std::size_t>(j)];
         }
         h1[static_cast<std::size_t>(i)] = std::tanh(acc);
     }
 
-    for (int i = 0; i < kSophyHidden2; ++i) {
+    for (int i = 0; i < kApexHidden2; ++i) {
         double acc = weights_.b2[static_cast<std::size_t>(i)];
-        const std::size_t row = static_cast<std::size_t>(i * kSophyHidden1);
-        for (int j = 0; j < kSophyHidden1; ++j) {
+        const std::size_t row = static_cast<std::size_t>(i * kApexHidden1);
+        for (int j = 0; j < kApexHidden1; ++j) {
             acc += weights_.w2[row + static_cast<std::size_t>(j)] * h1[static_cast<std::size_t>(j)];
         }
         h2[static_cast<std::size_t>(i)] = std::tanh(acc);
     }
 
-    double z3[kSophyActDim]{};
-    for (int i = 0; i < kSophyActDim; ++i) {
+    double z3[kApexActDim]{};
+    for (int i = 0; i < kApexActDim; ++i) {
         double acc = weights_.b3[static_cast<std::size_t>(i)];
-        const std::size_t row = static_cast<std::size_t>(i * kSophyHidden2);
-        for (int j = 0; j < kSophyHidden2; ++j) {
+        const std::size_t row = static_cast<std::size_t>(i * kApexHidden2);
+        for (int j = 0; j < kApexHidden2; ++j) {
             acc += weights_.w3[row + static_cast<std::size_t>(j)] * h2[static_cast<std::size_t>(j)];
         }
         z3[i] = acc;
@@ -533,14 +555,14 @@ void NeuralSophyPolicy::infer(const SophyObs& obs, NeuralAction& out) const noex
     out.brake = 0.5 + 0.5 * std::tanh(z3[2]);
 }
 
-NeuralAction NeuralSophyPolicy::infer(const SophyObs& obs) const noexcept {
+NeuralAction NeuralApexPolicy::infer(const ApexObs& obs) const noexcept {
     NeuralAction act{};
     infer(obs, act);
     return act;
 }
 
-SophyObs NeuralSophyPolicy::mirror_obs(const SophyObs& obs) noexcept {
-    SophyObs m = obs;
+ApexObs NeuralApexPolicy::mirror_obs(const ApexObs& obs) noexcept {
+    ApexObs m = obs;
     // Base 14 signed / L-R symmetric features
     m[1] = -obs[1];
     m[2] = -obs[2];
@@ -567,11 +589,11 @@ SophyObs NeuralSophyPolicy::mirror_obs(const SophyObs& obs) noexcept {
     return m;
 }
 
-NeuralAction NeuralSophyPolicy::mirror_action(const NeuralAction& act) noexcept {
+NeuralAction NeuralApexPolicy::mirror_action(const NeuralAction& act) noexcept {
     return {-act.steer, act.throttle, act.brake};
 }
 
-SophyObs NeuralSophyDriver::extract_observation(const CarConfig& cfg, const Route& route, const RacingLine& line,
+ApexObs NeuralApexDriver::extract_observation(const CarConfig& cfg, const Route& route, const RacingLine& line,
                                                 const std::vector<double>& vprof,
                                                 const ChassisState& chassis, const VehicleOutput& last,
                                                 const std::vector<OtherCar>& others,
@@ -584,7 +606,7 @@ SophyObs NeuralSophyDriver::extract_observation(const CarConfig& cfg, const Rout
     if (out_proj != nullptr) *out_proj = pr;
     if (out_v_ref != nullptr) *out_v_ref = v_ref;
 
-    SophyObs obs{};
+    ApexObs obs{};
     for (int i = 0; i < kNeuralObsDim; ++i) obs[static_cast<std::size_t>(i)] = base[static_cast<std::size_t>(i)];
 
     const Vec3 fwd = chassis.orientation.rotate({1.0, 0.0, 0.0});
@@ -643,11 +665,11 @@ SophyObs NeuralSophyDriver::extract_observation(const CarConfig& cfg, const Rout
     return obs;
 }
 
-double NeuralSophyDriver::train_behavior_cloning(NeuralSophyPolicy& policy, const std::vector<SophyBCSample>& samples,
+double NeuralApexDriver::train_behavior_cloning(NeuralApexPolicy& policy, const std::vector<ApexBCSample>& samples,
                                                  int epochs, double lr) {
     if (samples.empty() || epochs <= 0) return 0.0;
     const bool needs_init = !policy.is_loaded();
-    SophyWeights& w = policy.mutable_weights();
+    ApexWeights& w = policy.mutable_weights();
     double w3_norm = 0.0;
     for (double v : w.w3) w3_norm += std::abs(v);
     if (needs_init || w3_norm < 1e-9) {
@@ -658,32 +680,32 @@ double NeuralSophyDriver::train_behavior_cloning(NeuralSophyPolicy& policy, cons
             const double frac = u - std::floor(u);
             return (2.0 * frac - 1.0) * scale * 0.5;
         };
-        for (std::size_t i = 0; i < w.w1.size(); ++i) w.w1[i] = xavier(i, kSophyObsDim, kSophyHidden1);
-        for (std::size_t i = 0; i < w.w2.size(); ++i) w.w2[i] = xavier(i + 2000, kSophyHidden1, kSophyHidden2);
-        for (std::size_t i = 0; i < w.w3.size(); ++i) w.w3[i] = xavier(i + 5000, kSophyHidden2, kSophyActDim);
+        for (std::size_t i = 0; i < w.w1.size(); ++i) w.w1[i] = xavier(i, kApexObsDim, kApexHidden1);
+        for (std::size_t i = 0; i < w.w2.size(); ++i) w.w2[i] = xavier(i + 2000, kApexHidden1, kApexHidden2);
+        for (std::size_t i = 0; i < w.w3.size(); ++i) w.w3[i] = xavier(i + 5000, kApexHidden2, kApexActDim);
     }
     double mse = 0.0;
 
-    auto step_one = [&](const SophyObs& x, const NeuralAction& y_true) {
-        std::array<double, kSophyHidden1> h1{};
-        std::array<double, kSophyHidden2> h2{};
-        for (int i = 0; i < kSophyHidden1; ++i) {
+    auto step_one = [&](const ApexObs& x, const NeuralAction& y_true) {
+        std::array<double, kApexHidden1> h1{};
+        std::array<double, kApexHidden2> h2{};
+        for (int i = 0; i < kApexHidden1; ++i) {
             double acc = w.b1[static_cast<std::size_t>(i)];
-            const std::size_t row = static_cast<std::size_t>(i * kSophyObsDim);
-            for (int j = 0; j < kSophyObsDim; ++j) acc += w.w1[row + static_cast<std::size_t>(j)] * x[static_cast<std::size_t>(j)];
+            const std::size_t row = static_cast<std::size_t>(i * kApexObsDim);
+            for (int j = 0; j < kApexObsDim; ++j) acc += w.w1[row + static_cast<std::size_t>(j)] * x[static_cast<std::size_t>(j)];
             h1[static_cast<std::size_t>(i)] = std::tanh(acc);
         }
-        for (int i = 0; i < kSophyHidden2; ++i) {
+        for (int i = 0; i < kApexHidden2; ++i) {
             double acc = w.b2[static_cast<std::size_t>(i)];
-            const std::size_t row = static_cast<std::size_t>(i * kSophyHidden1);
-            for (int j = 0; j < kSophyHidden1; ++j) acc += w.w2[row + static_cast<std::size_t>(j)] * h1[static_cast<std::size_t>(j)];
+            const std::size_t row = static_cast<std::size_t>(i * kApexHidden1);
+            for (int j = 0; j < kApexHidden1; ++j) acc += w.w2[row + static_cast<std::size_t>(j)] * h1[static_cast<std::size_t>(j)];
             h2[static_cast<std::size_t>(i)] = std::tanh(acc);
         }
-        double z3[kSophyActDim]{};
-        for (int i = 0; i < kSophyActDim; ++i) {
+        double z3[kApexActDim]{};
+        for (int i = 0; i < kApexActDim; ++i) {
             double acc = w.b3[static_cast<std::size_t>(i)];
-            const std::size_t row = static_cast<std::size_t>(i * kSophyHidden2);
-            for (int j = 0; j < kSophyHidden2; ++j) acc += w.w3[row + static_cast<std::size_t>(j)] * h2[static_cast<std::size_t>(j)];
+            const std::size_t row = static_cast<std::size_t>(i * kApexHidden2);
+            for (int j = 0; j < kApexHidden2; ++j) acc += w.w3[row + static_cast<std::size_t>(j)] * h2[static_cast<std::size_t>(j)];
             z3[i] = acc;
         }
         const double t0 = std::tanh(z3[0]);
@@ -702,30 +724,30 @@ double NeuralSophyDriver::train_behavior_cloning(NeuralSophyPolicy& policy, cons
             e2 * 0.5 * (1.0 - t2 * t2),
         };
 
-        std::array<double, kSophyHidden2> dh2{};
-        for (int i = 0; i < kSophyActDim; ++i) {
-            const std::size_t row = static_cast<std::size_t>(i * kSophyHidden2);
+        std::array<double, kApexHidden2> dh2{};
+        for (int i = 0; i < kApexActDim; ++i) {
+            const std::size_t row = static_cast<std::size_t>(i * kApexHidden2);
             w.b3[static_cast<std::size_t>(i)] -= lr * dz3[i];
-            for (int j = 0; j < kSophyHidden2; ++j) {
+            for (int j = 0; j < kApexHidden2; ++j) {
                 dh2[static_cast<std::size_t>(j)] += w.w3[row + static_cast<std::size_t>(j)] * dz3[i];
                 w.w3[row + static_cast<std::size_t>(j)] -= lr * dz3[i] * h2[static_cast<std::size_t>(j)];
             }
         }
-        std::array<double, kSophyHidden1> dh1{};
-        for (int i = 0; i < kSophyHidden2; ++i) {
+        std::array<double, kApexHidden1> dh1{};
+        for (int i = 0; i < kApexHidden2; ++i) {
             const double dz2 = dh2[static_cast<std::size_t>(i)] * (1.0 - h2[static_cast<std::size_t>(i)] * h2[static_cast<std::size_t>(i)]);
-            const std::size_t row = static_cast<std::size_t>(i * kSophyHidden1);
+            const std::size_t row = static_cast<std::size_t>(i * kApexHidden1);
             w.b2[static_cast<std::size_t>(i)] -= lr * dz2;
-            for (int j = 0; j < kSophyHidden1; ++j) {
+            for (int j = 0; j < kApexHidden1; ++j) {
                 dh1[static_cast<std::size_t>(j)] += w.w2[row + static_cast<std::size_t>(j)] * dz2;
                 w.w2[row + static_cast<std::size_t>(j)] -= lr * dz2 * h1[static_cast<std::size_t>(j)];
             }
         }
-        for (int i = 0; i < kSophyHidden1; ++i) {
+        for (int i = 0; i < kApexHidden1; ++i) {
             const double dz1 = dh1[static_cast<std::size_t>(i)] * (1.0 - h1[static_cast<std::size_t>(i)] * h1[static_cast<std::size_t>(i)]);
-            const std::size_t row = static_cast<std::size_t>(i * kSophyObsDim);
+            const std::size_t row = static_cast<std::size_t>(i * kApexObsDim);
             w.b1[static_cast<std::size_t>(i)] -= lr * dz1;
-            for (int j = 0; j < kSophyObsDim; ++j) {
+            for (int j = 0; j < kApexObsDim; ++j) {
                 w.w1[row + static_cast<std::size_t>(j)] -= lr * dz1 * x[static_cast<std::size_t>(j)];
             }
         }
@@ -733,9 +755,9 @@ double NeuralSophyDriver::train_behavior_cloning(NeuralSophyPolicy& policy, cons
 
     for (int ep = 0; ep < epochs; ++ep) {
         mse = 0.0;
-        for (const SophyBCSample& s : samples) {
+        for (const ApexBCSample& s : samples) {
             step_one(s.obs, s.target);
-            step_one(NeuralSophyPolicy::mirror_obs(s.obs), NeuralSophyPolicy::mirror_action(s.target));
+            step_one(NeuralApexPolicy::mirror_obs(s.obs), NeuralApexPolicy::mirror_action(s.target));
         }
         mse /= static_cast<double>(samples.size() * 2);
     }
@@ -745,16 +767,16 @@ double NeuralSophyDriver::train_behavior_cloning(NeuralSophyPolicy& policy, cons
     return mse;
 }
 
-NeuralSophyDriver::NeuralSophyDriver(const CarConfig& cfg, const Route& route, const NeuralSophyPolicy& policy, double skill)
+NeuralApexDriver::NeuralApexDriver(const CarConfig& cfg, const Route& route, const NeuralApexPolicy& policy, double skill)
     : cfg_(cfg), route_(route), policy_(policy), line_(route) {
     vprof_ = NeuralDriver::build_speed_profile(cfg_, route_, line_, skill);
 }
 
-double NeuralSophyDriver::speed_profile(double s) const {
+double NeuralApexDriver::speed_profile(double s) const {
     return NeuralDriver::sample_speed_profile(route_, vprof_, s);
 }
 
-AIOutput NeuralSophyDriver::update(const ChassisState& chassis, const VehicleOutput& last,
+AIOutput NeuralApexDriver::update(const ChassisState& chassis, const VehicleOutput& last,
                                    const std::vector<OtherCar>& others, double dt, double road_wetness_mm) {
     (void)dt;
     Route::Projection pr{};
@@ -771,6 +793,110 @@ AIOutput NeuralSophyDriver::update(const ChassisState& chassis, const VehicleOut
     out.raw.steer = clamp(last_action.steer, -1.0, 1.0);
     out.raw.throttle = clamp(last_action.throttle, 0.0, 1.0);
     out.raw.brake = clamp(last_action.brake, 0.0, 1.0);
+    return out;
+}
+
+// =================================================================================================
+// Hybrid CBF-Shielded Apex Neural Driver Driver
+// =================================================================================================
+
+HybridApexDriver::HybridApexDriver(const CarConfig& cfg, const Route& route,
+                                     const NeuralApexPolicy& policy, double skill)
+    : cfg_(cfg), route_(route), driver_(cfg, route, policy, skill) {}
+
+AIOutput HybridApexDriver::update(const ChassisState& chassis, const VehicleOutput& last,
+                                   const std::vector<OtherCar>& others, double dt,
+                                   double road_wetness_mm,
+                                   const FlagAndDamageDirective* flag_dir) {
+    AIOutput out = driver_.update(chassis, last, others, dt, road_wetness_mm);
+    shield_intervention_01 = 0.0;
+    collision_shield_active = false;
+    boundary_shield_active = false;
+    spin_shield_active = false;
+
+    const Vec3 fwd = chassis.orientation.rotate({1.0, 0.0, 0.0});
+    const double ego_v = std::max(0.0, dot(chassis.velocity, fwd));
+    const double lat = driver_.last_lateral;
+    const RouteSample here = route_.at(driver_.route_s);
+    const double lat_v = dot(chassis.velocity, route_.left(driver_.route_s));
+    const double lock = std::max(0.25, cfg_.front.max_steer_deg * kPi / 180.0);
+
+    // Barrier 1: Track-Boundary CBF (smooth restoring steer when approaching/crossing road edge outward)
+    const double left_margin = here.width_left - 1.15;
+    const double right_margin = here.width_right - 1.15;
+    if ((lat > left_margin && lat_v > -0.3) || (lat < -right_margin && lat_v < 0.3)) {
+        const double exc = (lat > left_margin) ? (lat - left_margin) : (-right_margin - lat);
+        const double blend = clamp(0.35 + 0.45 * exc, 0.35, 1.0);
+        const double push_steer = (lat > left_margin) ? -0.55 : 0.55;
+        out.raw.steer = clamp(out.raw.steer * (1.0 - blend) + push_steer * blend, -1.0, 1.0);
+        out.raw.throttle *= (1.0 - 0.55 * blend);
+        shield_intervention_01 = std::max(shield_intervention_01, blend);
+        boundary_shield_active = true;
+    }
+
+    // Barrier 2: Imminent Collision CBF (TTC < 0.90 s in our lane -> dodge into open side + brake)
+    double worst_ttc = 1e9;
+    double threat_dlat = 0.0;
+    for (const OtherCar& o : others) {
+        if (length(o.position - chassis.position) > 36.0) continue;
+        const Route::Projection op = route_.project(o.position);
+        const double ds = route_.delta(driver_.route_s, op.s);
+        if (ds <= 1.0 || ds > 28.0) continue;
+        const double dlat = op.lateral - lat;
+        if (std::abs(dlat) > 0.5 * (1.9 + o.width) + 0.45) continue;
+        const double ov = dot(o.velocity, route_.tangent(op.s));
+        const double closing = ego_v - ov;
+        if (closing > 1.5) {
+            const double gap = std::max(0.2, ds - 0.5 * (4.5 + o.length));
+            const double ttc = gap / closing;
+            if (ttc < worst_ttc) {
+                worst_ttc = ttc;
+                threat_dlat = dlat;
+            }
+        }
+    }
+    if (worst_ttc < 0.95) {
+        const double urgency = clamp((0.95 - worst_ttc) / 0.70, 0.25, 1.0);
+        // Dodge away from threat toward whichever side has more road room
+        const double room_l = here.width_left - lat;
+        const double room_r = here.width_right + lat;
+        double dodge_dir = (std::abs(threat_dlat) > 0.25) ? (threat_dlat > 0.0 ? -1.0 : 1.0)
+                                                          : (room_l >= room_r ? 1.0 : -1.0);
+        if ((dodge_dir > 0.0 && room_l < 1.8) || (dodge_dir < 0.0 && room_r < 1.8)) dodge_dir = -dodge_dir;
+        out.raw.steer = clamp(out.raw.steer * (1.0 - urgency) + dodge_dir * 0.55 * urgency, -1.0, 1.0);
+        out.raw.throttle *= (1.0 - urgency);
+        out.raw.brake = std::max(out.raw.brake, clamp(0.45 + 0.55 * urgency, 0.0, 1.0));
+        shield_intervention_01 = std::max(shield_intervention_01, urgency);
+        collision_shield_active = true;
+    }
+
+    // Barrier 3: Snap-Spin Recovery CBF (|sideslip| > 11.5 deg -> smooth physical countersteer + throttle lift)
+    if (std::abs(last.sideslip) > 0.20 && ego_v > 8.0) {
+        const double spin_u = clamp((std::abs(last.sideslip) - 0.20) / 0.16, 0.25, 1.0);
+        const double counter_steer = clamp((1.25 * last.sideslip) / lock, -1.0, 1.0);
+        out.raw.steer = clamp(out.raw.steer * (1.0 - spin_u) + counter_steer * spin_u, -1.0, 1.0);
+        out.raw.throttle *= (1.0 - 0.8 * spin_u);
+        shield_intervention_01 = std::max(shield_intervention_01, spin_u);
+        spin_shield_active = true;
+    }
+
+    // Barrier 4: FIA Flag / FCY Speed Cap & Blue-Flag Yield
+    if (flag_dir != nullptr) {
+        if (ego_v > flag_dir->speed_cap_mps) {
+            const double over = clamp((ego_v - flag_dir->speed_cap_mps) / 6.0, 0.2, 1.0);
+            out.raw.throttle = 0.0;
+            out.raw.brake = std::max(out.raw.brake, over);
+            shield_intervention_01 = std::max(shield_intervention_01, over);
+        }
+        if (flag_dir->blue_flag_yielding) {
+            out.raw.throttle *= flag_dir->throttle_scale;
+            const double lat_err = clamp(flag_dir->yield_lat_target_m - lat, -3.0, 3.0);
+            out.raw.steer = clamp(out.raw.steer * 0.5 + clamp(lat_err * 0.15, -0.4, 0.4), -1.0, 1.0);
+            shield_intervention_01 = std::max(shield_intervention_01, 0.35);
+        }
+    }
+
+    if (shield_intervention_01 > 0.05) ++shield_activations;
     return out;
 }
 

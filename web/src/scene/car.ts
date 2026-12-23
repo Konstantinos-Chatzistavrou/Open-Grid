@@ -1456,7 +1456,7 @@ export class CarVisual {
         w.caliper.quaternion.copy(this.qa);
         if (w.caliperRest) w.caliper.quaternion.multiply(w.caliperRest);
       }
-      // Thermal incandescent brake rotor glow fallback when external ForzaVfxController thermal integrator is not driving it
+      // Thermal incandescent brake rotor glow fallback when external VehicleVfxController thermal integrator is not driving it
       if (!this.externalBrakeGlow) {
         const bt = outValid ? (out[OUT.brakeTemp(i)] || 150) : 150;
         this.applyRotorTemp(w, bt);
