@@ -194,8 +194,9 @@ RS_VAL_TEST(validation_p25_pro_ai_v2_chaos) {
 
         std::printf("  [p25-apex26] mirrorErr=%.1e, bcMSE %.4f->%.4f, jsonOK=%d, infer=%.2f us\n",
                     mirror_err, mse_1, mse_end, parsed_ok ? 1 : 0, us_per_infer);
-        check("26-dim Apex Neural Driver v2 has exact mirror symmetry, trains cleanly, round-trips JSON, and runs < 50 us",
-              mirror_err < 1e-12 && mse_end < mse_1 && parsed_ok && us_per_infer < 50.0);
+        check("26-dim Apex Neural Driver v2 has exact mirror symmetry, trains cleanly and round-trips JSON",
+              mirror_err < 1e-12 && mse_end < mse_1 && parsed_ok);
+        check_timing("Apex Neural Driver v2 inference latency", us_per_infer, 0.0, 50.0, "us");
     }
 
     // --- 4. Coordinated 4-Unit Tactical Police Squad (Heat 5) + Honest Rotor/Tyre Thermal Fade ---
