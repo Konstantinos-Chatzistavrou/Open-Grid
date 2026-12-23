@@ -270,6 +270,15 @@ export function hash2(x: number, y: number, salt: number): number {
 /**
  * Instanced near-field 3D photogrammetry architectural facades & urban clutter attached to streamed OSM tiles.
  */
+/** Where a street detail really belongs; a kind not listed here is everywhere. */
+const AMERICAN = ['nyc', 'chicago', 'sanfrancisco', 'losangeles', 'miami', 'toronto'], EUROPE = ['paris', 'berlin', 'madrid', 'barcelona', 'lisbon'];
+const ONLY_IN: Record<string, string[]> = {
+  fireEscape: ['nyc', 'chicago', 'sanfrancisco'], fireEscapeBottom: ['nyc', 'chicago', 'sanfrancisco'], waterTower: ['nyc', 'chicago'],
+  aircon: [...AMERICAN, 'tokyo', 'seoul', 'singapore', 'madrid', 'barcelona', 'lisbon', 'crete'], barrier: AMERICAN, fence: AMERICAN, coveredCar: AMERICAN, gasStation: [...AMERICAN, 'crete'],
+  factoryGarage: ['nyc', 'chicago', 'toronto', 'london', 'melbourne', 'berlin'], factoryWindow: ['nyc', 'chicago', 'toronto', 'london', 'melbourne', 'berlin'],
+  facadeSkrivanova: EUROPE, facadeStankova: EUROPE, tokyoVending: ['tokyo', 'seoul'], londonPhoneBox: ['london'],
+};
+
 export class HiFiStreetDressing {
   readonly root = new THREE.Group();
   private corePools: Record<string, MultiInstancePool> = {};
@@ -321,17 +330,17 @@ export class HiFiStreetDressing {
   }
 
   private initCore(tpl: CoreTemplates) {
-    if (tpl.hydrant?.parts[0] && this.upgradeTargets.hydrant) {
+    if (this.cityId === 'nyc' && tpl.hydrant?.parts[0] && this.upgradeTargets.hydrant) {
       this.upgradeTargets.hydrant.geometry = tpl.hydrant.parts[0].geometry;
       this.upgradeTargets.hydrant.material = tpl.hydrant.parts[0].material;
     }
-    if (tpl.waste?.parts[0] && this.upgradeTargets.waste) {
+    if (this.cityId === 'nyc' && tpl.waste?.parts[0] && this.upgradeTargets.waste) {
       this.upgradeTargets.waste.geometry = tpl.waste.parts[0].geometry;
       this.upgradeTargets.waste.material = tpl.waste.parts[0].material;
     }
 
     const add = (name: string, m: BakedModel | null | undefined, cap: number) => {
-      if (!m) return;
+      if (!m || (ONLY_IN[name] && !ONLY_IN[name].includes(this.cityId))) return;
       this.corePools[name] = new MultiInstancePool(this.root, m, cap, `nyc_hifi_${name}`);
     };
     add('aircon', tpl.aircon, 2200);
@@ -367,7 +376,7 @@ export class HiFiStreetDressing {
     }
 
     const add = (name: string, m: BakedModel | null | undefined, cap: number) => {
-      if (!m) return;
+      if (!m || (ONLY_IN[name] && !ONLY_IN[name].includes(this.cityId))) return;
       this.extPools[name] = new MultiInstancePool(this.root, m, cap, `nyc_arch_${name}`);
     };
     add('aptDoor', tpl.aptDoor, 1400);
@@ -383,8 +392,8 @@ export class HiFiStreetDressing {
     add('ruralHouseA', tpl.ruralHouseA, 600);
     add('ruralHouseB', tpl.ruralHouseB, 600);
     add('gasStation', tpl.gasStation, 48);
-    if (this.cityId === 'tokyo' || this.cityId === 'seoul') add('tokyoVending', tpl.tokyoVending, 700);
-    if (this.cityId === 'london') add('londonPhoneBox', tpl.londonPhoneBox, 450);
+    add('tokyoVending', tpl.tokyoVending, 700);
+    add('londonPhoneBox', tpl.londonPhoneBox, 450);
 
     this.extReady = true;
     for (const [key, entry] of this.pendingTiles) this.populateExtended(key, entry.boxes, entry.z);

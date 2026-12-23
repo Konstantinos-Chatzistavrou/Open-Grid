@@ -9,5 +9,5 @@
   "shipped": [
     "web/public/assets/cars/v5/kronos_taurus_hero.glb"
   ],
-  "notes": "Licence verified 2026-11-22 from the official Sketchfab API (https://api.sketchfab.com/v3/models/d679af35b5694301a185c7454a700c73: license 'CC Attribution'); evidence archived in assets_source/licenses/downloaded_cars_2026-11-22/kronos_taurus.json. OEM badges/plates/wordmarks stripped, subtle ~2.5% GTA 6-style proportional restyle applied, 3D OpenGrid brand crests stamped, 4 axle-centered spinning wheels and unified clearcoat paint built via tools/pipeline/sketchfab_gta6_blender.py. Provenance caution: third-party Sketchfab upload; independent authorship by the uploader cannot be guaranteed."
+  "notes": "Licence verified 2026-11-22 from the official Sketchfab API (https://api.sketchfab.com/v3/models/d679af35b5694301a185c7454a700c73: license 'CC Attribution'); evidence archived in assets_source/licenses/downloaded_cars_2026-11-22/kronos_taurus.json. OEM badges/plates/wordmarks stripped, own shape: outline 11.2 % different from the source (measured, docs/car_distinctness.md), 3D OpenGrid brand crests stamped, 4 axle-centered spinning wheels and unified clearcoat paint built via tools/pipeline/sketchfab_gta6_blender.py. Provenance caution: third-party Sketchfab upload; independent authorship by the uploader cannot be guaranteed."
 }

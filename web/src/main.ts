@@ -27,6 +27,8 @@ import {
 import { GarageCarInteractController } from './scene/garage/carDoors';
 import { toAvatarGear } from './scene/garage/avatarCustomizer';
 import { createNavScreen } from './scene/navScreen';
+import { Cockpit } from './scene/cockpit/cockpit';
+import { cleanView, defaultView, type CockpitView } from './cabin-data';
 import { SHOW_PRESETS, ShowroomPost } from './showroomPost';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CoreCar, CoreRace, OUT, configureWeather, loadCore, stepWeather, type LapInfo, type RawInput } from './physics/core';
@@ -70,7 +72,7 @@ import { Menu, rank, type FpsCap, type Gfx, type Screen, type Standing } from '.
 import { applyMods, customOf, loadSelection, modsOf, paintOf, saveSelection, statsOf, type CatalogCar, type Mode } from './garage';
 import { cleanCustom } from './custom-data';
 import { frameStats, sceneTextureStats } from './stats';
-import { GRADE } from './fx/grade';
+import { GRADE, followSky } from './fx/grade';
 import { HEAT_MAX, Heat } from './heat';
 import { skinOf } from './scene/driver';
 import RAPIERLib from '@dimforge/rapier3d-compat';
@@ -92,6 +94,7 @@ import { updateGoldenWind } from './scene/goldenLine/materials';
 import { updateGoldenWater } from './scene/goldenLine/water';
 import { createGoldenBirds, type GoldenBirdsHandle } from './scene/goldenLine/birds';
 import { createGoldenGrass, type GoldenGrassHandle } from './scene/goldenLine/grass';
+import { setCityNight } from './scene/nyc/cityNight';
 import { CityLandmarks } from './scene/nyc/cityLandmarks';
 import { CityTraffic } from './cityTraffic';
 import { CityPeople } from './cityPeople';
@@ -472,6 +475,7 @@ async function main() {
   let specClass = false;
   let sanctionedMode = false;
   const timeOverrideParam = params.get('time');
+  let envMood = 1;   // sky mood the city reflections were captured at (atmosphere.ts nightFactor)
   let goldenBirds: GoldenBirdsHandle | null = null;
   let goldenGrass: GoldenGrassHandle | null = null;
   let cityLandmarks: CityLandmarks | null = null;
@@ -1070,10 +1074,30 @@ async function main() {
     cam.lookAt(cam.position.x - mirrorFwd.x * 20, cam.position.y - 1.1, cam.position.z - mirrorFwd.z * 20);
     cam.updateMatrixWorld();
   };
+  // ---- sitting inside: eye point, what is shown, the player's own seat settings, the mirrors' picture -----------------------
+  let cockpitView: CockpitView = defaultView();
+  try { const v = localStorage.getItem('nr.cockpit'); if (v) cockpitView = cleanView(JSON.parse(v)); } catch { /* blocked */ }
+  const seatIn = (vis: CarVisual, r: CameraRig, inside: boolean) => {
+    const c = vis.cockpit; r.view = cockpitView; if (!c) { r.near(inside); return; }
+    r.eye.copy(c.eye).sub(vis.cg); r.near(inside);
+    const v = c.view; v.seated = inside; v.wheel = cockpitView.wheel; v.arms = cockpitView.arms; v.mph = cockpitView.mph; v.range = cockpitView.wheelRange || input.settings.wheelLockToLock;
+  };
+  /** garage: the camera sits in the car (degrees; at: when the last frame was) */
+  let cabinCam: { yaw: number; pitch: number; at: number; y: number; p: number } | null = null;
+  let mirrorTexSet: unknown = null, cleanHud = false;
+  const cockpitFrame = () => {
+    const inside = rig.mode === 'cockpit' && !inGarage && !photoMode.active && !replay.active && state !== 'spectate';
+    seatIn(visual, rig, inside); if (visual.cockpit) { visual.cockpit.setRedline(core.info.redline); visual.cockpit.input.clutch = input.raw.clutch; visual.cockpit.input.handbrake = input.raw.handbrake; }
+    const clean = inside && !cockpitView.hud; if (clean !== cleanHud) { cleanHud = clean; document.body.classList.toggle('cockpit-clean', clean); }
+    const live = inside && !!visual.cockpit && !potato && mirrorOn; post.mirrorInCar = live; Cockpit.mirrorOn.value = live ? 1 : 0;
+    if (live) { const t = post.mirrorTexture; if (t !== mirrorTexSet) { mirrorTexSet = t; Cockpit.mirrorTex.value = t; } }
+    return live;
+  };
   const updateMirror = (now: number) => {
-    const want = mirrorOn && driving() && state !== 'spectate' && !inGarage && !photoMode.active && !replay.active && screenNone();   // not under pause / results / photo / replay
+    const inCar = cockpitFrame(), hideStrip = inCar && !!visual.cockpit?.hasMirror;
+    const want = mirrorOn && driving() && state !== 'spectate' && !inGarage && !photoMode.active && !replay.active && !hideStrip && screenNone();   // not under pause / results / photo / replay
     if (mirrorEl.hidden === want) mirrorEl.hidden = !want;
-    if (!want) { post.mirror = false; mirrorLaidOut = false; return; }
+    if (!want) { post.mirror = false; mirrorLaidOut = false; if (inCar) { post.mirrorEvery = post.preset === 'low' || post.preset === 'medium' ? 4 : 2; const c = post.mirrorCam; if (Math.abs(c.aspect - 3.4) > 1e-3) { c.aspect = 3.4; c.updateProjectionMatrix(); } placeMirrorCam(); } return; }
     if (!mirrorLaidOut || now - mirrorRectAt > 500) {
       mirrorRectAt = now;
       const c = renderer.domElement.getBoundingClientRect(), r = mirrorEl.getBoundingClientRect();
@@ -1147,8 +1171,9 @@ async function main() {
         visual.custom.setWear(0, 0, 0);
       }
       if (garage.dirtyEnv) garage.captureEnv();
-      probe?.fromCube(garage.cube.texture);
+      probe?.show(visual.model, garage.env);
     } else {
+      probe?.show(visual.model, null);
       visual.custom.setHoodOpen(0);
       garageDoors.resetAll();
       menu.garageCarParts = { ...garageDoors.state };
@@ -1248,7 +1273,7 @@ async function main() {
     if (garageLoadP) return garageLoadP;
     garageLoadP = (async () => {
       const [gInst, sky] = await Promise.all([
-        Garage.create(renderer, pmrem, probe ? probeSize : 128),
+        Garage.create(renderer, pmrem, probe && !isTouch ? 512 : 128),
         kitSky ? Promise.resolve(kitSky) : (kitHdriOn(params) ? KitSky.loadGarageOnly() : Promise.resolve(null)),
       ]);
       if (!kitSky && sky) {
@@ -1266,7 +1291,6 @@ async function main() {
       setGarage(true);
       await compileFor(gInst.scene, showPost.sceneTarget);
       gInst.captureEnv();
-      probe?.fromCube(gInst.cube.texture);
       await showPost.warmup();
       if (!wasInGarage && menu.screen !== 'garage') setGarage(false, false);
       void gInst.loadProps().catch(() => { /* the room works without its dressing */ });
@@ -1852,10 +1876,13 @@ async function main() {
     },
     // garage camera presets are relative to the car: 0 = in front, pi/2 = the driver's (left) side, pi = behind
     cam: (az, el, dist) => {
+      if (cabinCam) { cabinCam = null; rig.near(false); if (visual.cockpit) visual.cockpit.view.seated = false; }
       if (Number.isNaN(az)) { orbit.holdUntil = 0; orbit.el = 0.17; orbit.dist = 6.8; orbit.drag = false; return; }   // Orbit button: turntable now
       orbit.az = az; orbit.el = el; orbit.dist = dist; orbit.drag = false;   // in the garage the car's nose points down +z
       orbit.holdUntil = performance.now() + 15000;   // the turntable waits while you look at that part
     },
+    inside: (yaw, pitch) => { cabinCam = { yaw: -yaw, pitch, at: cabinCam?.at ?? 0, y: cabinCam?.y ?? 0, p: cabinCam?.p ?? -5 }; orbit.drag = false; },
+    cockpit: (v) => { cockpitView = v; try { localStorage.setItem('nr.cockpit', JSON.stringify(v)); } catch { /* blocked */ } },
     // ---- multiplayer ----
     partyCreate: () => {
       if (menu.partyBusy) return;
@@ -2412,7 +2439,7 @@ async function main() {
   menu.fits = (id) => visual.custom.hasBody(id);
   menu.layLowCost = sp.kind === 'sp' ? 300 : -1;   // reputation is the SP wallet; the online career has no spend path yet
   try { const cam = localStorage.getItem('nr.cam'); if (cam) menu.camMode = cam; } catch { /* blocked */ }
-  menu.mirror = mirrorOn;
+  menu.mirror = mirrorOn; menu.cockpitView = cockpitView;
   const rerender = () => { if (['title', 'shop', 'garage', 'lobby', 'results', 'settings', 'profile'].includes(menu.screen)) menu.render(); };
   let syncedProfile: unknown = null;
   let looksPulled = false;
@@ -2456,7 +2483,9 @@ async function main() {
   // a physical nav screen in the cabin, textured from the same GPS canvas; the texture is only re-uploaded while a camera
   // that can see the dash is active (cockpit / hood / orbit). ?navscreen=0 leaves it out of the car.
   const navScreen = params.get('navscreen') === '0' ? null : createNavScreen(minimap.cv);
-  if (navScreen) { visual.model.add(navScreen.group); (g.__game as Record<string, unknown>).navScreen = navScreen; }
+  /** the screen stands where this car's driver can see it */
+  function mountNav() { if (!navScreen) return; const c = visual.cockpit; visual.model.add(navScreen.group); if (c) { navScreen.place(c.nav); c.onNav = (n) => navScreen.place(n); } }
+  if (navScreen) { mountNav(); (g.__game as Record<string, unknown>).navScreen = navScreen; }
   minimap.setRoute(route.samples, route.closed !== false);
   minimap.setLandmarks(cityInfo.landmarks);
   minimap.setTileBase(cityInfo.base);   // buildings for the 3D view stream from the city's tiles
@@ -2856,7 +2885,7 @@ async function main() {
       setGarage(false, false);
       scene.remove(visual.root);
       damage.dispose();
-      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg);
+      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg); mountNav();
       syncForzaWheelRadii();
       fitAuthored(next, path);
       drawEarly(visual.model);
@@ -3200,7 +3229,7 @@ async function main() {
       setGarage(false, false);
       scene.remove(visual.root);
       damage.dispose();
-      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg);
+      visualPath = path; visualCfg = cfg; visual = next; shape = shapeOf(cfg); mountNav();
       syncForzaWheelRadii();
       fitAuthored(next, path);
       visual.setPlate(sel.name);
@@ -3898,6 +3927,7 @@ async function main() {
       orbit.x = e.clientX; orbit.y = e.clientY;
       return;
     }
+    if (inGarage && cabinCam) { cabinCam.yaw = THREE.MathUtils.clamp(cabinCam.yaw + (e.clientX - orbit.x) * 0.16 * (visual.cockpit && visual.cockpit.eye.x < -0.05 ? -1 : 1), -170, 170); cabinCam.pitch = THREE.MathUtils.clamp(cabinCam.pitch + (e.clientY - orbit.y) * 0.12, -75, 60); orbit.x = e.clientX; orbit.y = e.clientY; return; }
     orbit.az -= (e.clientX - orbit.x) * 0.008;
     orbit.el = Math.min(0.7, Math.max(0.03, orbit.el + (e.clientY - orbit.y) * 0.004));
     orbit.x = e.clientX; orbit.y = e.clientY;
@@ -3922,7 +3952,10 @@ async function main() {
   let partDownX = 0, partDownY = 0;
   const partRay = new THREE.Raycaster(), partNdc = new THREE.Vector2();
   const partTab = (name: string) =>
-    /wheel|rim|tire|tyre|caliper|disc/i.test(name) ? 'wheels'
+    cabinCam ? (/steer/.test(name) ? 'i-wheel' : /gauge|cluster|pod/.test(name) ? 'i-gauges' : /seat|belts/.test(name) ? 'i-seats' : /shift|handbrake|pedal/.test(name) ? 'i-controls' : /cage|_mirror|hanger|toy/.test(name) ? 'i-extras' : 'i-cabin') :
+    /exhaust/i.test(name) ? 'exhaust' : /canard/i.test(name) ? 'front' : /bumper_rear|fit_rear/i.test(name) ? 'rear'
+    : /roof/i.test(name) ? 'topside' : /trunk|boot/i.test(name) && !/wing|spoiler/i.test(name) ? 'topside' : /door/i.test(name) && !/glass|window/i.test(name) ? 'doors' : /hood/i.test(name) ? 'hood'
+    : /wheel|rim|tire|tyre|caliper|disc/i.test(name) ? 'wheels'
       : /headlight|tail|lamp|light/i.test(name) ? 'lights'
         : /glass|window|windshield|exhaust/i.test(name) ? 'glass'
           : /wing|spoiler|diffuser|splitter|skirt/i.test(name) ? 'aero'
@@ -3933,7 +3966,7 @@ async function main() {
     if (state !== 'garage' || !inGarage || menu.screen !== 'garage' || Math.hypot(e.clientX - partDownX, e.clientY - partDownY) >= 8) return;
     const r = dom.getBoundingClientRect();
     partNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    partRay.setFromCamera(partNdc, camera);
+    partRay.setFromCamera(partNdc, camera); if (cabinCam) partRay.layers.enable(PROP_DETAIL_LAYER); else partRay.layers.disable(PROP_DETAIL_LAYER);
     // Walk mode: tap directly on the car's doors, hood, or trunk to open/close them!
     if (garageWalk.active && !garageWalk.customizingAvatar) {
       const doorHit = partRay.intersectObjects([garageDoors.group, visual.model], true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
@@ -3974,7 +4007,17 @@ async function main() {
    * Showroom camera. In the garage it orbits the turntable (car at the origin, nose down +z) and stays inside the
    * room; behind the tuner's cover it orbits the car where it stands on the street (that view is what gets measured).
    */
+  const cabQ = new THREE.Quaternion(), cabE = new THREE.Euler(0, 0, 0, 'YXZ'), cabP = new THREE.Vector3();
   const placeShowroom = (dt: number, carPos: THREE.Vector3) => {
+    if (cabinCam && (!inGarage || menu.screen !== 'garage' || !visual.cockpit)) { cabinCam = null; rig.near(false); if (visual.cockpit) visual.cockpit.view.seated = false; }
+    if (visual.cockpit) visual.cockpit.view.lamp = cabinCam ? 3.4 : 0.3;   // courtesy lights on while the interior is being chosen
+    if (cabinCam && visual.cockpit) {       // Interior tabs: from the driver's seat; the tab says where to look, dragging looks around
+      const C = cabinCam, c = visual.cockpit, k = 1 - Math.exp(-dt * 7), hand = c.eye.x < -0.05 ? -1 : 1, v = cockpitView; C.y += (C.yaw * hand - C.y) * k; C.p += (C.pitch - C.p) * k;
+      seatIn(visual, rig, true); c.view.arms = menu.garageTab === 'i-view' && v.arms; c.view.wheel = menu.garageTab !== 'i-view' || v.wheel;
+      const pos = menu.garageTab === 'i-view'; visual.model.updateWorldMatrix(true, false); camera.position.copy(visual.model.localToWorld(cabP.copy(c.eye).add(tmpD.set(v.seatX, v.seatY, v.seatZ))));
+      camera.quaternion.copy(visual.model.getWorldQuaternion(cabQ)).multiply(cabQ.setFromEuler(cabE.set((pos ? v.tilt + C.p + 5 : C.p) * Math.PI / 180, Math.PI + C.y * Math.PI / 180, 0)));
+      const f = pos ? v.fov : 58; if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } if (showPost) showPost.focus.value = 0.8; return;
+    }
     if (!orbit.drag && performance.now() > orbit.holdUntil) orbit.az += dt * (state === 'title' ? 0.16 : 0.08);
     const w = window.innerWidth, h = Math.max(1, window.innerHeight);
     const aspect = w / h;
@@ -4672,6 +4715,19 @@ async function main() {
           rimLight,
           timeOverride: timeOverrideParam,
         });
+        const mood = nyc.atmosphere?.golden.nightFactor ?? 1;
+        setCityNight(mood, worldClock.weather === 'rain'); followSky(mood);
+        // the city's reflections were captured once at load: take them again when the light has changed a lot
+        if (!potato && Math.abs(mood - envMood) > 0.17) {
+          envMood = mood;
+          const old = scene.environment, at = new THREE.Vector3(pos.x, pos.y + 2, pos.z), hidden = visual.root.visible;
+          kitSky?.setTimeOfDay(worldClock.hour, cityInfo.id);
+          visual.root.visible = false;
+          const cap = () => pmrem.fromScene(scene, 0.02, 0.5, 400, { size: 256, position: at }).texture;
+          scene.environment = kitSky ? kitSky.during(cap) : cap();
+          visual.root.visible = hidden;
+          old?.dispose();
+        }
         goldenBirds?.update(frame, camera, nyc.atmosphere?.golden.nightFactor ?? 1, worldClock.weather === 'rain');
         goldenGrass?.update(
           camera.position.x,
@@ -4845,7 +4901,7 @@ async function main() {
         if (menu.screen === 'garage') menu.render();
       }
       visual.custom.sync(garage!.holder.position, IDENT_Q);   // livery mask: the model sits on the turntable, not at the body
-      if (garage!.dirtyEnv) { garage!.captureEnv(); probe?.fromCube(garage!.cube.texture); }
+      if (garage!.dirtyEnv) garage!.captureEnv();
       garageVisitors.update(frame, now);
     }
     if (menuStaticBg) {

@@ -12,6 +12,8 @@ export interface NavScreen {
   setVisible(on: boolean): void;
   /** mark the canvas texture dirty after the GPS redraws */
   touch(): void;
+  /** stand here (car model space), facing n; null: this car has no place for it */
+  place(at: { c: [number, number, number]; n: [number, number, number] } | null): void;
 }
 
 const SW = 0.256, SH = 0.16;   // the lit panel, 16:10 like the GPS canvas
@@ -60,7 +62,7 @@ export function createNavScreen(canvas: HTMLCanvasElement): NavScreen {
   tex.anisotropy = 8;
   const screen = new THREE.Mesh(
     new THREE.PlaneGeometry(SW, SH),
-    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(1.35, 1.35, 1.35) }),
+    new THREE.MeshBasicMaterial({ reflectivity: 0, map: tex, toneMapped: false, color: new THREE.Color(1.35, 1.35, 1.35) }),
   );
   screen.name = 'nav_screen_glass';
   screen.position.z = 0.0088;
@@ -129,10 +131,16 @@ export function createNavScreen(canvas: HTMLCanvasElement): NavScreen {
     }
   });
   group.visible = false;
+  let placed = true;
 
   return {
     group,
-    setVisible(on: boolean) { group.visible = on; },
+    setVisible(on: boolean) { group.visible = on && placed; },
+    place(at) {
+      placed = !!at; if (!at) { group.visible = false; return; }
+      const z = new THREE.Vector3(...at.n).normalize(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
+      group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); group.position.set(...at.c); group.scale.setScalar(0.82); group.updateMatrix();
+    },
     touch() { tex.needsUpdate = true; },
   };
 }

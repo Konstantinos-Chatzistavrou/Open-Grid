@@ -14,11 +14,12 @@ const rgb = (u: THREE.UniformNode<'color', THREE.Color>) => u as unknown as THRE
 import { AERO_NAMES } from '../parts-names';
 import { BodyFit, DIFFUSERS_FIT, SKIRTS_FIT, SPLITTERS_FIT, SeamPin, exactBox, fittedDiffuser, fittedSkirt, fittedSplitter, reshaped, type FitWheel } from './parts/fit';
 import { WIDEBODY, WidebodyDeformer, widebodyTrack } from './parts/widebody';
+import { CANARDS_FIT, DOORS_FIT, ROOFS_FIT, TIPS_FIT, TRUNKS_FIT, TYRES_FIT, buildCanards, buildTips, buildTyre, doorMove, panelAdd, pressed, roofMove, tipNozzles, trunkMove, type HingeStyle, type Nozzle, type PanelP } from './parts/modular';
 import { RIM_SPECS } from './parts/rims';
 import { WING_SPECS } from './parts/wings';
 import { AERO_FINISHES, HEAD_TINTS, RIM_FINISHES, WINGS, cleanCustom, defaultCustom, type AeroFinish, type Custom, type HeadTint, type RimFinish, type WingKind } from '../custom-data';
 import type { ModularPanelRig } from './garage/carPanelSplitter';
-export { AERO_FINISHES, DIFFUSERS, FENDERS, FRONT_BUMPERS, GLOW_COLOURS, HEAD_TINTS, HOODS, LIVERIES, PART_COLOURS, REAR_BUMPERS, RIM_FINISHES, RIMS, SKIRTS, SPLITTERS, WINGS, cleanCustom, defaultCustom } from '../custom-data';
+export { AERO_FINISHES, CANARDS, DIFFUSERS, DOORS, FENDERS, FRONT_BUMPERS, GLOW_COLOURS, HEAD_TINTS, HINGES, HOODS, LIVERIES, PART_COLOURS, REAR_BUMPERS, REAR_RIMS, RIM_FINISHES, RIMS, ROOFS, SKIRTS, SPLITTERS, TIPS, TRUNKS, TYRES, WINGS, cleanCustom, defaultCustom } from '../custom-data';
 export type { AeroFinish, Custom, HeadTint, RimFinish, WingKind } from '../custom-data';
 
 /**
@@ -77,8 +78,29 @@ export class CarCustomizer {
   private rimMeshes: THREE.Mesh[] = [];
   /** the model's own aero panels: replaced (hidden) when a generated splitter/skirt is fitted */
   private stockPanels: Record<string, THREE.Object3D[]> = { splitter: [], skirt: [] };
-  /** generated bumpers / hoods / fender flares, by id */
+  /** generated bumpers / hoods / doors / boot lids / roofs / canards, by id (doors: `<id>_L`, `<id>_R`) */
   private bodyParts: Record<string, THREE.Object3D> = {};
+  /** how to make the ones not chosen yet: a part's geometry is built the first time it is fitted (ensure) */
+  private makers: Record<string, () => THREE.Object3D> = {};
+  /** the car's own door / boot / roof skins, hidden while a replacement is fitted */
+  private skins: { doorL: THREE.Mesh[]; doorR: THREE.Mesh[]; trunk: THREE.Mesh[]; roof: THREE.Mesh[] } = { doorL: [], doorR: [], trunk: [], roof: [] };
+  private tyreSets: Record<string, THREE.Object3D[]> = {};
+  private stockTyres: THREE.Mesh[] | null = null;
+  private wheelDims: { R: number; r: number; W: number; x: number; k: number; side: 1 | -1 }[] = [];
+  private tipSets: Record<string, { node: THREE.Object3D; nozzles: Nozzle[] }> = {};
+  private tipMat!: Std;
+  private readonly boreMat = new THREE.MeshStandardMaterial({ name: 'exhaust_bore', color: 0x060607, roughness: 0.9, metalness: 0.2 });
+  private readonly pinMat = new THREE.MeshStandardMaterial({ name: 'panel_detail', color: 0x8c1512, roughness: 0.5, metalness: 0.3 });
+  private blackMat: THREE.MeshPhysicalMaterial | null = null;
+  /** a fleet car's own rims (materials not called rim): they keep their look until the player picks a colour or finish */
+  private ownRims: { m: Std; color: THREE.Color; metal: number; rough: number }[] = [];
+  /** where this car's own tailpipes end (CarVisual), and where the fitted ones do (null: stock) */
+  stockNozzles?: () => Nozzle[];
+  fittedNozzles: Nozzle[] | null = null;
+  /** the fitted pipes changed (CarVisual moves the flames) */
+  onTips?: () => void;
+  /** a part was built after the car (DamageVisuals registers it, so it dents like the panel it replaces) */
+  onPart?: (o: THREE.Object3D) => void;
   /** the model's own bumpers and hood, hidden when a generated one is fitted */
   private bodyStock: { front?: THREE.Object3D; rear?: THREE.Object3D; hood?: THREE.Object3D } = {};
   /** Gameplay-driven paint wear uniforms: wear (road grime), scuff (scrapes/damage), wakeSpray (drafting mist). */
@@ -147,9 +169,24 @@ export class CarCustomizer {
       if (Array.isArray(m.material)) m.material[i] = c; else m.material = c;
       return c;
     };
+    // Fleet wheels (tools/pipeline: tyre faces are 'og_tyre') name their rim materials as the source did: everything on
+    // such a wheel that is not the tyre or the brake is its rim.
+    const fleetRims = new Set<THREE.Mesh>();
+    for (const w of wheelNodes ?? []) {
+      const ms: THREE.Mesh[] = [];
+      w.traverse((o) => { if ((o as THREE.Mesh).isMesh && !/blur|glow/.test(o.name)) ms.push(o as THREE.Mesh); });
+      const nm = (m: THREE.Mesh) => (Array.isArray(m.material) ? m.material[0] : m.material).name ?? '';
+      if (ms.some((m) => /^og_tyre/.test(nm(m)))) for (const m of ms) if (!/^og_tyre|dis[ck]|rotor|brake|frein|caliper|radiator|mechanical/i.test(nm(m))) fleetRims.add(m);
+    }
     model.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
+      if (fleetRims.has(m)) {
+        const list: Std[] = [], c = mine(m, 0, Array.isArray(m.material) ? m.material[0] : m.material, list);
+        if (list.length && c.color) this.ownRims.push({ m: c, color: c.color.clone(), metal: c.metalness, rough: c.roughness });
+        this.rimMeshes.push(m);
+        return;
+      }
       if (m.geometry && !m.name.startsWith('wheel_contact')) {
         if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
         tmp.copy(m.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
@@ -256,7 +293,7 @@ export class CarCustomizer {
     const bumper = (stock: THREE.Object3D, dir: 1 | -1, wide: number, lip: number, drop: number, chin = 0) => {
       const bx = boxOf(stock), seam = dir > 0 ? bx.min.z : bx.max.z, len = Math.max(0.2, bx.max.z - bx.min.z), pin = pinOf(stock);
       // each mesh keeps its own material: the grille, the mesh insert and the lamps of a bumper are not paint
-      return reshaped(model, stock, null, (v) => {
+      return shape(stock, null, (v) => {
         // 0 where the bumper meets the fenders, hood, lamps or grille (wherever that seam runs on this car), 1 at the nose
         const k = sm(0.05, 0.6, ((v.z - seam) * dir) / len) * pin.pin(v);
         const lowK = 1 - sm(0.02, 0.26, v.y - G - 0.1);               // 1 along the lower edge, 0 above the grille line
@@ -277,35 +314,67 @@ export class CarCustomizer {
       'rear-aggressive': [0.03, 0.04, 0.02, 0], 'rear-gt': [0.022, 0.025, 0.012, 0], 'rear-track': [0.036, 0.045, 0.024, 0.02],
       'rear-shell-wide': [0.045, 0.02, 0.0, 0], 'rear-shell-deep': [0.02, 0.05, 0.03, 0],
     };
-    const addBody = (id: string, g: THREE.Object3D) => {
-      g.name = 'fit_' + id;
-      g.visible = false;
-      this.bodyParts[id] = g;
-      model.add(g);
-      if (id.startsWith('hood') && this.modularPanels) {
-        model.updateMatrixWorld(true);
-        this.modularPanels.hoodPivot.attach(g);
-      }
+    const addBody = (id: string, make: () => THREE.Object3D) => { this.makers[id] = make; };
+    /** a panel cut out of a one-piece body has loose triangles: it needs its own normals carried along (parts/modular.ts) */
+    const shape = (stock: THREE.Object3D, mat: THREE.Material | null, move: (v: THREE.Vector3) => void) => {
+      let loose = false;
+      stock.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !m.geometry.index) loose = true; });
+      return loose ? pressed(model, stock, mat, move) : reshaped(model, stock, mat, move);
     };
-    if (this.bodyStock.front) for (const [id, [wd, lp, dr, ch]] of Object.entries(FRONTS)) addBody(id, bumper(this.bodyStock.front, 1, wd, lp, dr, ch));
-    if (this.bodyStock.rear) for (const [id, [wd, lp, dr, ch]] of Object.entries(REARS)) addBody(id, bumper(this.bodyStock.rear, -1, wd, lp, dr, ch));
+    if (this.bodyStock.front) for (const [id, [wd, lp, dr, ch]] of Object.entries(FRONTS)) addBody(id, () => bumper(this.bodyStock.front!, 1, wd, lp, dr, ch));
+    if (this.bodyStock.rear) for (const [id, [wd, lp, dr, ch]] of Object.entries(REARS)) addBody(id, () => bumper(this.bodyStock.rear!, -1, wd, lp, dr, ch));
     if (this.bodyStock.hood) {
       const hb = boxOf(this.bodyStock.hood), hw2 = Math.max(0.2, (hb.max.x - hb.min.x) / 2), hc = (hb.max.z + hb.min.z) / 2, hl = Math.max(0.3, (hb.max.z - hb.min.z) / 2);
       // a hood: raised by `h` over the middle `wshare` of its width, with a trough of `dip` down the centre; its rim stays flush
-      const hoodPin = pinOf(this.bodyStock.hood);
-      const hood = (h: number, wshare: number, dip: number, mat: THREE.Material) => reshaped(model, this.bodyStock.hood!, mat, (v) => {
+      const stockHood = this.bodyStock.hood;
+      const hood = (h: number, wshare: number, dip: number, mat: THREE.Material) => { const hoodPin = pinOf(stockHood); return shape(stockHood, mat, (v) => {
         const u = Math.abs(v.x) / hw2, t = Math.abs(v.z - hc) / hl, w = hoodPin.pin(v);
         const edge = (1 - sm(0.72, 0.98, u)) * (1 - sm(0.7, 0.98, t)) * w;   // flush with the fenders, cowl and lamps
         const dome = 1 - sm(wshare * 0.45, wshare, u);
         v.y += 0.003 * w + edge * (h * dome - dip * (1 - sm(0.04, 0.2, u)));
-      });
+      }); };
       const HOODS_FIT: Record<string, [number, number, number, boolean]> = {
         'hood-smooth': [0.0, 1, 0, false], 'hood-vented': [0.024, 0.7, 0.03, false], 'hood-bulge': [0.03, 0.75, 0, false],
         'hood-power': [0.05, 0.42, 0, false], 'hood-carbon': [0.0, 1, 0, true], 'hood-track': [0.034, 0.6, 0.02, true],
         'hood-rs-nostril': [0.028, 0.66, 0.038, true], 'hood-evo-louvre': [0.036, 0.78, 0.026, false],
       };
-      for (const [id, [h, ws, dip, cf]] of Object.entries(HOODS_FIT)) addBody(id, hood(h, ws, dip, cf ? this.aeroMat : paintMat));
+      for (const [id, [h, ws, dip, cf]] of Object.entries(HOODS_FIT)) addBody(id, () => hood(h, ws, dip, cf ? this.aeroMat : paintMat));
     }
+    // Doors, boot lid, roof: the car's own skins (cut or authored: garage/carPanelSplitter.ts), pressed into another shape
+    const mp = this.modularPanels;
+    if (mp) {
+      const skinOf = (root: THREE.Object3D | undefined) => {
+        const out: THREE.Mesh[] = [];
+        root?.traverse((o) => {
+          const m = o as THREE.Mesh; if (!m.isMesh || !m.visible) return;
+          for (let q: THREE.Object3D | null = m; q && q !== root; q = q.parent) if (/glass|window|mirror|liner|card|shell|safety/i.test(q.name)) return;
+          if (!/glass|window|mirror/i.test((Array.isArray(m.material) ? m.material[0] : m.material).name ?? '')) out.push(m);
+        });
+        return out;
+      };
+      this.skins = { doorL: skinOf(mp.doorLPivot), doorR: skinOf(mp.doorRPivot), trunk: skinOf(mp.trunkPivot), roof: skinOf(model.getObjectByName('roof_skin') ?? undefined) };
+      const matOf = (p: PanelP) => (p.skin === 'carbon' ? this.aeroMat : p.skin === 'black' ? (this.blackMat ??= new THREE.MeshPhysicalMaterial({ name: 'panel_black', color: 0x050506, roughness: 0.12, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03 })) : null);
+      const boxOfAll = (ms: THREE.Mesh[]) => ms.reduce((b, m) => b.union(boxOf(m)), new THREE.Box3());
+      /** stock skins -> one pressed copy, with its bolt-on hardware */
+      const panel = (ms: THREE.Mesh[], part: THREE.Object3D, p: PanelP, move: (b: THREE.Box3, pin: (v: THREE.Vector3) => number) => (v: THREE.Vector3) => void, side: 0 | 1 | -1) => {
+        const b = boxOfAll(ms), pin = pinOf(part), f = move(b, (v) => pin.pin(v)), g = new THREE.Group(), mat = matOf(p);
+        for (const m of ms) for (const c of [...pressed(model, m, mat, f).children]) g.add(c);
+        if (p.add && p.add !== 'none') {
+          const t = new THREE.Vector3(), surf = side ? (y: number, z: number) => fit.bodySideAt(y, z, side) : (x: number, z: number) => { t.set(x, 0, z); return fit.deckAt(x, z, 0.07); };
+          g.add(...panelAdd(p.add, b, side, mp.beltY, surf, this.aeroMat, this.pinMat));
+        }
+        return g;
+      };
+      if (this.skins.doorL.length && this.skins.doorR.length) for (const [id, p] of Object.entries(DOORS_FIT)) {
+        addBody(`${id}_L`, () => panel(this.skins.doorL, mp.doorLPivot, p, (b, pin) => doorMove(p, b, 1, mp.beltY, pin), 1));
+        addBody(`${id}_R`, () => panel(this.skins.doorR, mp.doorRPivot, p, (b, pin) => doorMove(p, b, -1, mp.beltY, pin), -1));
+      }
+      if (this.skins.trunk.length) for (const [id, p] of Object.entries(TRUNKS_FIT)) addBody(id, () => panel(this.skins.trunk, mp.trunkPivot, p, (b, pin) => trunkMove(p, b, pin), 0));
+      if (this.skins.roof.length) for (const [id, p] of Object.entries(ROOFS_FIT)) addBody(id, () => panel(this.skins.roof, this.skins.roof[0].parent!, p, (b, pin) => roofMove(p, b, pin), 0));
+    }
+    for (const [id, p] of Object.entries(CANARDS_FIT)) addBody(id, () => buildCanards(fit, p, this.aeroMat));
+    this.tipMat = new THREE.MeshStandardMaterial({ name: 'exhaust_tip_metal', color: 0xe8eaee, metalness: 1, roughness: 0.05, side: THREE.DoubleSide });
+    this.exhaust.push(this.tipMat);
     // widebody: built at prepareWidebody() (after the car's draw-call merge), applied per kit in showOptional()
     this.widebody = new WidebodyDeformer(fit);
     // rims: a generated face per wheel, parented to the wheel node so it steers and spins with it
@@ -319,6 +388,10 @@ export class CarCustomizer {
       rimR.push(rb.isEmpty() ? (fw.r * 0.7) / sc : Math.min(fw.r * 0.8 / sc, (rb.max.y - rb.min.y) / 2));
       rimW.push(rb.isEmpty() ? (fw.w * 0.92) / sc : Math.min(fw.w / sc, rb.max.x - rb.min.x));
       rimX.push(rb.isEmpty() ? 0 : (rb.max.x + rb.min.x) / 2);
+      const isTyre = (mm: THREE.Mesh) => /tyre|tire/i.test((Array.isArray(mm.material) ? mm.material[0] : mm.material).name ?? '');
+      const tb = exactBox(wn, new THREE.Matrix4().copy(wn.matrixWorld).invert(), (mm) => !isTyre(mm));
+      this.wheelDims.push(tb.isEmpty() ? { R: fw.r / sc, r: rimR[i], W: (fw.w * 0.92) / sc, x: rimX[i], k: 1 / sc, side: fw.x > 0 ? 1 : -1 }
+        : { R: (tb.max.y - tb.min.y) / 2, r: Math.min(rimR[i], (tb.max.y - tb.min.y) * 0.42), W: tb.max.x - tb.min.x, x: (tb.max.x + tb.min.x) / 2, k: 1 / sc, side: fw.x > 0 ? 1 : -1 });
     });
     for (const spec of RIM_SPECS) {
       const list: THREE.Object3D[] = [];
@@ -438,6 +511,7 @@ export class CarCustomizer {
     const pairs: [string, THREE.Object3D][] = [['front-shell-wide', wide], ['front-shell-track', track]];
     for (const [id, g] of pairs) {
       this.bodyParts[id]?.removeFromParent();
+      delete this.makers[id];
       g.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
@@ -465,6 +539,7 @@ export class CarCustomizer {
   setExtraParts(map: Record<string, THREE.Object3D>) {
     for (const [id, g] of Object.entries(map)) {
       this.bodyParts[id]?.removeFromParent();
+      delete this.makers[id];
       g.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
@@ -488,8 +563,98 @@ export class CarCustomizer {
     this.showOptional();
   }
 
-  /** Is there a bumper / hood with this id for this car? (The garage lists only those.) */
-  hasBody(id: string) { return id in this.bodyParts; }
+  /** Is there a bumper / hood / door / boot / roof with this id for this car? (The garage lists only those.) */
+  hasBody(id: string) { return id in this.bodyParts || id in this.makers || `${id}_L` in this.makers || `${id}_L` in this.bodyParts; }
+
+  /** Build part `id` if this car has one and it is not built yet: from the panels shut and without the widebody swell. */
+  private ensure(id: string) {
+    const make = this.makers[id];
+    if (!make) return;
+    delete this.makers[id];
+    const build = () => {
+      this.widebody.apply(null);
+      this.model.updateMatrixWorld(true);
+      const g = make(), rig = this.modularPanels;
+      g.name = 'fit_' + id;
+      g.traverse((o) => { o.castShadow = false; });
+      this.model.add(g);
+      g.updateMatrixWorld(true);
+      const pivot = !rig ? null : id.startsWith('hood') ? rig.hoodPivot : id.startsWith('boot') ? rig.trunkPivot : id.startsWith('door') ? (id.endsWith('_L') ? rig.doorLPivot : rig.doorRPivot) : null;
+      if (pivot) pivot.attach(g);
+      const tag = id.startsWith('hood') ? 'hood' : id.startsWith('boot') ? 'trunk' : id.endsWith('_L') ? 'doorL' : id.endsWith('_R') ? 'doorR' : '';
+      if (tag) g.traverse((o) => { o.userData.carPart = tag; });
+      this.widebody.prepare(this.model, () => true, g);
+      this.adopt(g);
+      this.bodyParts[id] = g;
+    };
+    if (this.modularPanels) this.modularPanels.whileShut(build); else build();
+  }
+  /** a node built after the car: static matrices, skipped while hidden, dented like the rest */
+  private adopt(g: THREE.Object3D) {
+    g.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+    freezeWhenHidden(g);
+    this.onPart?.(g);
+  }
+
+  private showTyres(id: string) {
+    const p = TYRES_FIT[id];
+    if (p && !this.tyreSets[id]) {
+      const own: THREE.Mesh[] = [];
+      for (const w of this.wheelNodes) w.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !/tyre_(custom|mark)/.test(m.name) && /tyre|tire/i.test((Array.isArray(m.material) ? m.material[0] : m.material).name ?? '')) own.push(m); });
+      this.stockTyres ??= own;
+      const rubber = (own[0]?.material as THREE.Material | undefined) ?? new THREE.MeshStandardMaterial({ name: 'tyre', color: 0x0b0c0d, roughness: 0.8, metalness: 0 });
+      this.tyreSets[id] = this.wheelNodes.map((w, i) => {
+        const d = this.wheelDims[i], g = buildTyre(d.R, d.r, d.W, d.k, d.side, p, rubber);
+        g.position.x = d.x; g.traverse((o) => { o.castShadow = false; });
+        w.add(g);
+        this.adopt(g);
+        return g;
+      });
+    }
+    for (const [k, list] of Object.entries(this.tyreSets)) for (const g of list) g.visible = k === id;
+    for (const m of this.stockTyres ?? []) m.visible = !this.tyreSets[id];
+  }
+
+  private tailPts: number[] | null = null;
+  /** the tail's surface: the rearmost point of the car around (x, y) */
+  private rearZ(x: number, y: number): number {
+    if (!this.tailPts) {
+      const pts: number[] = [], inv = new THREE.Matrix4().copy(this.model.matrixWorld).invert(), m4 = new THREE.Matrix4(), v = new THREE.Vector3();
+      this.model.traverseVisible((o) => {
+        const m = o as THREE.Mesh, p = m.isMesh ? m.geometry?.attributes.position : null;
+        if (!p || /wheel|glow|shadow|flame|wing|fit_|driver/i.test(m.name)) return;
+        m4.multiplyMatrices(inv, m.matrixWorld);
+        for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m4); if (v.z < this.box.min.z + 0.7) pts.push(v.x, v.y, v.z); }
+      });
+      this.tailPts = pts;
+    }
+    for (const r of [0.05, 0.1, 0.2]) {
+      let z = Infinity;
+      for (let i = 0; i < this.tailPts.length; i += 3) if (Math.abs(this.tailPts[i] - x) < r && Math.abs(this.tailPts[i + 1] - y) < r) z = Math.min(z, this.tailPts[i + 2]);
+      if (Number.isFinite(z)) return z;
+    }
+    return this.fit.tail(x).z;
+  }
+  private showTips(id: string) {
+    const p = TIPS_FIT[id];
+    if (p && !this.tipSets[id]) {
+      this.model.updateMatrixWorld(true);
+      const stock = this.stockNozzles?.() ?? [], nozzles = tipNozzles(p, stock, this.fit, (x, y) => this.rearZ(x, y));
+      const node = buildTips(p, nozzles, stock, this.tipMat, this.boreMat);
+      node.name = 'exhaust_fitted_' + id;
+      node.traverse((o) => { o.castShadow = false; });
+      this.model.add(node);
+      this.adopt(node);
+      this.tipSets[id] = { node, nozzles };
+    }
+    for (const [k, t] of Object.entries(this.tipSets)) t.node.visible = k === id;
+    const own = new Set<THREE.Material>(this.exhaust.filter((m) => m !== this.tipMat));
+    this.model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material) && own.has(m.material)) m.visible = !this.tipSets[id]; });
+    const fitted = this.tipSets[id]?.nozzles ?? null;
+    if (fitted !== this.fittedNozzles) { this.fittedNozzles = fitted; this.onTips?.(); }
+  }
+  private shownTips = 'stock';
+  private shownTyres = 'stock';
   /** Choose a wing atomically: the generated wing and the stock one can never both be visible. */
   setWing(id: WingKind) {
     this.current = { ...this.current, wing: id };
@@ -508,8 +673,11 @@ export class CarCustomizer {
       au.rough.value = c.aero === 'matte' ? 0.72 : c.aero === 'carbon' ? 0.28 : 0.14;
     }
     this.showOptional();
+    this.onCabin?.(c.cabin);
     const [met, rough] = RIM[c.rimFinish];
     for (const m of this.rim) { m.color.set(c.rimColor); m.metalness = met; m.roughness = rough; }
+    const d0 = defaultCustom(), asBuilt = c.rimColor === d0.rimColor && c.rimFinish === d0.rimFinish;
+    for (const o of this.ownRims) { if (asBuilt) { o.m.color.copy(o.color); o.m.metalness = o.metal; o.m.roughness = o.rough; } else { o.m.color.set(c.rimColor); o.m.metalness = met; o.m.roughness = rough; } }
     if (this.rimMat) { this.rimMat.color.set(c.rimColor); this.rimMat.metalness = met; this.rimMat.roughness = rough; }
     for (const m of this.caliper) m.color.set(c.caliper);
     for (const m of this.exhaust) {
@@ -534,8 +702,17 @@ export class CarCustomizer {
 
   private optional() { return [...(Object.values(this.wings) as THREE.Object3D[]), this.glow, ...(this.rivets ? [this.rivets] : [])]; }
   private showOptional() {
-    if (this.warm > 0) return;   // still warming: stay drawn, tiny
     const c = this.current;
+    // panels, tyres and tailpipes first: what the player drives with is built and drawn from the first frame on
+    const on = [c.frontB, c.rearB, c.hood, `${c.doors}_L`, `${c.doors}_R`, c.trunk, c.roof, c.canards];
+    for (const id of on) this.ensure(id);
+    for (const [k, g] of Object.entries(this.bodyParts)) g.visible = on.includes(k);
+    const swap = (list: THREE.Mesh[], id: string) => { for (const m of list) m.visible = !this.bodyParts[id]; };
+    swap(this.skins.doorL, on[3]); swap(this.skins.doorR, on[4]); swap(this.skins.trunk, c.trunk); swap(this.skins.roof, c.roof);
+    if (this.modularPanels) this.modularPanels.doorStyle = c.hinge as HingeStyle;
+    if (c.tyres !== this.shownTyres) { this.showTyres(c.tyres); this.shownTyres = c.tyres; }
+    if (c.tips !== this.shownTips) { this.showTips(c.tips); this.shownTips = c.tips; }
+    if (this.warm > 0) return;   // still warming: the rest stays drawn, tiny
     for (const [k, w] of Object.entries(this.wings)) if (w) w.visible = c.wing === k;
     // Stock wing: shown ONLY for 'stock' and only when no generated wing is actually drawn. Deriving it from the
     // rendered state (not from the id alone) makes a double spoiler impossible even if a caller applies a stale
@@ -544,9 +721,8 @@ export class CarCustomizer {
     const stockVisible = c.wing === 'stock' && !anyWing;
     for (const w of this.stockWing) w.visible = stockVisible;
     for (const [k, w] of Object.entries(this.kits)) w.visible = c.splitter === k || c.diffuser === k || c.skirt === k;
-    for (const [k, list] of Object.entries(this.wheelRims)) for (const r of list) r.visible = c.rims === k;
-    for (const m of this.rimMeshes) m.visible = c.rims === 'stock';
-    for (const [k, g] of Object.entries(this.bodyParts)) g.visible = k === c.frontB || k === c.rearB || k === c.hood;
+    for (const [k, list] of Object.entries(this.wheelRims)) list.forEach((r, i) => { r.visible = this.rimsAt(i) === k; });
+    for (const m of this.rimMeshes) m.visible = this.rimsAt(this.wheelOf(m)) === 'stock';
     const wb = WIDEBODY[c.fenders] ?? null;
     this.widebody.apply(wb);
     if (this.rivets) { this.rivets.visible = !!wb?.bolts; if (wb?.bolts) this.seatRivets(); }
@@ -556,6 +732,15 @@ export class CarCustomizer {
     if (this.bodyStock.hood) this.bodyStock.hood.visible = !this.bodyParts[c.hood];
     this.glow.visible = !!c.underglow;
     this.onWidebodyTrack?.(this.getWidebodyTrackOffset());
+  }
+
+  /** the rim design on wheel i: the rear axle may carry its own (staggered set) */
+  private rimsAt(i: number) { const c = this.current, rear = (this.wheelNodes[i]?.position.z ?? 1) < 0; return rear && c.rimsR !== 'same' ? c.rimsR : c.rims; }
+  private wheelIx = new Map<THREE.Object3D, number>();
+  private wheelOf(m: THREE.Object3D) {
+    let i = this.wheelIx.get(m);
+    if (i === undefined) { i = 0; for (let p: THREE.Object3D | null = m; p; p = p.parent) { const k = this.wheelNodes.indexOf(p); if (k >= 0) { i = k; break; } } this.wheelIx.set(m, i); }
+    return i;
   }
 
   /** Every frame, after the car root moved (root at pos / quat, in the scene): updates model-space inverse matrix for WGSL paint/flakes/dirt/livery. */
@@ -571,6 +756,9 @@ export class CarCustomizer {
   getWidebodyTrackOffset(): number {
     return widebodyTrack(WIDEBODY[this.current.fenders]);
   }
+
+  /** the inside of the car (scene/cockpit), wired by CarVisual */
+  onCabin?: (c: Custom['cabin']) => void;
 
   /** Optional callback notified whenever widebody track offset changes (wired by CarVisual). */
   onWidebodyTrack?: (offsetM: number) => void;

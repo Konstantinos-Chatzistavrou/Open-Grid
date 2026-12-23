@@ -27,6 +27,7 @@ import {
   pow,
   sin,
   smoothstep,
+  step,
   texture,
   uniform,
   vec2,
@@ -101,6 +102,8 @@ export interface CarPaintWgslUniforms {
   /** 8-node localized clearcoat/paint scratches (maps 1:1 to UE5 MPC): A=(FL,FC,FR,L), B=(R,RL,RC,RR) */
   scratchA: THREE.UniformNode<'vec4', THREE.Vector4>;
   scratchB: THREE.UniformNode<'vec4', THREE.Vector4>;
+  /** From the driver's seat the door and sill skins inside this box (half width, top, rear, front; model space) wear dark trim; half width 0 = off */
+  cabin: THREE.UniformNode<'vec4', THREE.Vector4>;
 }
 
 /**
@@ -124,6 +127,7 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
     wakeSpray: uniform(0),
     scratchA: uniform(new THREE.Vector4(0, 0, 0, 0)),
     scratchB: uniform(new THREE.Vector4(0, 0, 0, 0)),
+    cabin: uniform(new THREE.Vector4(0, 0, 0, 0)),
   };
 
   const pLocal = u.inv.mul(vec4(positionWorld, 1)).xyz;
@@ -257,7 +261,7 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
     // Dual-stage Fresnel: metallic flop mid-curve + tight grazing lacquer sheen
     const fres = pow(float(1).sub(ndotv), float(2.6));
     const fresTight = pow(float(1).sub(ndotv), float(4.5));
-    const coreTint = basePaint.mul(mix(float(1.0), float(0.82), materialClearcoat.mul(0.55)));
+    const coreTint = basePaint.mul(mix(float(1.0), mix(float(0.10), float(0.82), materialMetalness.mul(3).clamp(0, 1)), materialClearcoat.mul(0.55)));
     const flopHue = vec3(
       min(float(1.0), basePaint.r.mul(1.20).add(0.032)),
       min(float(1.0), basePaint.g.mul(1.15).add(0.036)),
@@ -292,11 +296,12 @@ export function installDualLayerCarPaint(paint: THREE.MeshPhysicalNodeMaterial):
 
   // Exposed silver-grey primer / scratched clearcoat streaks where glancing contacts grazed the body
   const primerRgb = vec3(0.58, 0.60, 0.63);
-  paint.colorNode = mix(dualPaint, primerRgb, localScratch.mul(0.78));
+  const trim = step(abs(pLocal.x), u.cabin.x).mul(step(pLocal.y, u.cabin.y)).mul(step(u.cabin.z, pLocal.z)).mul(step(pLocal.z, u.cabin.w)), bare = float(1).sub(trim);
+  paint.colorNode = mix(mix(dualPaint, primerRgb, localScratch.mul(0.78)), vec3(0.028, 0.028, 0.030), trim);
 
-  paint.roughnessNode = mix(materialRoughness, float(0.88), dirtMask.x.max(dirtMask.z.mul(0.35)).max(localScratch.mul(0.82))).clamp(0.04, 0.96);
-  paint.metalnessNode = materialMetalness.mul(float(1).sub(dirtMask.x.mul(0.92))).max(localScratch.mul(0.35)).clamp(0, 1);
-  paint.clearcoatNode = materialClearcoat.mul(float(1).sub(dirtMask.x.mul(0.94))).mul(float(1).sub(localScratch.mul(0.95))).clamp(0, 1);
+  paint.roughnessNode = mix(materialRoughness, float(0.88), dirtMask.x.max(dirtMask.z.mul(0.35)).max(localScratch.mul(0.82))).clamp(0.04, 0.96).max(trim.mul(0.8));
+  paint.metalnessNode = materialMetalness.mul(float(1).sub(dirtMask.x.mul(0.92))).max(localScratch.mul(0.35)).clamp(0, 1).mul(bare);
+  paint.clearcoatNode = materialClearcoat.mul(float(1).sub(dirtMask.x.mul(0.94))).mul(float(1).sub(localScratch.mul(0.95))).clamp(0, 1).mul(bare);
   paint.clearcoatRoughnessNode = mix(
     materialClearcoatRoughness,
     float(0.52),

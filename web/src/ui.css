@@ -2548,3 +2548,22 @@ body.touch.spectating #hud-top-right {
 }
 body.spectating #hud-top-right #laps { display: none; }
 
+
+/* cockpit view with only the car's own instruments (Settings > Cockpit view) */
+body.cockpit-clean #dash, body.cockpit-clean #minimap, body.cockpit-clean #sim-telemetry, body.cockpit-clean #credits { visibility: hidden; }
+#menu .cockpit-set { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+#menu .cockpit-set summary { cursor: pointer; font-weight: 700; letter-spacing: .04em; }
+#menu input[data-cv], #menu input[data-ci][type=range] { accent-color: var(--hot); }
+#menu .cv-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; margin: 9px 0; }
+#menu .cv-row b { font-variant-numeric: tabular-nums; }
+#menu .cv-row input, #menu .cv-row .chips { grid-column: 1 / -1; width: 100%; }
+/* five garage sections: below 1500 px the car's name gives way (it is also on the My Rides card) */
+@media (max-width: 1500px) and (min-width: 901px) {
+  #menu .g-id-name i, #menu .gpillar i { display: none; }
+  #menu .g-top-left { overflow: hidden; flex: 0 2 auto; }
+  #menu .g-pillars { flex: 0 0 auto; }
+  #menu .gpillar { padding: 0 8px; }
+  #menu .gpillar b { font-size: 13px; }
+  #menu .g-top-actions { flex: 1 1 0; justify-content: flex-start; }
+  #menu .g-top-actions .g-drive-btn { position: sticky; right: 0; flex-shrink: 0; }
+}

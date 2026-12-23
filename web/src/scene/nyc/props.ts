@@ -15,8 +15,11 @@ import * as THREE from 'three/webgpu';
 import { attribute, instancedBufferAttribute, instanceIndex, hash, uv, float, vec3, vec4, mix, smoothstep, fract, mod, step, select, length, positionView,
   positionWorld, cameraProjectionMatrix, cameraViewMatrix, positionGeometry, normalView, normalize, dot, abs, sin, cos, bumpMap } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DARK, GREY, Kit, type RGB } from './propKit';
+import { furnitureFor, hydrantGeo, lampGeo, signalGeo, subwayGeo, wasteGeo } from './streetFurniture';
 import { barkMaterial, buildTree, leafMaterial } from './trees';
 import { InstanceSet, NycSigns, nycTime, writeMatrix, SIGN_LIGHT } from './signage';
+import { cityNight, lampNight } from './cityNight';
 import { HiFiStreetDressing } from './hifiProps';
 import { HiFiNature, isPhotoTreeSlot } from './hifiNature';
 import { instanceSlots } from '../instancing';
@@ -33,94 +36,6 @@ export interface BuildingColliderBox {
   cx: number; cy: number; z0: number; z1: number; hx: number; hy: number; yaw: number;
 }
 
-type RGB = [number, number, number];
-
-// ---- geometry kit (three frame: y up, +x = the prop's forward / arm direction, z lateral) ---------------------------------------------------
-class Kit {
-  parts: THREE.BufferGeometry[] = [];
-  private add(g: THREE.BufferGeometry, col: RGB, glow: number) {
-    const n = g.index ? g.toNonIndexed() : g;
-    n.deleteAttribute('uv');
-    n.computeVertexNormals();
-    const c = new Float32Array(n.attributes.position.count * 3), w = new Float32Array(n.attributes.position.count).fill(glow);
-    for (let i = 0; i < n.attributes.position.count; i++) { c[i * 3] = col[0]; c[i * 3 + 1] = col[1]; c[i * 3 + 2] = col[2]; }
-    n.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    n.setAttribute('glow', new THREE.BufferAttribute(w, 1));
-    this.parts.push(n);
-    return this;
-  }
-  box(w: number, h: number, d: number, x: number, y: number, z: number, col: RGB, glow = 0) {
-    return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), col, glow);
-  }
-  /** cylinder with its base at y */
-  cyl(rb: number, rt: number, h: number, x: number, y: number, z: number, col: RGB, glow = 0, radial = 8) {
-    return this.add(new THREE.CylinderGeometry(rt, rb, h, radial, 1, true).translate(x, y + h / 2, z), col, glow);
-  }
-  /** Angled branch/limb cylinder from (x0, y0, z0) to (x1, y1, z1). */
-  limb(rb: number, rt: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB, glow = 0, radial = 6) {
-    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-    const len = Math.hypot(dx, dy, dz);
-    if (len < 1e-3) return this;
-    const g = new THREE.CylinderGeometry(rt, rb, len, radial, 1, true);
-    const up = new THREE.Vector3(0, 1, 0);
-    const dir = new THREE.Vector3(dx / len, dy / len, dz / len);
-    const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5), q, new THREE.Vector3(1, 1, 1));
-    g.applyMatrix4(m);
-    return this.add(g, col, glow);
-  }
-  ico(r: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, col: RGB, glow = 0, detail = 0) {
-    const g = new THREE.IcosahedronGeometry(r, detail);
-    const pos = g.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-      const crinkle = 0.72 + 0.42 * Math.sin(vx * 7.3 + x * 2.1 + vy * 5.7) * Math.cos(vz * 6.9 + z * 1.7 - vx * 4.1);
-      pos.setXYZ(i, vx * sx * crinkle + x, vy * sy * crinkle + y, vz * sz * crinkle + z);
-    }
-    const n = g.index ? g.toNonIndexed() : g;
-    n.deleteAttribute('uv');
-    n.computeVertexNormals();
-    const nrm = n.attributes.normal as THREE.BufferAttribute;
-    const nPos = n.attributes.position as THREE.BufferAttribute;
-    const c = new Float32Array(nPos.count * 3), w = new Float32Array(nPos.count);
-    for (let i = 0; i < nPos.count; i++) {
-      const ny = nrm.getY(i);
-      const px = nPos.getX(i), py = nPos.getY(i), pz = nPos.getZ(i);
-      const leafShade = Math.max(0.32, Math.min(1.38, 0.78 + 0.35 * ny + 0.25 * Math.sin(px * 9.1 + py * 7.3 + pz * 8.7)));
-      c[i * 3] = col[0] * leafShade;
-      c[i * 3 + 1] = col[1] * leafShade;
-      c[i * 3 + 2] = col[2] * leafShade;
-      w[i] = glow * Math.max(0.15, 0.65 - 0.35 * ny);
-    }
-    n.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    n.setAttribute('glow', new THREE.BufferAttribute(w, 1));
-    this.parts.push(n);
-    return this;
-  }
-  sphere(r: number, x: number, y: number, z: number, col: RGB, glow = 0) {
-    return this.add(new THREE.SphereGeometry(r, 8, 6).translate(x, y, z), col, glow);
-  }
-  build() {
-    const g = mergeGeometries(this.parts, false)!;
-    for (const p of this.parts) p.dispose();
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-const GREY: RGB = [0.08, 0.085, 0.095], DARK: RGB = [0.03, 0.032, 0.038], GREEN_MET: RGB = [0.04, 0.16, 0.1];
-
-function lampGeo() {
-  const k = new Kit();
-  k.cyl(0.16, 0.14, 0.95, 0, 0, 0, GREY, 0, 8);                       // cast-iron octagon base
-  k.cyl(0.10, 0.065, 8.5, 0, 0.95, 0, GREY, 0, 8);                    // tapered steel shaft
-  k.box(2.35, 0.09, 0.09, 1.15, 9.35, 0, GREY);                       // mast arm
-  k.box(0.95, 0.14, 0.38, 2.25, 9.3, 0, [0.11, 0.11, 0.12]);          // cobra head housing
-  k.box(0.84, 0.11, 0.34, 2.25, 9.18, 0, [1.0, 0.72, 0.40], 1);       // thicker warm LED/sodium diffuser (no sub-pixel HDR strobing)
-  // NYC blue/white street-name blade sign on pole
-  k.box(0.12, 0.22, 0.85, 0, 4.2, 0.38, [0.05, 0.22, 0.55], 0.15);
-  return k.build();
-}
 
 /**
  * New York street trees: the five most planted species of the 2015 NYC Street Tree Census, weighted by their share
@@ -274,35 +189,6 @@ function treeGeo(sp: TreeSpecies) {
   return k.build();
 }
 
-function signalGeo(side: 1 | -1) {
-  const k = new Kit();
-  const f = -side;
-  k.cyl(0.14, 0.14, 0.75, 0, 0, 0, [0.22, 0.16, 0.03], 0, 8);         // NYC yellow/bronze base
-  k.cyl(0.095, 0.075, 5.55, 0, 0.75, 0, [0.24, 0.18, 0.04], 0, 8);
-  k.box(7.0, 0.1, 0.1, 3.5, 6.1, 0, GREY);
-  // NYC green street name sign on mast arm
-  k.box(1.4, 0.32, 0.06, 2.1, 6.1, f * 0.08, [0.03, 0.24, 0.11], 0.18);
-  for (const x of [6.2, 3.6]) {
-    k.box(0.4, 1.2, 0.32, x, 5.45, 0, [0.18, 0.13, 0.02]);            // NYC yellow signal housing
-    k.box(0.5, 1.3, 0.04, x, 5.45, -f * 0.17, [0.03, 0.03, 0.03]);
-    k.box(0.26, 0.26, 0.06, x, 5.8, f * 0.17, [1, 0.1, 0.06], 1);
-    k.box(0.26, 0.26, 0.06, x, 5.45, f * 0.17, [1, 0.72, 0.06], 2);
-    k.box(0.26, 0.26, 0.06, x, 5.1, f * 0.17, [0.1, 1, 0.45], 3);
-  }
-  return k.build();
-}
-
-function hydrantGeo() {
-  const k = new Kit();
-  const body: RGB = [0.04, 0.04, 0.045], dome: RGB = [0.68, 0.7, 0.74]; // NYC black body + silver bonnet
-  k.cyl(0.14, 0.12, 0.55, 0, 0, 0, body, 0, 8);
-  k.cyl(0.16, 0.16, 0.08, 0, 0.55, 0, dome, 0, 8);
-  k.sphere(0.12, 0, 0.7, 0, dome);
-  k.box(0.32, 0.1, 0.1, 0, 0.38, 0, dome);
-  k.box(0.1, 0.1, 0.12, 0.17, 0.28, 0, dome);
-  return k.build();
-}
-
 function benchGeo() {
   const k = new Kit();
   const wood: RGB = [0.14, 0.09, 0.05];
@@ -322,21 +208,6 @@ function busGeo() {
   k.box(0.07, 0.9, 1.1, -0.66, 1.3, -0.1, [0.95, 0.62, 0.32], 0.3);
   k.box(0.5, 0.05, 2.2, -0.35, 0.45, -0.3, metal);
   k.box(0.05, 0.12, 3.7, 0.78, 2.45, 0, [0.9, 0.92, 0.98], 0.75);
-  return k.build();
-}
-
-function subwayGeo() {
-  const k = new Kit();
-  k.box(3.4, 0.03, 1.8, 0, 0.02, 0, [0.005, 0.005, 0.006]);
-  for (const z of [-0.95, 0.95]) {
-    k.box(3.4, 0.07, 0.07, 0, 1.05, z, GREEN_MET);
-    k.box(3.4, 0.07, 0.07, 0, 0.55, z, GREEN_MET);
-    for (const x of [-1.6, -0.8, 0, 0.8, 1.6]) k.cyl(0.035, 0.035, 1.05, x, 0, z, GREEN_MET, 0, 6);
-  }
-  for (const x of [-1.75, 1.75]) {
-    k.cyl(0.07, 0.07, 2.5, x, 0, 0.95, GREEN_MET, 0, 6);
-    k.sphere(0.24, x, 2.75, 0.95, [0.25, 1.0, 0.4], 1);
-  }
   return k.build();
 }
 
@@ -377,13 +248,6 @@ function kioskGeo() {
   return k.build();
 }
 
-function wasteGeo() {
-  const k = new Kit();
-  k.cyl(0.26, 0.24, 0.85, 0, 0, 0, GREEN_MET, 0, 8);
-  k.cyl(0.28, 0.28, 0.06, 0, 0.85, 0, DARK, 0, 8);
-  return k.build();
-}
-
 /** 3D brick & concrete masonry wall chunk for ground-floor wall demolition. */
 function wallDebrisGeo() {
   const k = new Kit();
@@ -408,11 +272,11 @@ function sparkGeo() {
 
 // ---- materials ----------------------------------------------------------------------------------------------------------------------
 
-function litMaterial(glowGain: number, rough = 0.75, metal = 0.05, tint?: any) {
+function litMaterial(glowGain: number, rough = 0.75, metal = 0.05, tint?: any, always = false) {
   const m = new THREE.MeshStandardNodeMaterial();
   const col = attribute('color', 'vec3'), glow = attribute('glow', 'float');
   m.colorNode = tint ? col.mul(tint) : col;
-  m.emissiveNode = col.mul(glow).mul(glowGain);
+  m.emissiveNode = always ? col.mul(glow).mul(glowGain) : col.mul(glow).mul(glowGain).mul(mix(0.15, 1, cityNight));
   m.roughness = rough; m.metalness = metal;
   return m;
 }
@@ -428,7 +292,7 @@ function lampFixtureMaterial() {
   const dist = positionView.z.negate();
   const distantGain = mix(float(2.4), float(1.18), smoothstep(28.0, 115.0, dist));
   m.colorNode = col;
-  m.emissiveNode = col.mul(glow).mul(distantGain);
+  m.emissiveNode = col.mul(glow).mul(distantGain).mul(lampNight);
   m.roughness = 0.45; m.metalness = 0.35;
   return m;
 }
@@ -452,7 +316,7 @@ function treeMaterial() {
   const leafShade = mix(0.24, 1.38, leafClump);
   m.colorNode = col.mul(speciesTint).mul(leafShade);
   // Warm amber streetlight subsurface translucency on the outer leaf tips of the lower boughs
-  m.emissiveNode = vec3(1.0, 0.66, 0.30).mul(col).mul(subsurf).mul(leafClump).mul(1.85);
+  m.emissiveNode = vec3(1.0, 0.66, 0.30).mul(col).mul(subsurf).mul(leafClump).mul(1.85).mul(lampNight);
   m.roughness = 0.86;
   m.metalness = 0.02;
   const dfadeTree = float(1).sub(smoothstep(18.0, 52.0, positionView.z.negate()));
@@ -479,7 +343,7 @@ function lampPoolMaterial() {
   const fall = float(1).sub(smoothstep(0.0, 1.0, r)).pow(2.4);
   const dist = positionView.z.negate();
   const far = float(1).sub(smoothstep(120, 260, dist));
-  m.colorNode = vec3(1.0, 0.66, 0.34).mul(fall).mul(far).mul(0.48);
+  m.colorNode = vec3(1.0, 0.66, 0.34).mul(fall).mul(far).mul(0.48).mul(lampNight);
   m.opacityNode = float(1);
   m.transparent = true; m.blending = THREE.AdditiveBlending; m.depthWrite = false; m.fog = false;
   m.polygonOffset = true; m.polygonOffsetFactor = -4; m.polygonOffsetUnits = -4;
@@ -505,7 +369,7 @@ function lampBeamMaterial() {
   const nearFade = smoothstep(2.5, 9.5, dist);
   const farFade = float(1).sub(smoothstep(130, 270, dist));
   const beam = coneBody.add(headHalo).mul(edge).mul(nearFade).mul(farFade).mul(0.19);
-  m.colorNode = vec3(1.0, 0.74, 0.44).mul(beam);
+  m.colorNode = vec3(1.0, 0.74, 0.44).mul(beam).mul(lampNight);
   m.opacityNode = float(1);
   m.transparent = true;
   m.blending = THREE.AdditiveBlending;
@@ -608,7 +472,7 @@ interface Particle {
   maxAge: number;
 }
 
-export interface NycPropsOptions { lights?: number; lampLightIntensity?: number }
+export interface NycPropsOptions { cityId?: string; lights?: number; lampLightIntensity?: number }
 
 const _mat4 = new THREE.Matrix4();
 const _pos = new THREE.Vector3();
@@ -681,6 +545,8 @@ export class NycProps {
   private byId = new Map<number, LightCand>();
   private taken = new Set<number>();
   private lampIntensity: number;
+  /** the city's own lamps, traffic lights, hydrants ... (streetFurniture.ts) */
+  private readonly style: ReturnType<typeof furnitureFor>;
   /** True after GPU shader warmup so empty/idle pre-allocated InstancedMeshes can skip draw calls without shader recompiles. */
   private warmed = false;
 
@@ -688,12 +554,13 @@ export class NycProps {
     this.root.name = 'nyc_props';
     this.root.matrixAutoUpdate = false;   // it and every instanced mesh below sit at identity and never move
     this.lampIntensity = opts.lampLightIntensity ?? 55;
+    this.style = furnitureFor(opts.cityId ?? 'nyc');
     const mk = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, cap: number, stride = 0, attr?: THREE.InstancedBufferAttribute) => {
       const s = new InstanceSet(geo, mat, cap, stride, 'nyc_' + name, attr);
       this.sets[name] = s; this.root.add(s.mesh); this.meshes.push(s.mesh);
       return s;
     };
-    mk('lamp', lampGeo(), lampFixtureMaterial(), 6000);
+    mk('lamp', lampGeo(this.style), lampFixtureMaterial(), 6000);
     // one instanced mesh per species (capacity ~ census share; 19,000 in all)
     const treeMat = treeMaterial();
     for (const sp of TREE_SPECIES) if (treeW[sp.id] > 0) mk(`tree_${sp.id}`, treeGeo(sp.id), treeMat, Math.round(19000 * treeW[sp.id]));
@@ -720,17 +587,17 @@ export class NycProps {
     }
     const phaseA = new THREE.InstancedBufferAttribute(new Float32Array(900 * 2), 2);
     const phaseB = new THREE.InstancedBufferAttribute(new Float32Array(900 * 2), 2);
-    mk('signalR', signalGeo(1), signalMaterial(phaseA), 900, 2, phaseA);
-    mk('signalL', signalGeo(-1), signalMaterial(phaseB), 900, 2, phaseB);
-    mk('hydrant', hydrantGeo(), litMaterial(0, 0.4, 0.5), 1500);
+    mk('signalR', signalGeo(1, this.style), signalMaterial(phaseA), 900, 2, phaseA);
+    mk('signalL', signalGeo(-1, this.style), signalMaterial(phaseB), 900, 2, phaseB);
+    mk('hydrant', hydrantGeo(this.style), litMaterial(0, 0.4, 0.5), 1500);
     mk('bench', benchGeo(), litMaterial(0, 0.8), 2200);
     mk('bus', busGeo(), litMaterial(3.0, 0.5, 0.3), 400);
-    mk('subway', subwayGeo(), litMaterial(5.0, 0.55, 0.35), 400);
+    mk('subway', subwayGeo(this.style), litMaterial(5.0, 0.55, 0.35), 400);
     mk('steam', steamGeo(), litMaterial(0, 0.6, 0.2), 200);
     mk('scaffold', scaffoldGeo(), litMaterial(5.0, 0.8, 0.1), 1500);
     mk('cone', coneGeo(), litMaterial(1.0, 0.6), 600);
     mk('kiosk', kioskGeo(), litMaterial(3.5, 0.65), 300);
-    mk('waste', wasteGeo(), litMaterial(0, 0.55, 0.35), 1500);
+    mk('waste', wasteGeo(this.style), litMaterial(0, 0.55, 0.35), 1500);
 
     // Lamp light pools & soft volumetric light beams: mirror lamp matrix slots so broken poles extinguish cleanly
     const disc = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(2.2, 0.09, 0);
@@ -779,7 +646,7 @@ export class NycProps {
 
     // Electric & metallic collision sparks (for sheared poles & storefronts)
     const SPARK_CAP = 320;
-    this.sparkMesh = new THREE.InstancedMesh(sparkGeo(), litMaterial(6.5, 0.2, 0.5), instanceSlots(SPARK_CAP));
+    this.sparkMesh = new THREE.InstancedMesh(sparkGeo(), litMaterial(6.5, 0.2, 0.5, undefined, true), instanceSlots(SPARK_CAP));
     this.sparkMesh.instanceMatrix.array.fill(0);
     this.sparkMesh.count = 1;
     this.sparkMesh.frustumCulled = false;
@@ -843,7 +710,7 @@ export class NycProps {
       if (s.pend >= 0) {
         s.id = s.pend; s.pend = -1; s.base = s.pbase; s.curRange = s.prange;
         s.light.position.set(s.px, s.pz, -s.py); s.light.updateMatrix(); s.light.updateMatrixWorld(true); s.light.color.copy(s.pc); s.light.distance = s.curRange;
-        s.target = 1; s.cur = 1; s.light.intensity = s.base;
+        s.target = 1; s.cur = 1; s.light.intensity = s.base * lampNight.value;
       }
     }
   }
@@ -1001,7 +868,7 @@ export class NycProps {
   }
 
   setTile(key: string, data: unknown) {
-    const d = data as PropsData;
+    const src = data as PropsData, d: PropsData = this.style.hydrant ? src : { ...src, hydrant: [] };   // hydrants under pavement covers
     const z = d.z ?? 0;
     // real terrain (streamer.terrain): every prop at the ground under it; a flat city keeps the tile's one height
     const hAt = this.heightAt, zAt = (x: number, y: number) => (hAt ? hAt(x, y) : z);
@@ -1646,7 +1513,7 @@ export class NycProps {
       } else if (s.id >= 0 && s.target === 0 && s.cur < 0.025) s.id = -1;
       const k = s.target > s.cur ? kIn : kOut;
       s.cur += (s.target - s.cur) * k;
-      s.light.intensity = s.cur < 0.01 ? 0 : s.base * s.cur;
+      s.light.intensity = s.cur < 0.01 ? 0 : s.base * s.cur * lampNight.value;
       s.light.distance = s.cur < 0.01 ? 0.01 : s.curRange * this.rangeScale;   // uses curRange so pending swap never snaps active light radius!
     }
   }

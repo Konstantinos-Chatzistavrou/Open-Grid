@@ -22,7 +22,7 @@ export const DEFAULT_AVATAR_GEAR: AvatarGear = {
   accent: '#ff2d6a',
   visor: '#141824',
   suit: '#1d2230',
-  gloves: '#ff2d6a',
+  gloves: '#23252b',
   shoes: '#f4f4f6',
 };
 

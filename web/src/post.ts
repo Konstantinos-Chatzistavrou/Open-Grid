@@ -21,7 +21,7 @@ import { Fn, clamp, float, int, log, max, min, mix, pass, positionView, rtt, scr
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import * as SMAAModule from 'three/addons/tsl/display/SMAANode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
-import { CURVES, GRADE, LOOKS, applyLook, filmGrain, toneGrade, type CurveName } from './fx/grade';
+import { CURVES, GRADE, GRADE_FIXED, LOOKS, applyLook, filmGrain, toneGrade, type CurveName } from './fx/grade';
 import { DepthFx } from './fx/depthFx';
 import { UltraFx } from './fx/gtaoTraa';
 import { PROP_DETAIL_LAYER, PlanarRoadReflector } from './fx/roadReflections';
@@ -226,6 +226,9 @@ export class Post {
   private mirrorTick = 1;
   get mirror() { return this.mirrorMix.value > 0; }
   set mirror(on: boolean) { this.mirrorMix.value = on ? 1 : 0; }
+  /** draw the rear view without the strip on screen: the mirrors inside the car show it (scene/cockpit) */
+  mirrorInCar = false;
+  get mirrorTexture() { return this.mirrorPass.getTexture('output'); }
 
   /** Optional hook called immediately before any scene pass (main, planar road reflection, rear-view mirror) renders. */
   onBeforeScenePass: ((cam: THREE.Camera) => void) | null = null;
@@ -278,6 +281,7 @@ export class Post {
     const look = q.get('look');
     if (look && look in LOOKS) applyLook(look as keyof typeof LOOKS);
     for (const k of ['contrast', 'sat', 'split', 'grain', 'lift', 'exposure'] as const) if (q.has(k)) (GRADE[k] as { value: number }).value = Number(q.get(k));
+    GRADE_FIXED.on = !!look || !grading || ['contrast', 'sat', 'split', 'grain', 'lift', 'exposure'].some((k) => q.has(k));
     const bloomStrength = Number(q.get('bs') ?? BLOOM.strength), bloomRadius = Number(q.get('br') ?? BLOOM.radius);
     const bloomThreshold = Number(q.get('bt') ?? BLOOM.threshold), bloomKnee = Number(q.get('bk') ?? BLOOM.knee);
     // Presets whose bloom input is the plain scene colour (high, medium) share ONE BloomNode and, for grade 'full', one
@@ -301,7 +305,7 @@ export class Post {
       const mp = this.mirrorPass as unknown as { updateBefore(f: unknown): unknown };
       const render = mp.updateBefore.bind(mp);
       mp.updateBefore = (f) => {
-        if (this.mirrorMix.value > 0 && this.mirrorTick++ % Math.max(1, this.mirrorEvery) === 0) {
+        if ((this.mirrorMix.value > 0 || this.mirrorInCar) && this.mirrorTick++ % Math.max(1, this.mirrorEvery) === 0) {
           this.onBeforeScenePass?.(this.mirrorCam);
           return render(f);
         }

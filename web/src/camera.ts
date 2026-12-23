@@ -20,6 +20,7 @@ import * as THREE from 'three/webgpu';
 import { GROUP_VIEW, type PhysicsWorld } from './physics/world';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { OUT } from './physics/core';
+import { defaultView, type CockpitView } from './cabin-data';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const OMEGA = 7.2;          // rad/s: spring natural frequency (tighter response so steering never feels rubbery)
@@ -75,8 +76,11 @@ export class CameraRig {
   private want = new THREE.Vector3();
   private head = new THREE.Vector3();
   private bumperQ = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
-  /** cockpit view: a touch of downward pitch so the dash and screen sit in frame */
-  private cockpitTilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.07);
+  /** cockpit view: the driver's eyes from the car's centre of mass (each car's own, measured), and the player's settings */
+  readonly eye = new THREE.Vector3(0.33, 0.66, 0.02);
+  view: CockpitView = defaultView();
+  private headAt = new THREE.Vector3(); private headV = new THREE.Vector3(); private yawLook = 0;
+  private levelQ = new THREE.Quaternion(); private seatQ = new THREE.Quaternion(); private baseNear = 0;
   private punch = 0;                              // deg
   private shake = 0;                              // 0..1 redline shake envelope
   private cockpitJoltPos = 0;                     // m: 6.5 Hz damped suspension cockpit micro-shake (PR-P23 UE5 parity)
@@ -162,16 +166,17 @@ export class CameraRig {
       const joltAcc = driveY - wn * wn * this.cockpitJoltPos - 2 * zeta * wn * this.cockpitJoltVel;
       this.cockpitJoltVel += joltAcc * dt;
       this.cockpitJoltPos = Math.max(-0.014, Math.min(0.014, this.cockpitJoltPos + this.cockpitJoltVel * dt));
-      const joltY = cockpit ? this.cockpitJoltPos : (hood ? this.cockpitJoltPos * 0.45 : 0);
-      // cockpit: behind the wheel at driver eye height (~1.1 m above the road: carPos is the body centre, ~0.45 m up), so the dash-mounted nav screen is in frame
-      cam.position.copy(carPos).add(this.tmp.set(cockpit ? 0.33 : 0, (cockpit ? 0.66 : hood ? 1.05 : 0.62) + joltY, cockpit ? 0.02 : hood ? 0.95 : 0.25).applyQuaternion(carQuat));
-      cam.quaternion.copy(carQuat).multiply(this.bumperQ);
-      if (cockpit) cam.quaternion.multiply(this.cockpitTilt);
+      if (cockpit) { this.seat(dt, carPos, carQuat, carAcc, out); cam.position.add(this.tmp.set(0, this.cockpitJoltPos * this.view.motion, 0).applyQuaternion(carQuat)); }
+      else {
+        cam.position.copy(carPos).add(this.tmp.set(0, (hood ? 1.05 : 0.62) + (hood ? this.cockpitJoltPos * 0.45 : 0), hood ? 0.95 : 0.25).applyQuaternion(carQuat));
+        cam.quaternion.copy(carQuat).multiply(this.bumperQ);
+      }
       if (Math.abs(this.freeYaw) > 1e-4 || Math.abs(this.freePitch) > 1e-4) {
         this.lookEuler.set(this.freePitch, this.freeYaw, 0, 'YXZ');
         this.lookQ.setFromEuler(this.lookEuler);
         cam.quaternion.multiply(this.lookQ);
       }
+      if (cockpit) { this.applyShake(0.45 * this.view.motion); this.setFov(this.view.fov, 0, 0, 0, dt); this.first = true; return; }   // a fixed field of view: distances must read the same at any speed
       this.applyShake(hood ? 0.35 : 0.45);     // subtler: the view already moves with the body
       this.setFov(hood ? 68 : 72, this.speedFov(speed) * 0.6, this.punch * 0.6, FOV_EXTRA_MAX * 0.6, dt);
       this.first = true;
@@ -267,6 +272,24 @@ export class CameraRig {
     this.setFov(60, this.speedFov(speed), this.punch, FOV_EXTRA_MAX, dt);
     this.first = false;
   }
+
+  /**
+   * The driver's head: at the eye point plus the player's seat setting. It leans against the car's acceleration on a damped
+   * spring (a neck, a few centimetres), turns a little into the corner, and keeps part of its own horizon when the car rolls
+   * and pitches. All three can be turned off.
+   */
+  private seat(dt: number, carPos: THREE.Vector3, carQuat: THREE.Quaternion, carAcc: THREE.Vector3, out: Float64Array) {
+    const V = this.view, cam = this.camera, inv = this.lookQ.copy(carQuat).invert(), a = this.tmp.copy(carAcc).applyQuaternion(inv).clampLength(0, 30);
+    const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n; for (let i = 0; i < n; i++) { this.headV.addScaledVector(a, -0.22 * h).addScaledVector(this.headAt, -160 * h).multiplyScalar(Math.exp(-15 * h)); this.headAt.addScaledVector(this.headV, h); }
+    this.headAt.clampLength(0, 0.05);
+    const w = Math.min(1, Math.abs(out[OUT.speed]) / 8); this.yawLook += ((out[OUT.steer] || 0) * 0.55 * V.look * w - this.yawLook) * (1 - Math.exp(-dt * 5));
+    cam.position.copy(this.eye).add(this.want.set(V.seatX, V.seatY, V.seatZ)).addScaledVector(this.headAt, V.motion).applyQuaternion(carQuat).add(carPos);
+    const f = this.want.set(0, 0, 1).applyQuaternion(carQuat), yaw = Math.atan2(f.x, f.z); this.seatQ.copy(carQuat);
+    if (V.horizon > 0 && f.y * f.y < 0.5) this.seatQ.slerp(this.levelQ.setFromAxisAngle(UP, yaw), V.horizon);
+    cam.quaternion.copy(this.seatQ).multiply(this.bumperQ); this.lookEuler.set(V.tilt * D2R, this.yawLook, 0, 'YXZ'); cam.quaternion.multiply(this.lookQ.setFromEuler(this.lookEuler));
+  }
+  /** things in the cabin are centimetres away: the near plane moves in while sitting inside */
+  near(inside: boolean) { const c = this.camera; if (!this.baseNear) this.baseNear = c.near; const n = inside ? Math.min(0.04, this.baseNear) : this.baseNear; if (c.near !== n) { c.near = n; c.updateProjectionMatrix(); } }
 
   /** Low-frequency rotational shake (never position): two octaves of value noise at 3.5 and
    *  6.5 Hz, independent per axis, scaled by the redline envelope. */

@@ -51,11 +51,20 @@ const SIDEWALKS: Record<string, Sidewalk> = {
   melbourne: { kind: 'slab', a: 0.6, b: 0.3, col: [0.06, 0.065, 0.075], bond: true },
   crete: { kind: 'slab', a: 0.55, b: 0.4, col: [0.34, 0.31, 0.26], bond: true },
 };
+/** Stone of the city's squares (linear): the scanned setts keep their relief, the colour is the city's. New York keeps the scan as it is. */
+const PLAZAS: Record<string, [number, number, number]> = {
+  paris: [0.21, 0.205, 0.2], london: [0.27, 0.24, 0.195], berlin: [0.2, 0.2, 0.2], madrid: [0.29, 0.28, 0.265], barcelona: [0.26, 0.24, 0.215],
+  lisbon: [0.42, 0.41, 0.38], amsterdam: [0.17, 0.085, 0.06], tokyo: [0.25, 0.245, 0.235], seoul: [0.27, 0.265, 0.255], singapore: [0.27, 0.22, 0.185],
+  melbourne: [0.15, 0.15, 0.16], toronto: [0.29, 0.285, 0.28], chicago: [0.28, 0.275, 0.26], losangeles: [0.32, 0.3, 0.27], sanfrancisco: [0.27, 0.22, 0.19],
+  miami: [0.36, 0.34, 0.31], crete: [0.36, 0.33, 0.28],
+};
+let plazaCol: [number, number, number] | null = null;
 let SW: Sidewalk = { kind: 'slab', a: 1.52, b: 1.52, col: [0.165, 0.162, 0.158] };
 let isRuralGround = false;
 export function setGroundCity(id: string) {
   SW = SIDEWALKS[id] ?? { kind: 'slab', a: 1.5, b: 1.5, col: [0.165, 0.162, 0.158] };
   isRuralGround = id === 'crete';
+  plazaCol = PLAZAS[id] ?? null;
 }
 
 /** Dynamic rain wetness uniform (0.15 dry night sheen .. 1.0 full rainstorm puddles): zero-cost uniform update. */
@@ -346,7 +355,8 @@ function plaza() {
   if (kit.paving_stones) {
     const pv = kit.paving_stones;
     const uvP = kitUV(R, pv, 1.1);
-    const pDiff = texture(pv.diff, uvP).rgb;
+    const pScan = texture(pv.diff, uvP).rgb;
+    const pDiff = plazaCol ? pScan.div(vec3(0.166, 0.120, 0.080)).mul(vec3(...plazaCol)) : pScan;   // divided by the scan's measured mean colour
     const pArm = texture(pv.arm, uvP);
     const pNor = texture(pv.nor, uvP).rgb;
     const pDisp = texture(pv.disp, uvP).r;

@@ -9,12 +9,14 @@ import { materialsOf } from './city';
 import { assetUrl, loadGLTF } from './loaders';
 
 import type { DamageVisualConfig } from './damage';
+import { Lamps } from './lamps';
 import { FINISHES, type Finish } from '../garage';
 import { CarCustomizer, installAero, installLivery } from './custom';
 import type { CarPaintWgslUniforms } from '../fx/carPaintWgsl';
 import { exactBox } from './parts/fit';
 import { Driver } from './driver';
 import { mergeStaticMeshes } from './merge';
+import { Cockpit, type CockpitCfg } from './cockpit/cockpit';
 import { PROP_DETAIL_LAYER } from '../fx/roadReflections';
 import { prepareModularCarPanels, type ModularPanelRig } from './garage/carPanelSplitter';
 
@@ -57,10 +59,14 @@ export interface CarVisualConfig extends DamageVisualConfig {
   /** driver's hip point in model space (x = left, y = up, z = forward) and figure scale */
   driver_seat_m?: [number, number, number];
   driver_scale?: number;
+  /** measured cabin (tools/pipeline/car_cockpit.py): wheel, eye point, gauges, inner shape */
+  cockpit?: CockpitCfg;
   /** opaque cabin shells that would hide the driver (no cockpit is drawn: the driver is) */
   hide_for_driver?: string[];
   /** Model track minus physics track, per side (m): the wheels sit this much further out. */
   wheel_visual_offset_m?: number;
+  /** rear axle, when it differs (a body whose rear track is not the front's) */
+  wheel_visual_offset_rear_m?: number;
   collision_box: { size_m: [number, number, number]; centre_in_model_m: [number, number, number]; end_lift_m: number; end_lift_start_m: number };
   paint_material: string;
   default_paint: [number, number, number];
@@ -621,6 +627,8 @@ export function setupCarMaterials(model: THREE.Object3D, cfg: CarVisualConfig, p
         }
         phys.envMapIntensity = 1.9;
       }
+      // glass that asks for real refraction costs a second drawing of the whole scene and, being black, shows nothing: plain tinted panes instead
+      { const p = mat as THREE.MeshPhysicalMaterial; if ((p.transmission ?? 0) > 0) { const c = p.color, dark = Math.max(c.r, c.g, c.b) < 0.2; p.transmission = 0; p.transmissionMap = null; p.thickness = 0; p.transparent = true; p.depthWrite = false; p.opacity = Math.min(p.opacity < 1 ? p.opacity : 0.35, dark ? 0.6 : 0.35); if (dark) p.opacity = 0.6; } }
       if (mat.name === 'light_beam') m.visible = false;   // fake beams: replaced by real spot lights
     });
   });
@@ -656,7 +664,9 @@ export class CarVisual {
   private blurOp = uniform(0);
   private shadowOp = uniform(0.92);
   private contactShadow: THREE.Mesh;
-  private tailMats: THREE.MeshStandardMaterial[] = [];
+  private tailMats: THREE.MeshStandardMaterial[] = []; private lamps: Lamps | null = null;
+  /** the file's own glowing lamp materials (config lamps.*_materials) with the glow they were made with */
+  private lampMats: { mat: THREE.MeshStandardMaterial; full: number; head: boolean }[] = [];
   private lastUpdate = 0;
   /** headlight strength factor: 1 driving, ~0.015 in the showroom (title/garage), where bright nose spots otherwise bloom into a fireball */
   dim = 1;
@@ -670,12 +680,16 @@ export class CarVisual {
   /** Headlight switch (L). Off = intensity 0, never visible = false (that recompiles every material). */
   lightsOn = true;
   lightsBroken = false;
+  /** the tail and brake lights, broken by a rear hit (a front one leaves them working) */
+  rearLightsBroken = false;
   readonly velocity = new THREE.Vector3();   // m/s, world (for debris)
   /** The car's own clone of the paint material (garage colour + finish). */
   readonly paint: THREE.MeshPhysicalMaterial | null;
   /** garage parts and colours (custom.ts) and the driver in the seat (driver.ts) */
   readonly custom: CarCustomizer;
   readonly driver: Driver;
+  /** steering wheel, instruments, mirror, seats and the rest of the inside (null: a car without cabin measurements) */
+  readonly cockpit: Cockpit | null = null;
   /** True modular hinged doors, hood, trunk, hydraulic struts & engine/frunk/trunk bays (carPanelSplitter.ts). */
   readonly modularPanels: ModularPanelRig;
 
@@ -722,6 +736,16 @@ export class CarVisual {
         }
       });
     }
+    if (cfg.lamps) {
+      this.lamps = Lamps.build(model, cfg.lamps);
+      const seen = new Set<THREE.Material>(), T = cfg.lamps.tail_materials ?? [], H = cfg.lamps.head_materials ?? [];
+      if (T.length + H.length) model.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) for (const mat of materialsOf(o as THREE.Mesh) as THREE.MeshStandardMaterial[]) {
+          const head = H.includes(mat.name); if (seen.has(mat) || !(head || T.includes(mat.name))) continue;
+          seen.add(mat); this.lampMats.push({ mat, full: Math.max(mat.emissiveIntensity, 1), head });
+        }
+      });
+    }
     // Soft ground contact shadow beneath chassis + 4 tires
     const cb = cfg.collision_box;
     this.contactShadow = createContactShadow(cb.size_m[0] * 1.24, cb.size_m[2] * 1.18, cb.centre_in_model_m[2], this.shadowOp as unknown as THREE.Node<'float'>);
@@ -753,13 +777,18 @@ export class CarVisual {
     const mats = model.userData.carMats as { paint: THREE.MeshPhysicalMaterial | null; glass: THREE.MeshPhysicalMaterial | null; carbon: THREE.MeshPhysicalMaterial | null };
     this.modularPanels = prepareModularCarPanels(model, this.wheels.map((w) => w.node), cfg.model);
     this.custom = new CarCustomizer(model, mats.paint, mats.glass, mats.carbon, this.headlights, this.wheels.map((w) => w.node), this.modularPanels);
+    this.custom.stockNozzles = () => this.detectExhaustNozzles();
+    this.custom.onTips = () => { this.flameGroup?.removeFromParent(); this.flameGroup = null; this.flameNozzles = []; };   // rebuilt at the new pipes
     this.custom.onWidebodyTrack = (m) => { this.widebodyTrackM = m; };
     this.driver = new Driver(new THREE.Vector3(...(cfg.driver_seat_m ?? [0.36, 0.25, -0.3])));
     this.driver.root.scale.setScalar(cfg.driver_scale ?? 0.93);
     model.add(this.driver.root);
+    if (cfg.cockpit) this.cockpit = new Cockpit(model, cfg.cockpit, cfg.model.match(/([a-z0-9_]+)_hero/)?.[1] ?? '', this.driver, this.modularPanels, cfg.driver_scale ?? 0.93);
+    this.custom.onCabin = (c) => this.cockpit?.apply(c);
     for (const nm of cfg.hide_for_driver ?? []) { const o = model.getObjectByName(nm); if (o) o.visible = false; }
     if (typeof location === 'undefined' || new URLSearchParams(location.search).get('merge') !== '0') this.mergeStatic();
     this.custom.prepareWidebody();   // after the merge: the widebody deforms the meshes the car really draws
+    this.cockpit?.line();
   }
 
   /**
@@ -775,7 +804,7 @@ export class CarVisual {
    */
   private mergeStatic() {
     const cfg = this.cfg, model = this.model;
-    const keep: THREE.Object3D[] = [this.contactShadow, this.driver.root, ...this.modularPanels.ownedNodes(), ...this.custom.ownedNodes()];
+    const keep: THREE.Object3D[] = [this.contactShadow, this.driver.root, ...(this.cockpit?.ownedNodes() ?? []), ...this.modularPanels.ownedNodes(), ...this.custom.ownedNodes()];
     for (const w of this.wheels) { keep.push(w.node); if (w.caliper) keep.push(w.caliper); }
     for (const nm of [...(cfg.front_lights ?? []), ...(cfg.rear_lights ?? []), ...(cfg.hide_for_driver ?? [])]) {
       const o = model.getObjectByName(nm);
@@ -815,6 +844,7 @@ export class CarVisual {
     const movingDirect = new Set<THREE.Object3D>([
       this.contactShadow,
       this.driver.root,
+      ...(this.cockpit?.ownedNodes() ?? []),
       ...rigid,
       ...this.modularPanels.ownedNodes(),
       ...this.custom.ownedNodes(),
@@ -830,9 +860,12 @@ export class CarVisual {
         : '';
       return /^(interior|dash|hardware|mechanical|caliper|disc|wheel_well|trim|rubber|grille|exhaust_bore)/i.test(matName);
     };
+    const inCabin = new Set<THREE.Object3D>();   // these freeze and layer their own
+    for (const r of [this.driver.root, ...(this.cockpit?.ownedNodes() ?? [])]) r.traverse((o) => { inCabin.add(o); });
+    saved += this.cockpit?.mergeStock() ?? 0;
     model.updateMatrixWorld(true);
     model.traverse((o) => {
-      if (o === model) return;
+      if (o === model || inCabin.has(o)) return;
       if ((o as THREE.Mesh).isMesh && isDetailPart(o)) {
         o.layers.set(PROP_DETAIL_LAYER);
       }
@@ -953,6 +986,7 @@ export class CarVisual {
     const wasIri = (m.iridescence ?? 0) > 0;
     m.color.set(hex);
     m.clearcoat = f.clearcoat;
+    m.specularIntensity = 1 - 0.88 * f.clearcoat;   // colour under lacquer has no surface of its own to glint: only bare finishes do
     m.clearcoatRoughness = f.ccRough;   // the coat's own highlight: crisp on candy, a sheen on satin
     m.roughness = f.roughness;
     m.metalness = f.metalness;
@@ -960,12 +994,12 @@ export class CarVisual {
     m.envMapIntensity = f.env;          // how much of the city mirrors in the coat (probe per frame)
     // NFS Heat read: metallic and candy flake read as glitter standing next to the car, pearl shimmers, gloss has a
     // quiet grain, satin/matte barely any. normalScale is a uniform, so this costs no recompile.
-    const flake = finish === 'metallic' ? 0.20 : finish === 'candy' ? 0.24 : finish === 'pearl' ? 0.14 : finish === 'satin' ? 0.05 : finish === 'matte' ? 0 : 0.08;
+    const flake = finish === 'metallic' ? 0.20 : finish === 'candy' ? 0.24 : finish === 'pearl' ? 0.14 : finish === 'satin' ? 0.05 : finish === 'matte' ? 0 : 0.01;   // solid gloss has no flake
     m.normalScale.set(flake, flake);
     const lu = m.userData.livery as CarPaintWgslUniforms | undefined;
     if (lu) {
-      lu.flakeStrength.value = finish === 'candy' ? 0.55 : finish === 'metallic' ? 0.48 : finish === 'pearl' ? 0.36 : finish === 'gloss' ? 0.18 : finish === 'satin' ? 0.08 : 0.0;
-      lu.flopStrength.value = finish === 'pearl' ? 0.85 : finish === 'candy' ? 0.72 : finish === 'metallic' ? 0.58 : finish === 'gloss' ? 0.32 : finish === 'satin' ? 0.18 : 0.06;
+      lu.flakeStrength.value = finish === 'candy' ? 0.55 : finish === 'metallic' ? 0.48 : finish === 'pearl' ? 0.36 : finish === 'gloss' ? 0 : finish === 'satin' ? 0.08 : 0.0;
+      lu.flopStrength.value = finish === 'pearl' ? 0.85 : finish === 'candy' ? 0.72 : finish === 'metallic' ? 0.58 : finish === 'gloss' ? 0.06 : finish === 'satin' ? 0.18 : 0.06;
     }
     if (wasIri !== ((m.iridescence ?? 0) > 0)) m.needsUpdate = true;
   }
@@ -988,9 +1022,8 @@ export class CarVisual {
 
   /** Wheel hub centres and outer tyre radii in car MODEL space (used by Dents to keep crumpled fenders out of tyres). */
   wheelWells(): { pos: THREE.Vector3; radius: number }[] {
-    const off = (this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM;
     return this.wheels.map((w) => ({
-      pos: new THREE.Vector3(w.restPos.x + Math.sign(w.restPos.x) * off, w.restPos.y, w.restPos.z),
+      pos: new THREE.Vector3(w.restPos.x + Math.sign(w.restPos.x) * this.widebodyTrackM, w.restPos.y, w.restPos.z),
       radius: w.radius,
     }));
   }
@@ -1293,7 +1326,7 @@ export class CarVisual {
       boreGeo.rotateY(Math.PI); // face backward (-Z) out of the tailpipe
       const shimmerFinGeo = new THREE.PlaneGeometry(0.11, 0.22);
 
-      const nozzles = this.detectExhaustNozzles();
+      const nozzles = this.custom.fittedNozzles ?? this.detectExhaustNozzles();
       let avgX = 0, avgZ = 0, minX = Infinity, maxX = -Infinity;
       for (const nz of nozzles) {
         const pair = new THREE.Group();
@@ -1401,11 +1434,11 @@ export class CarVisual {
     this.root.updateMatrixWorld();
     this.custom.sync(pos, quat);
     const inv = this.physInv.compose(physPos, physQuat, ONE).invert();
-    const off = (this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM;
+    const offF = (this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM, offR = (this.cfg.wheel_visual_offset_rear_m ?? this.cfg.wheel_visual_offset_m ?? 0) + this.widebodyTrackM;
     const tNow = performance.now(), dtS = Math.min(0.05, Math.max(0.001, (tNow - this.lastUpdate) / 1000));
     const first = this.lastUpdate === 0;
     this.lastUpdate = tNow;
-    this.driver.update(out[OUT.steer] || 0, out[OUT.steer + 2] || 0, dtS);   // steering applied; body lateral accel (core y = left)
+    this.driver.update(out[OUT.steer + 2] || 0, dtS); this.cockpit?.update(out, dtS, tNow, this.dim > 0.5 || !this.cockpit.view.seated);   // steering applied; body lateral accel (core y = left)
 
     // Detect uninitialised `out` (all wheel world centres at origin while car isn't at origin)
     const outValid = (out[OUT.wheel(0)] !== 0 || out[OUT.wheel(0) + 1] !== 0 || out[OUT.wheel(0) + 2] !== 0
@@ -1420,7 +1453,7 @@ export class CarVisual {
       let centre: THREE.Vector3;
       if (outValid) {
         centre = this.tmpCentre.set(out[o], out[o + 1], out[o + 2]).applyMatrix4(inv).add(this.cg);
-        centre.x += Math.sign(centre.x || side) * off;
+        centre.x += Math.sign(centre.x || side) * (i < 2 ? offF : offR);
         // Enforce physical wheel-arch envelope around widebody-adjusted rest track so crash impulses NEVER pop wheels out
         centre.x = THREE.MathUtils.clamp(centre.x, trackTargetX - 0.06, trackTargetX + 0.06);
         centre.y = THREE.MathUtils.clamp(centre.y, w.restPos.y - 0.075, w.restPos.y + 0.062);
@@ -1477,7 +1510,14 @@ export class CarVisual {
     }
 
     // Dynamic brake light response (running tail glow -> crisp HDR crimson under braking)
-    if (this.tailMats.length && !this.lightsBroken) {
+    if (this.lamps || this.lampMats.length) {
+      const rear = !this.rearLightsBroken, braking = rear && this.dim > 0.5 ? THREE.MathUtils.clamp(out[OUT.brake] || 0, 0, 1) : 0, press = braking > 0.05 ? 0.4 + braking * 0.6 : 0;
+      // a loose connector flickers the beams (damage.ts): the lamps go with them
+      const spot = this.headlights[0], full = this.headlightIntensity * this.dim, front = this.lightsOn && !this.lightsBroken ? (spot && full > 0 ? THREE.MathUtils.clamp(spot.intensity / full, 0, 1) : 1) : 0;
+      if (this.lamps) { this.lamps.tail.value = rear ? (this.lightsOn ? 1.5 : 0) + press * 6.5 : 0; this.lamps.head.value = front * 3.4; }
+      for (const l of this.lampMats) l.mat.emissiveIntensity = l.full * (l.head ? front : rear ? Math.max(this.lightsOn ? 0.3 : 0, press) : 0);
+    }
+    if (this.tailMats.length && !this.rearLightsBroken) {
       const braking = this.dim > 0.5 && out[OUT.brake] > 0.05 ? THREE.MathUtils.clamp(out[OUT.brake], 0, 1) : 0;
       const baseGlow = this.lightsOn ? (this.dim > 0.5 ? 1.85 : 1.15) : 0.08;
       const targetGlow = baseGlow + braking * 7.5;

@@ -3,11 +3,11 @@
 Apache-2.0 — OpenGrid GTA 6-Style Headless Blender Car Processor (Blender 4.x / 5.x).
 
 Converts any CC-BY / CC0 Sketchfab car (.glb / .gltf) into a clean, de-branded, GTA 6-style
-subtly restyled, spinning-wheel, Garage-recolourable, OpenGrid-badged hero GLB ready for both
+reshaped, spinning-wheel, Garage-recolourable, OpenGrid-badged hero GLB ready for both
 WebGPU (meshopt + WebP, ~55k-85k tris) and UE 5.8 import.
 
 Key guarantees:
-  - Preserves the car's iconic silhouette with subtle GTA 6-style proportional restyling (~2.5%).
+  - Gives the car its own shape: a measured reshape (car_identity.py, target in car_identity.json; docs/car_distinctness.md).
   - Strips OEM logos/emblems/plates/text safely WITHOUT deleting car body meshes whose names
     happen to contain a manufacturer word (e.g. `Lambo_Door`, `Ferrari_Body`).
   - Auto-orients to OpenGrid convention (Blender -Y forward = glTF +Z forward, +X left, Z >= 0).
@@ -27,6 +27,7 @@ import sys
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +37,9 @@ from blender_prepare_car import (  # noqa: E402
     place_3d_brand_badges,
     detect_exhaust_nozzles_metadata,
 )
+import car_identity  # noqa: E402
+import car_panels  # noqa: E402
+import car_distinctness  # noqa: E402
 
 # Safe de-brand patterns: ONLY strip badges/logos/plates/text/stickers/decals (NEVER full body panels!)
 BADGE_STRIP_RE = re.compile(
@@ -85,7 +89,7 @@ def parse_args():
     p.add_argument("--paint-match", default="", help="Optional regex for primary exterior paint material")
     p.add_argument("--target-tris", type=int, default=72000)
     p.add_argument("--max-tex", type=int, default=1024)
-    p.add_argument("--restyle-scale", type=float, default=1.0, help="Multiplier on subtle GTA 6 FFD (1.0 = ~2.5%)")
+    p.add_argument("--restyle-scale", type=float, default=1.0, help="0 = marks off but shape untouched (for measuring)")
     return p.parse_args(argv)
 
 
@@ -93,20 +97,21 @@ def mesh_objs():
     return [o for o in bpy.context.scene.objects if o.type == "MESH" and o.data and len(o.data.polygons) > 0]
 
 
+def world_coords(o):
+    """(N, 3) world positions of a mesh object's vertices (numpy: the per-vertex Python loop took minutes on dense cars)"""
+    co = np.empty(len(o.data.vertices) * 3, np.float32)
+    o.data.vertices.foreach_get("co", co)
+    mw = np.array(o.matrix_world, np.float64)
+    return co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+
+
 def world_bbox(objs):
-    mn = Vector((1e9, 1e9, 1e9))
-    mx = Vector((-1e9, -1e9, -1e9))
+    lo, hi = np.full(3, 1e9), np.full(3, -1e9)
     for o in objs:
-        mw = o.matrix_world
-        for v in o.data.vertices:
-            p = mw @ v.co
-            if p.x < mn.x: mn.x = p.x
-            if p.y < mn.y: mn.y = p.y
-            if p.z < mn.z: mn.z = p.z
-            if p.x > mx.x: mx.x = p.x
-            if p.y > mx.y: mx.y = p.y
-            if p.z > mx.z: mx.z = p.z
-    return mn, mx
+        if len(o.data.vertices):
+            p = world_coords(o)
+            lo, hi = np.minimum(lo, p.min(0)), np.maximum(hi, p.max(0))
+    return Vector(lo.tolist()), Vector(hi.tolist())
 
 
 def obj_bbox(o):
@@ -250,15 +255,28 @@ def auto_orient_and_scale(target_len_m: float, extra_rot_z: float, flip_180: boo
     print(f"[scale] Normalized size: X={mx2.x-mn2.x:.3f}m Y(len)={mx2.y-mn2.y:.3f}m Z(h)={mx2.z-mn2.z:.3f}m (scale={scale_f:.4f})")
 
 
-def split_loose_objects(o):
-    bpy.ops.object.select_all(action="DESELECT")
-    o.select_set(True)
-    bpy.context.view_layer.objects.active = o
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.separate(type="LOOSE")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    return list(bpy.context.selected_objects)
+def axle_turn(P):
+    """How far a wheel is steered (radians): the axle is the direction its points are thinnest in."""
+    C = P - P.mean(0)
+    a = np.linalg.eigh(C.T @ C)[1][:, 0]
+    s = math.atan2(a[1] * np.sign(a[0]), abs(a[0]))
+    return s if math.radians(1.5) < abs(s) < math.radians(45) and abs(a[2]) < 0.3 else 0.0
+
+
+def split_loose_objects(o, wanted, many=False, coords=None):
+    """Split off the loose pieces of `o` whose bounds satisfy wanted(lo, hi); one object per group key it returns (None = stays).
+    (bpy.ops.mesh.separate made thousands of objects out of a dense four-wheel mesh and never finished.)"""
+    me = o.data
+    face_piece, lo, hi = car_identity.pieces(o, world_coords(o) if coords is None else coords)
+    keys = wanted(lo, hi) if many else [wanted(lo[i], hi[i]) for i in range(len(lo))]
+    face_key = [keys[k] for k in face_piece]
+    out = []
+    for key in sorted({k for k in keys if k}):
+        c = o.copy(); c.data = me.copy(); bpy.context.scene.collection.objects.link(c)
+        car_identity.delete_faces(c, np.array([k != key for k in face_key])); c.name = f"{key}_split"; out.append(c)
+    if out:
+        car_identity.delete_faces(o, np.array([k is not None for k in face_key]))
+    return out
 
 
 def join_objects(objs, name):
@@ -279,7 +297,12 @@ def decimate_object(o, target_faces: int):
     cur = len(o.data.polygons)
     if cur <= target_faces or target_faces < 200:
         return
-    ratio = max(0.04, min(0.95, target_faces / float(cur)))
+    # Sources export every face with its own vertices; collapsing those tears the surface into shards (valenza_integrale's rims,
+    # kaze_kurogane_re's lamps and door panels). Join what is at the same place first.
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5)
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    ratio = max(0.04, min(0.95, target_faces / float(len(o.data.polygons) or 1)))
     mod = o.modifiers.new(name="Decim", type="DECIMATE")
     mod.decimate_type = "COLLAPSE"
     mod.ratio = ratio
@@ -306,20 +329,23 @@ def group_four_spinning_wheels():
         tag = o.name + " " + " ".join(m.name for m in o.data.materials if m)
         if CALIPER_RE.search(tag) or EXHAUST_RE.search(tag) or SPOILER_RE.search(tag):
             continue
-        if not WHEEL_RE.search(tag):
-            continue
         om, ox = obj_bbox(o)
         sz = ox - om
+        # a tyre whose name says nothing ("Scene_-_Root"): round in side view, tyre-sized, standing at a corner
+        tyre_like = (0.56 < sz.y < 0.80 and abs(sz.y - sz.z) < 0.02 and 0.12 < sz.x < 0.45 and om.z < 0.13
+                     and abs(om.x + ox.x) > half_x * 0.84 and abs(om.y + ox.y) > half_y * 0.48)
+        if not WHEEL_RE.search(tag) and not tyre_like:
+            continue
         # Guard against exhaust tubes/body trim sharing a wheel_lip material
         if sz.x > half_x * 1.4 or sz.y > half_y * 1.3:
             # Might be a combined 4-wheel mesh! Split loose if it spans both left & right sides
             if om.x < -0.35 and ox.x > 0.35 and om.z < 0.25 and ox.z < 0.92:
-                parts = split_loose_objects(o)
-                for p in parts:
-                    pm, px = obj_bbox(p)
-                    pc = 0.5 * (pm + px)
-                    if abs(pc.x) > half_x * 0.42 and abs(pc.y) > half_y * 0.25 and pc.z < 0.55:
-                        wheel_parts.append(p)
+                def corner(lo, hi):
+                    c = (lo + hi) / 2
+                    if abs(c[0]) > half_x * 0.42 and abs(c[1]) > half_y * 0.25 and c[2] < 0.55:
+                        return ("F" if c[1] < 0 else "R") + ("L" if c[0] > 0 else "R")
+                    return None
+                wheel_parts += split_loose_objects(o, corner)
             continue
         c = 0.5 * (om + ox)
         # True wheel parts sit near the outer corners (|x| > 42% half-width, |y| > 24% half-length, z < 0.56 m)
@@ -337,17 +363,63 @@ def group_four_spinning_wheels():
         key = ("wheel_F" if is_front else "wheel_R") + ("L" if is_left else "R")
         corners[key].append(o)
 
+    # Rims and discs whose names say nothing stayed in the body and never turned (valenza_fiamma, valenza_integrale, kronos_taurus,
+    # valenza_corsa's rear). Shape tells: a round piece on the tyre's own axis turns with it, and so do the small pieces of the
+    # same mesh inside the tyre (nuts, spokes). A caliper is not round about the axle, so it stays.
+    for key, grp in list(corners.items()):
+        round_ = [o for o in grp if (lambda d: min(d.y, d.x + d.y) > 0.5 * d.z)(obj_bbox(o)[1] - obj_bbox(o)[0])]
+        if not round_:
+            continue
+        T = world_coords(max(round_, key=lambda o: (obj_bbox(o)[1] - obj_bbox(o)[0]).z)); turn = axle_turn(T)
+        T = np.concatenate([T] + [world_coords(o) for o in round_])      # a tyre can come as thin slices: all of them give its width
+        mid = (T.min(0) + T.max(0)) / 2; c, s = math.cos(turn), math.sin(turn)
+        R = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])      # straight ahead: the pieces are measured in the wheel's own frame
+        T = (T - mid) @ R.T; half = np.abs(T).max(0); r = half[2]
+        taken = {o for g in corners.values() for o in g}
+        for o in mesh_objs():
+            if o in taken or CALIPER_RE.search(o.name + " " + " ".join(m.name for m in o.data.materials if m)):
+                continue
+            om, ox = obj_bbox(o)
+            if any(om[i] > mid[i] + half[2] or ox[i] < mid[i] - half[2] for i in range(3)):
+                continue
+
+            def on_axle(lo, hi):
+                c = (lo + hi) / 2; z = hi - lo
+                inside = (np.abs(c[:, 0]) < half[0] + 0.02) & (lo[:, 1:] > 0.01 - r).all(1) & (hi[:, 1:] < r - 0.01).all(1)
+                axis = inside & (np.abs(c[:, 1:]) < 0.022).all(1) & (np.abs(z[:, 1] - z[:, 2]) < 0.03) & (z[:, 1] > 0.5 * r)
+                pick = axis | (inside & (z.max(1) < 0.25 * r)) if axis.any() else axis
+                return [key[6:] if k else None for k in pick]
+            for q in split_loose_objects(o, on_axle, many=True, coords=(world_coords(o) - mid) @ R.T):
+                corners[key].append(q); print(f"[wheels] {key[6:]}: {len(q.data.polygons)} faces of {o.name} turn with the tyre")
+
     wheel_hubs = {}
     for key, grp in corners.items():
         if not grp:
             print(f"[wheels] WARN: no wheel meshes found for {key}")
             continue
+        # The tyre (biggest round part) says where the wheel is. A part that sticks out of it belongs to the body: left in the
+        # group it moved the axle (kaze_ryujin's front wheels turned about a point 0.3 m ahead of the hub).
+        box = {o: obj_bbox(o) for o in grp}
+        round_ = [o for o in grp if abs((box[o][1] - box[o][0]).y - (box[o][1] - box[o][0]).z) < 0.03]
+        if round_:
+            a, b = box[max(round_, key=lambda o: (box[o][1] - box[o][0]).z)]
+            out = [o for o in grp if any(box[o][0][i] < a[i] - 0.08 or box[o][1][i] > b[i] + 0.08 for i in (1, 2))]   # 8 cm: some tyres come in segments
+            if out:
+                print(f"[wheels] {key}: back to the body, not inside the tyre: {[o.name for o in out]}")
+                grp = [o for o in grp if o not in out]
         w = join_objects(grp, key)
-        # Decimate overly dense 100k-face rims down to crisp ~5,500 faces per wheel!
-        if len(w.data.polygons) > 6500:
+        # Decimate overly dense 100k-face rims down to crisp ~7,500 faces (tyre, rim and disc) per wheel!
+        if len(w.data.polygons) > 8500:
             before = len(w.data.polygons)
-            decimate_object(w, 5500)
+            decimate_object(w, 7500)
             print(f"[wheels] Decimated {key}: {before} -> {len(w.data.polygons)} faces")
+        # Some sources are posed with the front wheels turned: the game steers from straight ahead. The axle is the direction the
+        # wheel is thinnest in.
+        steer = axle_turn(world_coords(w))
+        if steer:
+            a, b = obj_bbox(w); mid = (a + b) / 2
+            w.data.transform(Matrix.Translation(mid) @ Matrix.Rotation(-steer, 4, "Z") @ Matrix.Translation(-mid)); w.data.update()
+            print(f"[wheels] {key}: straightened, was turned {math.degrees(steer):.1f} deg")
         # Pivot wheel cleanly at its exact geometric axle center so Three.js & UE 5.8 spin smoothly!
         wm, wx = obj_bbox(w)
         hub = 0.5 * (wm + wx)
@@ -357,43 +429,6 @@ def group_four_spinning_wheels():
         wheel_hubs[key] = [round(v, 3) for v in blender_to_gltf(hub)]
         print(f"[wheels] {key}: {len(w.data.polygons)} faces, pivot(glTF)={wheel_hubs[key]}, r={0.5*(wx.z-wm.z):.3f}m")
     return wheel_hubs
-
-
-def apply_subtle_gta6_restyle(restyle_scale: float):
-    """Subtle GTA 6-style (~2.5%) proportional silhouette tweak: unmistakable dream car, zero raw copy."""
-    if restyle_scale <= 0.0:
-        return
-    body_objs = [o for o in mesh_objs() if not o.name.startswith(("wheel_", "badge_"))]
-    mn, mx = world_bbox(body_objs)
-    span_y = max(1.0, mx.y - mn.y)
-    span_z = max(0.5, mx.z - mn.z)
-
-    nose_len = 0.032 * restyle_scale
-    nose_taper = -0.022 * restyle_scale
-    roof_drop = -0.018 * restyle_scale
-    haunch = 0.026 * restyle_scale
-
-    def sstep(a, b, x):
-        t = max(0.0, min(1.0, (x - a) / (b - a)))
-        return t * t * (3.0 - 2.0 * t)
-
-    for o in body_objs:
-        mw = o.matrix_world
-        inv = mw.inverted()
-        for v in o.data.vertices:
-            p = mw @ v.co
-            # u: 0 = rear (+Y), 1 = front (-Y)
-            u = (mx.y - p.y) / span_y
-            vh = (p.z - mn.z) / span_z
-            front_k = sstep(0.64, 1.0, u)
-            rear_k = sstep(0.36, 0.0, u)
-            roof_k = sstep(0.58, 0.96, vh) * sstep(0.18, 0.45, u) * sstep(0.82, 0.55, u)
-            p.y -= nose_len * front_k
-            p.x *= 1.0 + nose_taper * front_k + haunch * rear_k * sstep(0.22, 0.65, vh)
-            p.z += roof_drop * roof_k
-            v.co = inv @ p
-        o.data.update()
-    print(f"[restyle] Applied subtle GTA 6 proportional FFD (scale={restyle_scale:.2f})")
 
 
 def setup_paint_material(paint_match: str):
@@ -642,10 +677,29 @@ def main():
     bake_all_transforms()
     strip_env_and_badges()
     auto_orient_and_scale(args.length_m, args.rot_z_deg, args.flip_180)
+    identity = car_identity.config(args.id)
+    car_identity.set_on_ground(identity, mesh_objs)
     strip_centerline_emblems()
     wheel_hubs = group_four_spinning_wheels()
-    apply_subtle_gta6_restyle(args.restyle_scale)
+    bpy.context.view_layer.update()   # the last wheel's matrix is stale until this: its hub read as x = 0
+    hubs = {}
+    for w in ("wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"):
+        lo, hi = obj_bbox(bpy.data.objects[w])
+        hubs[w] = (np.array((lo + hi) / 2), (hi.z - lo.z) / 2, (hi.x - lo.x) / 2)
+    original = car_distinctness.triangles(mesh_objs())
     paint_mat = setup_paint_material(args.paint_match)
+    car_identity.demark(identity, hubs, mesh_objs, world_coords)
+    gain = shape_pct = 0.0
+    if args.restyle_scale > 0:
+        gain, shape_pct = car_identity.reshape(identity, hubs, mesh_objs, world_coords, original)
+    del original
+    moved = {}
+    for name, pts in identity.get("points", {}).items():      # driver seat, engine bay: they go where the cabin goes
+        q = np.array([gltf_to_blender(*p) for p in pts], float)
+        if args.restyle_scale > 0:
+            q = car_identity.move_points(q, gain)
+        moved[name] = [[round(v, 3) for v in blender_to_gltf(Vector(p))] for p in q]
+    wheel_hubs = {w: [round(v, 3) for v in blender_to_gltf(bpy.data.objects[w].location)] for w in hubs}
     decimate_body_to_budget(args.target_tris)
     downscale_packed_images(args.max_tex)
     separate_stock_spoilers()
@@ -653,6 +707,7 @@ def main():
     raw_nozzles = detect_exhaust_nozzles_metadata()
     front_lights, rear_lights = sanitize_names_and_collect_lights()
     join_static_body_meshes()
+    car_panels.split(hubs)          # doors, hood, boot, bumpers the source modelled as own surfaces: named nodes
     place_3d_brand_badges(args.brand)
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -687,6 +742,9 @@ def main():
             "max": [round(mx_g.x, 3), round(mx_g.y, 3), round(mx_g.z, 3)],
         },
         "wheel_hubs_gltf": wheel_hubs,
+        "points_gltf": moved,
+        "reshape_gain": round(gain, 3),
+        "outline_difference_pct": round(shape_pct, 1),
         "tris": total_tris,
         "has_stock_wing": any(o.name == "wing" or o.name.startswith("wing_") for o in bpy.context.scene.objects),
         "has_badges": bool(bpy.data.objects.get("badge_nose")),

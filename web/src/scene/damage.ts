@@ -36,6 +36,8 @@ export interface DamageVisualConfig {
   detachable: Record<string, [string, number]>;
   front_lights: string[];
   rear_lights: string[];
+  /** lamp signatures drawn on the lens, for files without lamp parts (lamps.ts) */
+  lamps?: import('./lamps').LampCfg;
   /** where engine smoke and fire come from (model space); optional: estimated from the collision box when a config lacks it */
   engine_smoke_in_model_m?: [number, number, number];
   collision_box?: { size_m: [number, number, number]; centre_in_model_m: [number, number, number] };
@@ -286,6 +288,14 @@ export class DamageVisuals {
     });
     // Shader dents on every body material (set before the first compile: no mid-race pipeline).
     // A skipped mesh sharing one of these materials has no dent matrices -> dentOn = 0.
+    // a garage part built later (custom.ts ensure) dents like the panel it replaces
+    car.custom.onPart = (g) => g.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || isSkipped(o)) return;
+      this.dents.register(m, car.model);
+      for (const mat of materialsOf(m) as unknown as { positionNode: THREE.Node; needsUpdate: boolean }[]) if (mat.positionNode !== this.dents.positionNode) { mat.positionNode = this.dents.positionNode; mat.needsUpdate = true; }
+      this.deformables.push(m);
+    });
     for (const m of this.deformables) {
       this.dents.register(m, car.model);
       for (const mat of materialsOf(m)) (mat as unknown as { positionNode: THREE.Node }).positionNode = this.dents.positionNode;
@@ -385,7 +395,7 @@ export class DamageVisuals {
       this.flickerHold = 0;
     }
     if (d.crush[1] > LIGHTS_CRUSH && !this.lightsOff.rear) {
-      this.lightsOff.rear = glass = true;
+      this.lightsOff.rear = glass = this.car.rearLightsBroken = true;
       this.killLights(this.cfg.rear_lights);
     }
     // ---- sparks + sound on a new hit
@@ -710,7 +720,7 @@ export class DamageVisuals {
     this.wheelsOff.length = 0;
     for (const [m, mat] of this.lightMats) m.material = mat;
     this.lightMats.clear();
-    this.car.lightsBroken = false;
+    this.car.lightsBroken = this.car.rearLightsBroken = false;
     this.car.applyHeadlights();
     this.lightsOff = { front: false, rear: false };
     this.applied = [0, 0, 0, 0];

@@ -11,9 +11,10 @@ import {
   sin, cos, dot, length, pow, fwidth, texture, bumpMap, normalMap, normalize, reflect,
 } from 'three/tsl';
 import { getSignAtlasTexture } from './signAtlas';
+import { cityNight } from './cityNight';
 import { getActiveKitMaterials, type KitMaterialSet } from '../../fx/kitMaterials';
 
-export const facadeNight = uniform(1.0);
+const facadeNight = cityNight;
 const WINDOW_EM = uniform(1.35);
 const SHOP_EM = uniform(1.25);
 const SIGN_EM = uniform(3.6);
@@ -30,6 +31,10 @@ const styleDims = uniform(new THREE.Vector4(1, 1, 1, 1));
 /** x share of buildings with wrought-iron balconies, y with wooden shutters, z plaster (smooth render instead of stone
  *  joints on non-brick walls), w Paris-style balcony bands (continuous along the 2nd and 5th floors only) */
 const styleDeco = uniform(new THREE.Vector4(0, 0, 0, 0));
+/** x 1 = the walls take their material and colour from the city's own palette (tools/nyc/buildings.py CITY_PALETTES, baked per
+ *  building), 0 = New York's original rule (brick by building type and age); y = green/red share under which a dark wall is brick
+ *  (London's yellow stock brick is far less red than the rest) */
+const styleWall = uniform(new THREE.Vector2(0, 0.8));
 const shutterCol = uniform(new THREE.Color(0.2, 0.26, 0.2));
 type CityStyle = [dims: [number, number, number, number], deco: [number, number, number, number], shutter: [number, number, number]];
 const CITY_STYLES: Record<string, CityStyle> = {
@@ -66,6 +71,7 @@ export function setCityStyle(id: string) {
   styleDims.value.set(...st[0]);
   styleDeco.value.set(...st[1]);
   shutterCol.value.setRGB(...st[2]);
+  styleWall.value.set(id in CITY_STYLES ? 1 : 0, id === 'london' ? 0.87 : id === 'toronto' ? 0.82 : 0.8);
 }
 const pulse = (x: any, a: any, b: any, w: any) => cov(x.sub(a), w).mul(cov(b.sub(x), w));
 
@@ -272,7 +278,9 @@ function facadeGraph() {
   const mull = float(1).sub(cov(min(fx, float(1).sub(fx)).sub(0.03), wx)).mul(k2.add(k3));
   const rail = sash.mul(dfade);
 
-  const isBrick = k0.add(k1.mul(step(era, 0.55))).add(k4.mul(step(era, 0.45)));
+  const brickNyc = k0.add(k1.mul(step(era, 0.55))).add(k4.mul(step(era, 0.45)));
+  const brickCity = k0.add(k1).add(k4).mul(step(tint.r, 0.505)).mul(step(1.5, tint.r.div(max(tint.b, 0.01)))).mul(step(tint.g.div(max(tint.r, 0.01)), styleWall.y));
+  const isBrick = mix(brickNyc, brickCity, styleWall.x);
   const bCourses = fract(v.mul(12.0));
   const bRow = floor(v.mul(12.0));
   const bCols = fract(u.mul(4.2).add(mod(bRow, 2.0).mul(0.5)));
@@ -316,9 +324,13 @@ function facadeGraph() {
     const scanNor = mix(nonBrickNor, bkNor, isBrick);
     // Keep per-building tint diversity while bringing scanned brick, stone and plaster detail + AO.
     const tintedScan = mix(scanDiff, tint.mul(scanDiff.mul(2.1)), 0.55).mul(mix(0.68, 1.0, scanAo));
-    wallLit = mix(wallLit, tintedScan, mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
+    // other cities: the colour is the palette's, the scans bring only their relief of light and dark (divided by their mean colour,
+    // measured on the shipped textures); smooth cut stone and render share the plaster grain, the joints above mark the stone
+    const grain = mix(mix(spDiff.div(v3(0.434, 0.392, 0.352)), rpDiff.div(v3(0.298, 0.229, 0.172)), roughPlast.mul(0.6)), bkDiff.div(v3(0.282, 0.136, 0.089)), isBrick);
+    const cityScan = tint.mul(mix(vec3(1), grain, 0.85)).mul(mix(0.74, 1.0, scanAo)).mul(float(1).sub(joint.mul(0.2))).mul(0.92);
+    wallLit = mix(wallLit, mix(tintedScan, cityScan, styleWall.x), mfade.mul(0.88).mul(float(1).sub(k3.mul(0.8))));
     kitWallRough = scanRough;
-    kitWallNor = scanNor;
+    kitWallNor = mix(scanNor, mix(plNor, bkNor, isBrick), styleWall.x);
   }
   const stoneCol = mix(wallLit, v3(0.56, 0.52, 0.44), 0.55);
   const mullCol = mix(wallLit.mul(0.25), v3(0.035, 0.04, 0.05), k3);
@@ -484,8 +496,8 @@ function facadeGraph() {
   const faaPos = step(95.0, v).mul(smoothstep(0.955, 0.992, topFrac)).mul(step(0.88, fract(u.mul(0.11).add(seed))));
   const faaBeacon = v3(2.8, 0.08, 0.04).mul(faaPos).mul(faaPulse);
   const flood = v3(1.0, 0.74, 0.46).mul(isMon).mul(mix(float(0.16), float(0.05), smoothstep(0.0, 90.0, v))).mul(tint.add(0.15));
-  const extEmissive = emissiveSplit.mul(night).mul(float(1).sub(balcony.mul(0.75))).add(flood.mul(night))
-    .add(glow.mul(night)).add(crownGlow.mul(night)).add(faaBeacon.mul(night)).add(refl.mul(night.mul(0.85).add(0.25)));
+  const extEmissive = emissiveSplit.mul(mix(0.1, 1, night)).mul(float(1).sub(balcony.mul(0.75))).add(flood.mul(night))
+    .add(glow.mul(night)).add(crownGlow.mul(night)).add(faaBeacon.mul(night)).add(refl.mul(mix(0.8, 1.1, night)));
   const extColor = albedo.mul(ao.mul(aoG)).mul(mix(0.84, 1.0, smoothstep(0.0, 1.35, v)));
   const wallRoughBase = kitWallRough ? mix(mix(0.88, 0.68, float(1).sub(isBrick)), kitWallRough, mfade.mul(0.85)) : mix(0.88, 0.68, float(1).sub(isBrick));
   const extRough = mix(wallRoughBase, mix(0.09, 0.035, k3), winMask);
@@ -570,7 +582,8 @@ function farFacadeGraph() {
   const R = reflect(V, Nw);
   const fres = clamp(float(0.06).add(pow(float(1).sub(clamp(dot(V.negate(), Nw), 0, 1)), 4.0).mul(0.65)), 0, 1);
   const skyEnv = mix(v3(0.04, 0.05, 0.08), v3(0.015, 0.025, 0.055), clamp(R.y.mul(2.0).add(0.2), 0, 1));
-  const refl = skyEnv.mul(fres).mul(mix(0.35, 1.15, k3)).mul(win);
+  const dayEnv = mix(v3(0.55, 0.68, 0.84), v3(0.18, 0.38, 0.72), clamp(R.y.mul(1.8).add(0.15), 0, 1));
+  const refl = mix(dayEnv, skyEnv, facadeNight).mul(fres).mul(mix(0.35, 1.15, k3)).mul(win);
 
   const glassKind = mix(v3(0.012, 0.016, 0.024), tint.mul(0.85), k3);
   const albedo = mix(tint, glassKind, win);
@@ -586,7 +599,7 @@ function farFacadeGraph() {
   const faaBeacon = v3(2.8, 0.08, 0.04).mul(faaPos).mul(faaPulse);
 
   const flood = v3(1.0, 0.74, 0.46).mul(isMon).mul(mix(float(0.16), float(0.05), smoothstep(0.0, 90.0, v))).mul(tint.add(0.15));
-  const emissive = emWin.mul(night).add(glow.mul(night)).add(crownGlow.mul(night)).add(faaBeacon.mul(night)).add(refl.mul(night.mul(0.85).add(0.25))).add(flood.mul(night));
+  const emissive = emWin.mul(mix(0.1, 1, night)).add(glow.mul(night)).add(crownGlow.mul(night)).add(faaBeacon.mul(night)).add(refl.mul(mix(0.8, 1.1, night))).add(flood.mul(night));
   const color = albedo.mul(ao);
   const rough = mix(float(0.78), mix(0.09, 0.035, k3), win);
   const metal = mix(float(0.0), mix(0.22, 0.45, k3), win);

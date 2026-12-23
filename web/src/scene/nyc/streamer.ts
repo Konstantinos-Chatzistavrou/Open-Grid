@@ -74,8 +74,8 @@ export async function loadNycMaterials(): Promise<NycMaterials> {
   return { ground, facade, facadeFar, roof, roofFar, source: src.join(' ') };
 }
 
-async function createNycProps(scene: THREE.Scene, camera: THREE.Camera): Promise<NycPropsLike | null> {
-  try { return new NycProps(scene, camera); } catch (e) { console.warn('nyc: NycProps constructor threw, no props', e); return null; }
+async function createNycProps(scene: THREE.Scene, camera: THREE.Camera, cityId: string): Promise<NycPropsLike | null> {
+  try { return new NycProps(scene, camera, { cityId }); } catch (e) { console.warn('nyc: NycProps constructor threw, no props', e); return null; }
 }
 
 // ---- types -----------------------------------------------------------------------------------------------------------------------------
@@ -238,7 +238,7 @@ export class NycStreamer {
       // revalidated on every start: the index names the tile set's version (see url())
       fetch(this.o.base + 'index.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`NYC tiles missing (${r.status} ${this.o.base}index.json): run python3 tools/nyc/stub_tiles.py or build_tiles.py`); return r.json() as Promise<IndexJson>; }),
       fetch(this.o.base + 'map.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      loadNycMaterials(), createNycProps(this.scene, this.camera),
+      loadNycMaterials(), createNycProps(this.scene, this.camera, /cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc'),
     ]);
     this.index = idx; this.mats = mats; this.props = props;
     this.ver = (idx as { version?: string }).version ? `?v=${(idx as { version?: string }).version}` : '';

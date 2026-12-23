@@ -24,6 +24,7 @@ import tilelib as tl
 from tilelib import Mesh
 import s3d
 import landmarks3d
+import landmark_models
 
 TRI_BUDGET = 60000
 FLOOR_H = [3.4, 3.6, 4.0, 4.1, 4.2, 4.0, 4.0]     # metres per floor by kind (facade.ts uses the same table); 6 = monument
@@ -470,6 +471,8 @@ def build_building(A, poly, d, idx, lm, detail, far=False):
     stone = np.clip(tint * 1.18 + 0.04, 0, 1)
     roofc = np.array([0.075, 0.075, 0.08], np.float32) * (0.8 + 0.5 * rng.random())
     F, R = A["facade"], A["roof"]
+    if d.get("_site"):                                # a landmark / attraction at its mapped position (landmark_models.SITES)
+        return landmark_models.build(A, d["_site"], far)
     if landmarks3d.match(d, poly) is not None:    # modelled from its real dimensions (a footprint cannot describe it)
         return landmarks3d.build(A, poly, d, far)
     bc = s3d.colour(d.get("bc"))
@@ -720,6 +723,43 @@ def init_world():
         c = g.centroid
         _BUCKETS.setdefault(tl.tile_of(c.x, c.y), []).append(i)
     _load_parts()
+    _place_sites()
+
+
+_SITES = {}          # tile -> [(item, polygon)]
+_CLEARED = set()     # tiles that lost a block to a landmark model (its centroid may lie in the next tile)
+
+
+def _place_sites():
+    """The city's landmark models: each replaces the extruded block(s) that stood for it (`drop`: a building that lies
+    mostly inside its outline; loose parts there too) and is drawn by the tile of its centroid."""
+    from shapely.strtree import STRtree
+    S = landmark_models.sites(tl.CITY_ID)
+    if not S:
+        return
+    B = _W.geoms["buildings"]
+    tree, ltree = STRtree(B), STRtree([p for _, p in _LOOSE]) if _LOOSE else None
+    gone, lost, log = set(), set(), []
+    for key, s in S.items():
+        P = landmark_models.polygon(s)
+        names = []
+        if s["drop"]:
+            Q = P.buffer(max(s["inside"], 0.5))
+            for i in tree.query(Q):
+                if B[i].area > 0 and B[i].intersection(Q).area > 0.6 * B[i].area:
+                    gone.add(int(i)); _CLEARED.add(tl.tile_of(B[i].centroid.x, B[i].centroid.y)); names.append(_W.items["buildings"][int(i)]["id"])
+            for k in (ltree.query(Q) if ltree is not None else ()):
+                if _LOOSE[k][1].intersection(Q).area > 0.6 * _LOOSE[k][1].area:
+                    lost.add(int(k)); _CLEARED.add(tl.tile_of(_LOOSE[k][1].centroid.x, _LOOSE[k][1].centroid.y))
+        c = P.centroid
+        it = {"id": "site_" + key, "h": 10.0, "code": "site", "year": 0, "name": s.get("name") or key, "_site": s}
+        _SITES.setdefault(tl.tile_of(c.x, c.y), []).append((it, orient(P, 1.0)))
+        log.append(f"{key} @{tl.tile_of(c.x, c.y)} replaces {names or 'nothing'}")
+    for b in _BUCKETS.values():
+        b[:] = [i for i in b if i not in gone]
+    for b in _LOOSE_BUCKETS.values():
+        b[:] = [k for k in b if k not in lost]
+    print("landmark sites:\n  " + "\n  ".join(log), flush=True)
 
 
 _PARTS = {}          # building index -> [(part item, part polygon)]: drawn instead of the outline (Simple 3D Buildings)
@@ -825,6 +865,7 @@ def tile_buildings(ix, iy):
         pd, pg = _LOOSE[k]
         for q in off_the_road(pg, A):
             out.append(({**pd, "code": "part", "year": 0, "_parts": [(pd, orient(q, 1.0))]}, q, 0))
+    out += [(it, P, 0) for it, P in _SITES.get((ix, iy), [])]
     return out
 
 
@@ -961,9 +1002,9 @@ def build_tile(ix, iy, outdir, compress=True):
     # colliders: tiny neighbours merged into one box when they touch; none may reach onto the drawn road
     cols = []
     A = asphalt(ix, iy)
-    small = [(p, float(it["h"])) for it, p, j in bl if p.area < 70 and not it.get("_parts") and landmarks3d.match(it, p) is None]
+    small = [(p, float(it["h"])) for it, p, j in bl if p.area < 70 and not it.get("_parts") and not it.get("_site") and landmarks3d.match(it, p) is None]
     for k, (it, p, j) in enumerate(bl):
-        lmc = landmarks3d.colliders(it, p)
+        lmc = landmark_models.colliders(it["_site"]) if it.get("_site") else landmarks3d.colliders(it, p)
         if lmc is not None:    # a modelled landmark: what stands on the ground
             cols += [_seat_box(c, bases[k]) for c in lmc]
         elif it.get("_parts"):   # built from parts: what stands on the ground (a tower's legs, not the air between them)
@@ -1052,6 +1093,7 @@ def main():
     ap.add_argument("--box", nargs=4, type=int, metavar=("IX0", "IX1", "IY0", "IY1"))
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--tiles", default="", help="semicolon separated ix,iy pairs, e.g. --tiles=-1,-5;0,0")
+    ap.add_argument("--sites", action="store_true", help="the shipped tiles with a landmark model (landmark_models.SITES)")
     ap.add_argument("--out", default=tl.OUT_TILES)
     ap.add_argument("--no-compress", action="store_true")
     ap.add_argument("--test-streets", action="store_true", help="also write _test_streets.json (roads + lamps for the --box) for buildingsTest.ts")
@@ -1071,6 +1113,9 @@ def main():
     if a.box:
         x0, x1, y0, y1 = a.box
         tiles |= {(ix, iy) for ix in range(x0, x1 + 1) for iy in range(y0, y1 + 1) if (ix, iy) in _BUCKETS}
+    if a.sites:      # every shipped tile that draws a landmark model or lost a block to one
+        tiles |= {t for t in set(_SITES) | _CLEARED if os.path.exists(os.path.join(tl.OUT_TILES, tl.tile_name(*t) + ".bld.glb"))}
+        print(f"site tiles: {sorted(tiles)}; not shipped: {sorted(set(_SITES) - tiles)}")
     for t in filter(None, a.tiles.split(";")):
         tiles.add(tuple(int(v) for v in t.split(",")))
     os.makedirs(a.out, exist_ok=True)

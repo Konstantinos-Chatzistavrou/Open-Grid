@@ -1,0 +1,29 @@
+{
+ "_doc": "tools/pipeline/car_cockpit.py: where each car's own steering wheel sits (Blender frame, metres: x left, -y forward, z up; n points at the driver). cabin 'built' = the source has no usable cabin, the game builds one from the measured inner shape (web/src/scene/cockpit).",
+ "cars": {
+  "valenza_corsa":     {"c": [0.407, 0.148, 0.720], "n": [0, 0.993, 0.117], "r": 0.186, "deep": 0.16},
+  "valenza_sp3":       {"c": [0.343, -0.342, 0.807], "n": [0, 0.979, 0.203], "r": 0.186},
+  "valenza_evo37":     {"c": [0.354, -0.277, 0.649], "n": [0, 0.872, 0.490], "r": 0.186},
+  "valenza_integrale": {"c": [0.336, -0.379, 0.787], "n": [0, 0.882, 0.471], "r": 0.187},
+  "kronos_taurus":     {"c": [0.336, -0.125, 0.833], "n": [0, 0.973, 0.232], "r": 0.181},
+  "kronos_fulmine":    {"c": [0.337, -0.327, 0.813], "n": [0, 0.940, 0.341], "r": 0.165},
+  "falcorn_9r":        {"c": [0.350, -0.226, 0.725], "n": [0, 0.975, 0.221], "r": 0.195},
+  "falcorn_9r_rs":     {"c": [0.328, -0.259, 0.920], "n": [0, 0.940, 0.341], "r": 0.178},
+  "aether_solis":      {"c": [0.299, -0.429, 0.787], "n": [0, 0.966, 0.259], "r": 0.178},
+  "aether_borealis":   {"c": [0.332, -0.420, 0.652], "n": [0, 0.964, 0.265], "r": 0.188},
+  "kaze_ryujin":       {"c": [-0.402, -0.210, 0.758], "n": [0, 0.960, 0.280], "r": 0.187},
+  "kaze_kurogane_re":  {"c": [-0.336, -0.130, 0.720], "n": [0, 0.947, 0.320], "r": 0.185},
+  "kaze_senkou_tr":    {"c": [0.372, -0.285, 0.675], "n": [0, 0.954, 0.298], "r": 0.182},
+  "kestrel_gt":        {"c": [0.226, 0.035, 0.565], "n": [0, 0.998, 0.060], "r": 0.142},
+  "harrier_gt":        {"c": [0.208, -0.065, 0.735], "n": [0, 0.988, 0.155], "r": 0.140},
+  "kaze_kurogane":     {"c": [-0.308, -0.378, 0.843], "n": [0, 0.958, 0.287], "r": 0.184, "cabin": "built"},
+  "valenza_fiamma":    {"cabin": "built"},
+  "falcorn_hellhound": {"cabin": "built", "drop": {"mat": "Material.001", "box": [[-0.95, -0.85, 0.93], [0.95, 1.5, 1.215]]}},
+  "hayate":            {"cabin": "built"},
+  "basilisk_v12":      {"c": [0.370, -0.420, 0.690], "n": [0, 0.950, 0.312], "r": 0.178},
+  "strix_gt7":         {"c": [0.373, -0.480, 0.745], "n": [0, 0.998, 0.060], "r": 0.170},
+  "tornado_gt":        {"cabin": "built", "deck": [[-0.56, -0.62, 0.70], [0.56, 0.72, 0.95]]},
+  "tornado_gt3":       {"cabin": "built", "deck": [[-0.56, -0.62, 0.70], [0.56, 0.72, 0.95]]},
+  "vela_gt":           {"c": [0, -0.670, 0.620], "n": [0, 0.940, 0.341], "r": 0.150}
+ }
+}
