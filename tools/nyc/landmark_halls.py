@@ -52,7 +52,7 @@ def opening(s, c, w, z0, z1, rgb, arched, depth=.5, bars=True, glass=PANE):
         for z in np.linspace(z0, sp, 4)[1:]: s.one([(c - r, e, z - .05), (c + r, e, z - .05), (c + r, e, z + .05), (c - r, e, z + .05)], f, (c, 9, z))
 
 
-def front(k, a, b, n, rows, z0, z1, rgb, trim=None, ends=0.0, lean=False):
+def front(k, a, b, n, rows, z0, z1, rgb, trim=None, ends=0.0, lean=False, depth=.5):
     """wall a -> b with n bays; rows = [(bottom, top, width, form)], form 'arch', 'flat' or 'ped' (a small gable over it);
     lean: sills and mouldings as single faces (long palaces)"""
     s = Side(k, a, b); trim = np.array(rgb) * 1.08 if trim is None else trim
@@ -72,7 +72,7 @@ def front(k, a, b, n, rows, z0, z1, rgb, trim=None, ends=0.0, lean=False):
             elif lean: s.face(c - r - .3, c + r + .3, hi, hi + .35, trim, z1, .12)
             else: s.bar(c - r - .3, c + r + .3, 0, .28, hi, hi + .35, trim, z1)
             if form == "ped": s.one([(c - r - .5, .3, hi + .35), (c + r + .5, .3, hi + .35), (c, .3, hi + 1.15)], trim, (c, 9, hi)); [s.one([(c + g * (r + .5), .3, hi + .35), (c, .3, hi + 1.15), (c, 0, hi + 1.15), (c + g * (r + .5), 0, hi + .35)], trim, (c, 0, hi - 9)) for g in (-1, 1)]
-            (s.face(c - r - .25, c + r + .25, lo - .3, lo, trim, z1, .12) if lean else s.bar(c - r - .25, c + r + .25, 0, .22, lo - .3, lo, trim, z1)); opening(s, c, w, lo, hi, rgb, arched); z = hi
+            (s.face(c - r - .25, c + r + .25, lo - .3, lo, trim, z1, .12) if lean else s.bar(c - r - .25, c + r + .25, 0, .22, lo - .3, lo, trim, z1)); opening(s, c, w, lo, hi, rgb, arched, depth); z = hi
         s.face(u0, u1, z, z1, rgb, z1)
     return s
 
@@ -102,7 +102,7 @@ def library(k):           # State Library Victoria, 1856-1913: Swanston Street f
     walls = [((x, -32), (x, -10.4), 6), ((x, 11.8), (x, 33), 6)]                                    # the two wings
     for a, b, n in walls:
         s = front(k, a, b, n, **G); s.bar(0, s.L, 0, .5, 0, 2.2, d, H); s.bar(0, s.L, 0, .25, 8.7, 9.2, d, H); entablature(s, 13.9, 2.4, s0, o=.9, rail=1.5)
-        for i in range(n + 1): column(s, min(max(s.L * i / n, .7), s.L - .7), .55, 2.2, 13.9, .55, s0, H, 10)
+        for i in range(n + 1): column(s, min(max(s.L * i / n, .7), s.L - .7), .55, 2.2, 13.9, .55, s0, H, 7)
     for a, b in (((83.1, -43.5), (83.1, -32)), ((83.8, 33), (83.8, 45.9))):                            # the end pavilions
         P = (a, b); e = [((x - 9, a[1]), a, 2), (a, b, 2), (b, (x - 9, b[1]), 2)]
         for i, (p, q, n) in enumerate(e): s = front(k, p, q, n, **G); s.bar(0, s.L, 0, .4, 0, 2.2, d, H); s.bar(0, s.L, 0, .25, 8.7, 9.2, d, H); entablature(s, 13.9, 2.4, s0, o=.3, rail=1.5); [s.bar(u, u + 1.1, 0, .3, 2.2, 13.9, np.array(s0) * 1.05, H) for u in (0, s.L - 1.1)]
@@ -187,12 +187,187 @@ def louvre(k, poly):      # Palais du Louvre: warm limestone, arcade, tall pedim
     for x, y, w, d, yaw, h, t, g in LOUVRE: pavilion(k, x, y, w, d, yaw, 19.5, h, t, s0, g)
 
 
-DRESS = {"paris": {"Palais du Louvre": louvre}}      # buildings that keep their mapped outline and their place in the pipeline (collisions, seating)
+def core(k, poly, h, rgb, roof=(.24, .25, .26)):
+    """plain walls and a flat roof on a mapped outline"""
+    from shapely.geometry.polygon import orient
+    import shapely
+    g = orient(poly.simplify(.4), 1.0)
+    for r in (g.exterior, *g.interiors):
+        q = list(r.coords)
+        for a, b in zip(q[:-1], q[1:]): math.dist(a[:2], b[:2]) > .05 and Side(k, a[:2], b[:2]).face(0, math.dist(a[:2], b[:2]), 0, h, rgb, h)
+    for t in shapely.constrained_delaunay_triangles(g).geoms: v = list((t if t.exterior.is_ccw else t.reverse()).exterior.coords)[:3]; k.tri(*[(x, y, h) for x, y in v], roof, ROCK)
 
 
-def dress(A, poly, name, city, far):
+class _Local:
+    """a building's own axes on its mapped outline: x along the long side (`ex`), y across"""
+    def __init__(self, c, ex): self.c, self.ex = np.array(c, float), np.array(ex, float) / np.linalg.norm(ex); self.ey = np.array([-self.ex[1], self.ex[0]]); self.hl = self.hw = self.yaw = 0.0
+    def p(self, x, y, z): return np.array([*(self.c + self.ex * x + self.ey * y), z], float)
+
+
+def parliament(k, poly):  # Parliament House, Melbourne: Spring Street front of 1892, ten Doric columns above a flight of 40 steps, end pavilions, dark bluestone base
+    s0, d = (.50, .46, .385), (.115, .12, .125); core(k, poly, 20.6, s0); palace(k, poly, (), 22.0, (s0, 5.4, 7.6, ("arch", "arch", "flat"), True, True))
+    k.F = _Local((591.4, 763.3), (-.336, .942)); y0, y1 = 30.4, 40.2; X0, X1 = -22.0, 21.4                                       # +y looks to Spring Street
+    p = Side(k, (X1, y1), (X0, y1))
+    for i in range(10 if k.far else 26): n = 10 if k.far else 26; z = 6.2 * i / n; k.box(X0 - .6, X1 + .6, y0, y1 + 1.2 + (n - i) * .42, z, z + 6.2 / n, (.33, .32, .30))
+    for i in range(10): column(p, 1.6 + (p.L - 3.2) * i / 9, -1.3, 6.2, 17.6, .92, s0, 22, 14)
+    k.box(X0, X1, y0, y1, 17.3, 17.6, s0); entablature(p, 17.6, 3.4, s0, rail=1.5, posts=False); k.box(X0, X1, y0, y1 - .3, 20.9, 21.1, (.24, .25, .26))
+    for a, b in ((21.4, 37.9), (-37.8, -22.0)):                                                                              # the pavilions with their attic
+        c = (a + b) / 2; k.stone(c - 4.6, c + 4.6, 33, 40.9, 21.8, 26.2, s0); k.stone(c - 5, c + 5, 32.6, 41.3, 26.2, 27.0, s0)
+        q = Side(k, (b, 40.95), (a, 40.95)); q.bar(0, q.L, 0, .5, 0, 3.4, d, 22)                                                # bluestone
+        for u in (-4.3, 4.3): k.cyl([(.5, 27), (.65, 27.5), (.3, 28), (.55, 28.7), (.1, 29.6)], s0, n=8, x=c + u, y=40.4)
+    if not k.far:
+        for i in range(10): u = X0 + 1.6 + (X1 - X0 - 3.2) * i / 9; k.cyl([(.3, 22.4), (.45, 22.9), (.2, 23.3), (.4, 23.9), (.05, 24.5)], s0, n=7, x=u, y=y1 - .3)
+        for x in (X0 + 3, X0 + 15, X1 - 15, X1 - 3): k.beam((x, y1 + 7.5, 3.6), (x, y1 + 7.5, 7.4), .22, DARK, METAL); [k.ball(x + u, y1 + 7.5, z, .3, (.75, .7, .55), LIT, n=6, m=4) for u, z in ((-.7, 7.3), (.7, 7.3), (0, 8.0))]      # the cast-iron lamps
+    k.beam((0, y1 - 4, 21), (0, y1 - 4, 33), .18, (.6, .6, .58), METAL)
+
+
+def shrine(k, poly):      # Shrine of Remembrance, 1934: granite, eight fluted Doric columns north and south, stepped pyramid roof after the Mausoleum, 28 m
+    s0, d = (.45, .43, .385), (.36, .345, .31); k.F = _Local((558.8, -1391.0), (-.343, .939))
+    for i in range(4 if k.far else 12): n = 4 if k.far else 12; e = (n - 1 - i) * (.5 if n == 12 else 1.5); z = 3.0 * i / n; k.box(-24 - e, 24 + e, -16.5 - e, 16.5 + e, z, z + 3.0 / n, d)
+    k.stone(-14.2, 14.2, -13.4, 13.4, 3.0, 15.6, s0); k.stone(-15, 15, -14.2, 14.2, 15.6, 16.6, s0)
+    for x in (-1, 1):
+        for y in (-1, 1): k.stone(x * 12 - 3.2, x * 12 + 3.2, y * 11.8 - 3.2, y * 11.8 + 3.2, 3.0, 13.4, s0); k.box(x * 12 - 3.4, x * 12 + 3.4, y * 11.8 - 3.4, y * 11.8 + 3.4, 13.4, 14.0, s0)      # the corner buttresses
+        a, b = ((x * 21, -10.6 * x), (x * 21, 10.6 * x)); p = Side(k, a, b)
+        for i in range(8): u = 1.1 + (p.L - 2.2) * i / 7; X, Y, _ = p.P(u, -1.2, 0); k.cyl([(1.0, 3.0), (.94, 6.2), (.76, 10.9), (1.1, 11.5), (1.1, 11.9)], s0, n=8 if k.far else 16, x=X, y=Y, bld=bld_vec(PLAIN, 16))
+        x0, x1 = sorted((x * 14, x * 21)); k.stone(x0, x1, -10.6, 10.6, 11.9, 14.2, s0); e = x * 21.5; k.box(min(x * 14, e), max(x * 14, e), -11.1, 11.1, 14.2, 14.7, s0)
+        k.tri((x * 20.6, -10.6, 14.7), (x * 20.6, 10.6, 14.7), (x * 20.6, 0, 18.2), d, ROCK, True)
+        for g in (-1, 1): k.quad((e, g * 11.1, 14.7), (e, 0, 18.7), (x * 12, 0, 18.7), (x * 12, g * 11.1, 14.7), d, ROCK, True); k.quad((e, g * 11.1, 14.7), (e, g * 11.1, 15.3), (e, 0, 19.1), (e, 0, 18.3), s0, ROCK, True)
+        if not k.far: [k.figure(x * 20.9, y, 14.8, 2.9 - abs(y) * .24, s0) for y in (-6, -4, -2, 0, 2, 4, 6)]
+        k.quad((x * 14.25, -1.6, 3), (x * 14.25, 1.6, 3), (x * 14.25, 1.6, 9.5), (x * 14.25, -1.6, 9.5), (.05, .04, .03), COPPER, True)
+    n = 5 if k.far else 13
+    for i in range(n): f = 1 - .84 * i / n; z = 16.6 + 9.6 * i / n; k.box(-12.6 * f, 12.6 * f, -12.0 * f, 12.0 * f, z, z + 9.6 / n, s0)
+    k.box(-1.6, 1.6, -1.6, 1.6, 26.2, 27.4, s0); k.cyl([(1.0, 27.4), (1.3, 28.1), (.4, 29.2), (.1, 30.2)], s0, n=10)
+
+
+def gable(k, x0, x1, y0, y1, z, h, wall_rgb, rgb=(.36, .125, .06), along_x=True, over=.7, code=TILES):
+    """tiled roof with its ridge along x (or y) and the two gable walls"""
+    q = (lambda u, v, w: (u, v, w)) if along_x else (lambda u, v, w: (v, u, w)); a0, a1, b0, b1 = (x0, x1, y0, y1) if along_x else (y0, y1, x0, x1); m = (b0 + b1) / 2; e = h * over / ((b1 - b0) / 2)
+    for g, b in ((-1, b0), (1, b1)): k.quad(q(a0 - over, b + g * over, z - e), q(a1 + over, b + g * over, z - e), q(a1 + over, m, z + h), q(a0 - over, m, z + h), rgb, code, True)
+    for a in (a0, a1): k.tri(q(a, b0, z), q(a, b1, z), q(a, m, z + h), wall_rgb, ROCK, True)
+
+
+def union_station(k, poly):   # Los Angeles Union Station, 1939: white Mission halls, arches framed in brown terracotta, red tiles, clock tower 38 m
+    w, t = (.64, .60, .52), (.24, .105, .05); F = _Local((1763.4, 778.8), (.17, .985))      # +x north, +y Alameda Street
+    from shapely.geometry import Polygon
+    for x0, x1, y0, y1 in ((-18.4, 13.5, 35.7, 80), (12, 58.4, 41.5, 80), (-14.4, 16.4, -4.5, 36.5), (-96, -57.6, 41.5, 72)): poly = poly.difference(Polygon([F.p(x, y, 0)[:2] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]))
+    for g in getattr(poly, "geoms", [poly]):
+        if g.area > 12: core(k, g, 6.6, w, roof=(.30, .28, .26))      # the low wings between the halls
+    k.F = F
+    def hall(x0, x1, y0, y1, H, h, along_x, sides):
+        C = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        for i, (n, lo, hi, wd) in enumerate(sides):
+            a, b = C[i], C[(i + 1) % 4]
+            if n: s = front(k, a, b, n, [(lo, hi, wd, "arch")], 0, H, w, trim=t, depth=1.1); [s.one([(c + sg * (wd / 2 + .02), .06, lo), (c + sg * (wd / 2 + 1.1), .06, lo), (c + sg * (wd / 2 + 1.1), .06, hi - wd / 2), (c + sg * (wd / 2 + .02), .06, hi - wd / 2)], t, (c, 9, lo)) for c in (s.L / n * (j + .5) for j in range(n)) for sg in (-1, 1)]
+            else: s = Side(k, a, b); s.face(0, s.L, 0, H, w, H)
+            if k.far or not n: continue
+            for j in range(n):                                              # the broad terracotta ring round the arch
+                c = s.L / n * (j + .5); r = wd / 2; z = hi - r; P = lambda u, e: (c + (r + e) * math.cos(u), .06, z + (r + e) * math.sin(u))
+                for u0, u1 in zip(np.linspace(0, PI, 13)[:-1], np.linspace(0, PI, 13)[1:]): s.one([P(u0, .02), P(u0, 1.1), P(u1, 1.1), P(u1, .02)], t, (c, 9, 0))
+        gable(k, x0, x1, y0, y1, H, h, w, along_x=along_x)
+    hall(-17.7, 13.5, 36, 77, 16.5, 3.6, False, ((0,) * 4, (0,) * 4, (1, .4, 14.2, 9.4), (0,) * 4)); hall(13.5, 58, 42, 73, 13.2, 4.2, True, ((3, 3, 10, 5), (1, 3, 10, 5), (4, 2.4, 11.2, 6.6), (0,) * 4))
+    hall(-14, 16, -3.6, 36, 12.5, 3.8, False, ((0,) * 4, (4, 2.6, 10.6, 5), (0,) * 4, (4, 2.6, 10.6, 5))); hall(-93, -58, 42, 69, 9.5, 3.4, True, ((0,) * 4, (0,) * 4, (4, 1.6, 7.4, 4.2), (1, 1.6, 7.4, 4.2)))
+    X, Y, b = -13.6, 60, 4.2; k.box(X - b, X + b, Y - b, Y + b, 0, 29, w, bld=bld_vec(PLAIN, 38)); k.box(X - b - .4, X + b + .4, Y - b - .4, Y + b + .4, 29, 29.7, w)                 # the tower
+    for u in (-1, 1):
+        for v in (-1, 1): k.box(X + u * 3.4 - .7, X + u * 3.4 + .7, Y + v * 3.4 - .7, Y + v * 3.4 + .7, 29.7, 33.4, w)
+    k.box(X - 2.6, X + 2.6, Y - 2.6, Y + 2.6, 29.7, 33.4, (.05, .05, .05)); k.box(X - 4.3, X + 4.3, Y - 4.3, Y + 4.3, 33.4, 34.2, w); k.cyl([(6.5, 34.1), (.1, 37.4)], (.36, .125, .06), TILES, n=4, x=X, y=Y, turn=PI / 4); k.beam((X, Y, 37), (X, Y, 40), .14, DARK, METAL)
+    for a in range(4):                                                      # four clocks
+        c, s_ = (0, 1, 0, -1)[a], (1, 0, -1, 0)[a]; R = lambda r, th, o=.06: k.P((X + c * (b + o) + s_ * r * math.sin(th), Y + s_ * (b + o) - c * r * math.sin(th), 23.5 + r * math.cos(th)))
+        if k.far: continue
+        for i in range(12): k.Fa and L3.beam(k.R, R(1.65, i * PI / 6), R(2.05, i * PI / 6), .2, k.c(DARK), METAL)
+        L3.beam(k.R, R(0, 0), R(1.0, 5.2), .2, k.c(DARK), METAL); L3.beam(k.R, R(0, 0), R(1.6, 1.05), .16, k.c(DARK), METAL)
+    for u in np.arange(-88, 60, 11.5):                                      # the row of fan palms on the forecourt
+        if k.far or -8 < u < 4: continue
+        k.beam((u, 84, 0), (u, 84, 17), .42, (.22, .17, .12), ROCK, .3); [k.tri((u, 84, 17.2), (u + 2.3 * math.cos(g), 84 + 2.3 * math.sin(g), 16.4 + 1.1 * (g % 1)), (u + 2.3 * math.cos(g + .45), 84 + 2.3 * math.sin(g + .45), 16.5), (.06, .12, .04), ROCK, True) for g in np.arange(0, 6.2, .5)]
+
+
+def marble_arch(k, poly):     # Marble Arch, 1833: white Carrara marble, three openings, Corinthian columns on plinths, 14 m
+    m, d = (.66, .65, .62), (.56, .55, .52); k.F = _Local((-2138.5, 577.3), (-.979, -.204)); k.arch_wall(-8.7, 8.7, -3.1, 3.1, 9.3, [(0, 2.35, 5.2), (-5.4, 1.3, 3.5), (5.4, 1.3, 3.5)], m)
+    for y in (-1, 1):
+        p = Side(k, (8.7, 3.1), (-8.7, 3.1)) if y > 0 else Side(k, (-8.7, -3.1), (8.7, -3.1))
+        for u in (1.05, 5.55, 11.85, 16.35): x, Y, _ = p.P(u, .85, 0); k.box(x - .62, x + .62, Y - .62, Y + .62, 0, 2.2, d); column(p, u, .85, 2.2, 8.4, .42, m, 14, 14)
+        entablature(p, 8.4, 1.7, m, o=1.0)
+        if not k.far: [k.box(p.P(u, 0, 0)[0] - 1.25, p.P(u, 0, 0)[0] + 1.25, min(y * 3.1, y * 3.3), max(y * 3.1, y * 3.3), 5.6, 7.4, d) for u in (3.3, 14.1)]      # relief panels
+    k.stone(-8.7, 8.7, -3.6, 3.6, 10.1, 11.3, m); k.stone(-6.4, 6.4, -3.3, 3.3, 11.3, 13.6, m); k.stone(-6.8, 6.8, -3.7, 3.7, 13.6, 14.0, m)
+    for x in (-1, 1): k.stone(x * 7.6 - .9, x * 7.6 + .9, -3.2, 3.2, 11.3, 12.6, m)
+    if not k.far:
+        for x in (-1, 1): k.quad((x * .08, .1, 0), (x * 2.2, .1, 0), (x * 2.2, .1, 5.2), (x * .08, .1, 5.2), (.05, .055, .05), COPPER, True)      # bronze gates
+
+
+DRESS = {"losangeles": {"Union Station": union_station}, "london": {"Marble Arch": marble_arch}, "paris": {"Palais du Louvre": louvre}, "melbourne": {"Parliament House": parliament, "Shrine of Remembrance": shrine}}      # buildings that keep their mapped outline and their place in the pipeline (collisions, seating)
+
+
+# Famous buildings whose volumes are mapped well: they keep them, and every outer wall gets real windows, cornices and columns in front of it.
+# (stone, bay width, storey height, window form of the lowest storeys upwards (the last one repeats), columns between the bays, balustrade)
+CREAM, REDBRICK, SANDSTONE = (.52, .49, .42), (.30, .105, .06), (.40, .255, .175)
+PALACES = {
+    "london": {"Buckingham Palace": (CREAM, 5.0, 6.2, ("flat", "ped", "flat"), True, True)},
+    "madrid": {"Palacio Real": ((.56, .54, .49), 5.6, 6.6, ("flat", "flat", "ped", "flat"), True, True), "Palacio de Cibeles": ((.58, .56, .52), 4.6, 6.0, ("arch", "arch", "flat"), True, True)},
+    "amsterdam": {"Koninklijk Paleis": ((.46, .42, .34), 5.2, 7.0, ("flat", "ped", "flat"), True, False), "Rijksmuseumgebouw": (REDBRICK, 4.6, 7.0, ("arch", "arch", "flat"), False, False), "Centraal Station": (REDBRICK, 4.6, 6.4, ("arch", "arch", "flat"), False, False)},
+    "toronto": {"Old City Hall": (SANDSTONE, 4.4, 6.0, ("arch", "flat", "arch"), False, False), "Union Station": ((.50, .47, .41), 6.4, 9.0, ("flat", "flat"), True, True)},
+    "sanfrancisco": {"San Francisco City Hall": ((.53, .52, .49), 5.2, 7.5, ("arch", "ped", "flat"), True, True)},
+    "singapore": {"The Fullerton Hotel": ((.55, .54, .50), 5.6, 6.5, ("arch", "flat", "flat"), True, True), "Old City Hall": ((.52, .51, .47), 5.2, 6.4, ("arch", "flat", "flat"), True, True)},
+    "berlin": {"Berliner Dom": ((.42, .40, .36), 6.4, 11.0, ("arch", "arch"), True, True)},
+    "miami": {"Freedom Tower at Miami Dade College": ((.60, .47, .28), 4.4, 5.2, ("arch", "flat"), False, True)},
+}
+
+
+def palace(k, poly, parts, h, style):
+    """windows, columns and cornices .45 m in front of the mapped walls (which stay as the core), on every part of a wall that can be seen"""
+    from shapely.geometry import Point
+    from shapely.geometry.polygon import orient
+    import s3d
+    def eaves(pd, q, lo):                                                  # the wall ends where a pitched roof begins (as in buildings.build_s3d_building)
+        t = float(pd.get("h") or h); f = (pd.get("rs") or "flat").lower()
+        return max(lo + .5, t - min(s3d.roof_height(f, q, pd.get("rh"), pd.get("rl")), max(.5, (t - lo) * .8))) if f in s3d.PITCHED else t
+    V = [(orient(q, 1.0), float(pd.get("min") or 0), eaves(pd, q, float(pd.get("min") or 0))) for pd, q in parts] or [(orient(poly, 1.0), 0.0, float(h))]
+    for g, lo, hi in V:
+        if g.area < 40: continue
+        g0 = g; g = g.simplify(.6)
+        for ring in (g.exterior, *g.interiors):
+            q = [np.array(p[:2]) for p in list(ring.coords)[:-1]]
+            for i in range(len(q)):
+                a, b = q[i], q[(i + 1) % len(q)]; L = float(np.linalg.norm(b - a))
+                if L < 2.4: continue
+                t = (b - a) / L; n = np.array([t[1], -t[0]]); m = max(1, round(L / 2.5)); Z = []
+                for c in range(m):                                         # what stands in front of this wall hides it up to its own height
+                    c = Point(*(a + t * L * (c + .5) / m + n * 1.2)); z0 = lo
+                    for v in V:
+                        if v[0] is not g0 and v[1] < z0 + 1 and v[2] > z0 and v[0].contains(c): z0 = v[2]
+                    Z.append(z0)
+                c = 0
+                while c < m:
+                    e = c
+                    while e < m and Z[e] == Z[c]: e += 1
+                    wing(k, a + t * L * c / m, a + t * L * e / m, Z[c], hi, style, c == 0, e == m); c = e
+
+
+def wing(k, a, b, z0, hi, style, first, last):
+    """one visible piece of a wall a -> b from z0 up to its eaves; first / last: it reaches the corner of the building"""
+    rgb, bay, storey, forms, order, rail = style; O = .45; L = float(np.linalg.norm(b - a))
+    if L < 2.4: return
+    t = (b - a) / L; n = np.array([t[1], -t[0]])
+    H = hi - z0
+    if H < 4.5: return
+    a2, b2 = a + n * O - t * O * .98 * first, b + n * O + t * O * .98 * last; L = float(np.linalg.norm(b2 - a2)); corn = min(.10 * H + .5, 2.2); body = H - corn; f = max(1, round(body / storey)); fh = body / f; nb = max(1, round(L / bay)); w = min(.40 * L / nb, 2.3); rows = []
+    for j in range(f):
+        form = "arch" if j == 0 and f == 1 and "arch" in forms else forms[min(j if z0 < 1 else j + 1, len(forms) - 1)]; y = z0 + fh * j; wh = min(fh * .62, w * (2.5 if form != "flat" else 1.9)); u = y + fh * .22; rows.append((u, max(u + wh, u + w * .55 + .3), w, form))
+    s = front(k, a2, b2, nb, rows, z0, z0 + body, rgb, ends=min(.5, L * .08), lean=True, depth=.38)
+    for j in range(1, f): s.bar(0, s.L, 0, .18, z0 + fh * j - .22, z0 + fh * j + .2, np.array(rgb) * 1.06, hi)
+    if z0 < 1: s.bar(0, s.L, 0, .3, z0, z0 + 1.0, np.array(rgb) * .86, hi)
+    entablature(s, z0 + body, corn, rgb, o=.35 if order else 0, rail=1.2 if rail and L > 5 else 0, posts=False, bands=((0, .6, .1), (.6, 1, .75)))
+    if order and f > 1 and L > 8:                              # giant half columns over the upper storeys
+        e = min(.5, L * .08); zb = z0 + fh if z0 < 1 else z0 + .2
+        for j in range(nb + 1): u = min(max(e + (s.L - 2 * e) * j / nb, .5), s.L - .5); x, y, _ = s.P(u, .12, 0); r = min(.42, bay * .085); k.cyl([(r * 1.3, zb), (r, zb + .5), (r * .86, z0 + body - 1.0), (r * 1.4, z0 + body)], rgb, n=6, x=x, y=y, bld=bld_vec(PLAIN, hi), cap=False)
+
+
+OWN = {c: {*DRESS.get(c, ()), *PALACES.get(c, ())} for c in {*DRESS, *PALACES}}
+
+
+def dress(A, poly, name, city, far, d=None):
     from landmark_models import K
-    t = A["facade"].tris + A["roof"].tris; F = A["facade"]; m = len(F.p); base = F.nv; DRESS[city][name](K(A, _World(), far, {}), poly)
+    t = A["facade"].tris + A["roof"].tris; F = A["facade"]; m = len(F.p); base = F.nv; k = K(A, _World(), far, {})
+    DRESS[city][name](k, poly) if d is None else palace(k, poly, d.get("_parts") or (), d["h"], PALACES[city][name])
+    if len(F.p) == m: return A["facade"].tris + A["roof"].tris - t
     # neighbouring stones share their corners: about half the vertices (and download) of a long front
     V = [np.concatenate([np.asarray(q, np.float64) for q in a[m:]]) for a in (F.p, F.n, F.uv, F.c, F.b)]; I = np.concatenate(F.i[m:]) - base; V[2] = np.round(V[2] * 16) / 16; w = np.cumsum([0] + [v.shape[1] for v in V])
     R, inv = np.unique(np.column_stack(V).round(3), axis=0, return_inverse=True); first = np.full(len(R), len(inv)); np.minimum.at(first, inv.ravel(), np.arange(len(inv))); order = np.argsort(first); rank = np.empty(len(R), int); rank[order] = np.arange(len(R)); R = R[order]
@@ -227,6 +402,76 @@ def disney(k):            # Walt Disney Concert Hall, 2003: brushed steel sails 
             for j in range(m): k.quad(p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1), st, METAL, True)
 
 
+def reichstag(k):         # Reichstag, 1894 / 1999: 137 x 97 m, rusticated base, arched main floor, four corner towers 40 m, six-column portico, glass cupola to 47 m
+    s0, d = (.43, .385, .30), (.36, .32, .25); H = 23.2; bx, by = 65.2, 43.4                                 # +y is the west front, on the lawn
+    base, main, up = (1.6, 3.4, 1.6, "flat"), (6.4, 13.2, 2.9, "arch"), (15.6, 19.0, 1.9, "ped"); G = dict(rows=[base, main, up], z0=0, z1=20.6, rgb=s0)
+    k._fan([k.P((x, y, H + .4)) for x, y in ((-bx, -by), (bx, -by), (bx, by), (-bx, by))], k.c((.26, .27, .27)), ROCK); k.hit(-bx, bx, -by, by, 24); T = 11.0      # T: half a corner tower
+    cx, cy = 57.0, 36.0; w = 17.5                                                                        # tower centres; half the middle bay
+    runs = [((cx - T, by), (w, by), 5), ((-w, by), (-cx + T, by), 5), ((-cx + T, -by), (-w, -by), 5), ((w, -by), (cx - T, -by), 5), ((bx, -cy + T), (bx, cy - T), 7), ((-bx, cy - T), (-bx, -cy + T), 7), ((-w, -by), (w, -by), 5)]
+    for a, b, n in runs:
+        s = front(k, a, b, n, **G); s.bar(0, s.L, 0, .55, 0, .9, d, H); s.bar(0, s.L, 0, .5, 4.6, 5.4, d, H); s.bar(0, s.L, 0, .22, 13.9, 14.4, d, H); entablature(s, 20.6, 2.6, s0, o=.7, rail=1.6, posts=False)
+        for i in range(n + 1): u = min(max(s.L * i / n, .8), s.L - .8); column(s, u, .5, 5.4, 20.6, .72, s0, H, 7); k.far or 0 < i < n and k.figure(*s.P(u, .1, H + 1.6), 3.2, d)      # half columns; the statues on the balustrade
+    for x in (-1, 1):
+        for y in (-1, 1):                                                                                    # the corner towers
+            c = [(x * cx + u * T, y * cy + v * T) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; k.hit(x * cx - T, x * cx + T, y * cy - T, y * cy + T, 40)
+            for i, (a, b) in enumerate(zip(c, c[1:] + c[:1])):
+                if (i == 0 and y > 0) or (i == 2 and y < 0) or (i == 1 and x < 0) or (i == 3 and x > 0): s = Side(k, a, b); s.face(0, s.L, H, 26.5, s0, 40)      # faces that look inwards start at the roof
+                else:
+                    s = front(k, a, b, 1, [(1.4, 3.6, 3.4, "flat"), (6.0, 12.4, 3.4, "ped"), (14.8, 20.2, 5.2, "arch")], 0, 22, s0); s.bar(0, s.L, 0, .5, 0, .9, d, H); s.bar(0, s.L, 0, .45, 4.6, 5.4, d, H)
+                    for u in (1.0, 5.2, s.L - 5.2, s.L - 1.0): column(s, u, .55, 5.4, 21.6, .8, s0, H, 7)
+                    entablature(s, 22, 2.6, s0, o=.8); s.face(0, s.L, 24.6, 26.5, s0, 40)
+            k._fan([k.P((*p, 26.5)) for p in c], k.c(d), ROCK); t = 8.8; q = [(x * cx + u * t, y * cy + v * t) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            for a, b in zip(q, q[1:] + q[:1]):
+                s = front(k, a, b, 3, [(30.4, 34.6, 1.7, "arch")], 26.5, 36.6, s0, ends=3.6); entablature(s, 36.6, 2.4, s0, o=.2)
+                if not k.far: [s.bar(u - .3, u + .3, 0, .5, 29.6, 36.6, d, 40) for u in np.linspace(3.6, s.L - 3.6, 4)]; [s.bar(u - .55, u + .55, -.4, .7, 39, 40.1, d, 40) for u in np.linspace(1, s.L - 1, 6)]
+            k._fan([k.P((*p, 39)) for p in q], k.c((.26, .27, .27)), ROCK)
+            if not k.far:
+                for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)): k.figure(x * cx + u * 9.7, y * cy + v * 9.7, 26.5, 4.6, d)
+            X, Y = x * cx, y * cy; k.beam((X, Y, 39), (X, Y, 54), .2, (.62, .62, .60), METAL)
+            for z, rgb in ((50.9, (.015, .015, .015)), (49.6, (.60, .02, .02)), (48.3, (.80, .45, .02))): k.quad((X, Y, z), (X + 5.6, Y - 1.2, z), (X + 5.6, Y - 1.2, z + 1.3), (X, Y, z + 1.3), rgb, ROCK, True)      # Germany's flag
+    e = by + 9.2; p = Side(k, (w, e), (-w, e)); wl = Side(k, (w - 2, by - 1), (-w + 2, by - 1))               # the portico, six columns, 5 m up the great stair
+    for i in range(14): z = 5.2 * i / 14; k.box(-w + 1, w - 1, by - 1, e + 1.5 + (14 - i) * .62, z, z + 5.2 / 14, d)
+    k.hit(-w, w, by, e + 4, 24); wl.face(0, wl.L, 5.2, 21, s0, H)
+    for c in (9.6, 15.5, 21.4): wl.one([(c - 2.3, .1, 5.2), (c + 2.3, .1, 5.2), (c + 2.3, .1, 19.6), (c - 2.3, .1, 19.6)], (.06, .075, .085), (c, 9, 9)); k._fan([k.P(wl.P(c + a, .16, z)) for a, z in ((-2.2, 5.3), (2.2, 5.3), (2.2, 19.5), (-2.2, 19.5))], k.c((.07, .09, .10)), GLASS)
+    for f in (0, .2, .4, .6, .8, 1): column(p, 1.6 + (p.L - 3.2) * f, -1.2, 5.2, 21.2, 1.02, s0, H, 16)
+    for x in (-1, 1): k.stone(x * (w - 1.6) - 1.5, x * (w - 1.6) + 1.5, by, by + 3.2, 5.2, 21.2, s0)
+    k.box(-w, w, by, e, 20.9, 21.2, d); entablature(p, 21.2, 3.0, s0); [entablature(Side(k, a, b), 21.2, 3.0, s0) for a, b in (((w, by), (w, e)), ((-w, e), (-w, by)))]
+    if not k.far:                                                                                            # the bronze inscription, 60 cm letters
+        P = k.P; k.P = lambda v: P((-v[0], 2 * e - v[1] + .16, v[2])); k.text("DEM DEUTSCHEN VOLKE", -7.4, 22.35, .95, y=e, t=.08, rgb=(.05, .045, .035), gap=.3, code=COPPER); k.P = P      # turned to face the lawn
+    z = 24.2; w1 = w + .9; k.tri((w, e - .5, z), (-w, e - .5, z), (0, e - .5, 31.4), d, ROCK, True)
+    for g in (-1, 1): k.quad((g * w1, e + 1, z), (0, e + 1, 32.4), (0, by - 12, 32.4), (g * w1, by - 12, z), (.27, .33, .29), COPPER, True); k.quad((g * w1, e + 1.02, z - .1), (g * w1, e + 1.02, z + .9), (0, e + 1.02, 32.9), (0, e + 1.02, 31.7), s0, ROCK, True)
+    if not k.far: k.figure(0, e - .4, 24.4, 5.2, d, wings=True); [k.figure(x, e - .4, 24.3, 3.6 - abs(x) * .17, d) for x in (-9, -6, -3.2, 3.2, 6, 9)]      # the relief in the gable
+    for x in (-1, 1): X = x * (w + 2.4); k.stone(X - 2.8, X + 2.8, by - 7, by - 1.2, 23, 31.5, s0); k.stone(X - 3.3, X + 3.3, by - 7.5, by - .7, 31.5, 32.4, s0); k.box(X - 1.9, X + 1.9, by - 6, by - 2.2, 32.4, 36.5, d, top=(.7, .7)); k.cyl([(1.3, 36.5), (1.5, 38), (.7, 39.6), (.9, 40.4), (.2, 42)], d, n=8, x=X, y=by - 4.1)
+    R, zb, h = 19.8, 25.2, 21.8; g = (.30, .37, .40); n = 12 if k.far else 24                                  # the cupola: 40 m wide, two spiral ramps inside
+    k.cyl([(20.6, 23.6), (20.6, 25.2)], (.5, .5, .49), n=n); k.dome(0, 0, zb, R, h, g, GLASS, n, m=5 if k.far else 8)
+    if not k.far:
+        for t in np.arange(n) * 2 * PI / n: k.tube([((R + .1) * math.cos(a) * math.cos(t), (R + .1) * math.cos(a) * math.sin(t), zb + (h + .1) * math.sin(a)) for a in np.linspace(0, 1.45, 7)], .26, (.62, .63, .63), METAL)
+        for a in np.linspace(.12, 1.3, 9): k.tube([((R + .1) * math.cos(a) * math.cos(t), (R + .1) * math.cos(a) * math.sin(t), zb + (h + .1) * math.sin(a)) for t in np.linspace(0, 2 * PI, n + 1)], .18, (.62, .63, .63), METAL)
+        for o in (0, PI): k.tube([((R - 1.6) * math.cos(a) * math.cos(o + a * 5), (R - 1.6) * math.cos(a) * math.sin(o + a * 5), zb + .8 + (h - 2.5) * math.sin(a)) for a in np.linspace(0, 1.25, 34)], .9, (.66, .67, .67), METAL)
+
+
+def artscience(k):        # ArtScience Museum, 2011: ten white petals like an open lotus, the tallest 60 m, on slanting columns round a glazed drum
+    w = (.63, .63, .62); n = 5 if k.far else 14; bld = bld_vec(PLAIN, 60)
+    k.cyl([(29, 0), (29, .5)], (.36, .35, .33), n=36); k.cyl([(10.5, .5), (11.5, 9.5)], (.11, .15, .16), GLASS, n=20); k.hit(-15, 15, -15, 15)
+    for i in range(10):
+        a = i * PI / 5 + .16; c = .5 + .5 * math.cos(a - 1.0); H = 24 + 36 * c ** 1.25; R = 33 - 3.5 * c; ca, sa = math.cos(a), math.sin(a); rings = []      # tall towards the bay, low towards the hotel
+        for u in np.linspace(0, 1, n + 1):
+            r = 5.5 + (R - 5.5) * math.sin(u * PI / 2) ** .9; z = 8.2 + (H - 8.2) * u ** 1.75; half = (2.2 + 9.4 * math.sin(min(u * 1.25, 1) * PI / 2)) * (1 - .38 * max(u - .55, 0) / .45); th = 1.0 + 4.4 * math.sin(u * PI) ** .8 + 1.2 * u
+            dr, dz = (R - 5.5) * PI / 2 * math.cos(u * PI / 2) + 2.0, (H - 8.2) * 1.75 * max(u, .05) ** .75; l = math.hypot(dr, dz); nr, nz = dz / l, -dr / l                     # outwards and down: the belly
+            S5 = [(half * f, th * (1 - f * f) ** .6) for f in (-1, -.8, -.45, 0, .45, .8, 1)] if not k.far else [(-half, 0), (0, th), (half, 0)]
+            rings.append([((r + b * nr) * ca - v * sa, (r + b * nr) * sa + v * ca, z + b * nz) for v, b in S5])
+        m = len(rings[0])
+        for A, B in zip(rings[:-1], rings[1:]):
+            for j in range(m):
+                e = (j + 1) % m; q = [np.array(k.P(v), float) for v in (A[j], A[e], B[e], B[j])]; o = np.array(k.P(((A[0][0] + A[-1][0]) / 2, (A[0][1] + A[-1][1]) / 2, (A[0][2] + A[-1][2]) / 2)), float); g = np.mean(q, 0) - o
+                nn = np.cross(q[1] - q[0], q[3] - q[0]); q = q if (nn @ g > 0 if j < m - 1 else nn @ np.array(k.P((0, 0, 60)), float) - nn @ q[0] > 0) else q[::-1]; nn = np.cross(q[1] - q[0], q[3] - q[0]); nn /= np.linalg.norm(nn) + 1e-9
+                k.Fa.add(q, [(0, 1, 2), (0, 2, 3)], np.repeat(nn[None], 4, 0), [(v[0] + v[1], v[2]) for v in q], np.repeat(np.array([[*w, 1.0]], np.float32), 4, 0), bld)
+        k._fan([k.P(v) for v in rings[-1]], k.c((.07, .09, .10)), GLASS)                                   # the skylight in every fingertip
+        k.beam((13.5 * ca, 13.5 * sa, .5), (9.5 * ca, 9.5 * sa, 9.2), 1.0, (.55, .55, .54)); k.beam((13.5 * ca, 13.5 * sa, .5), (13.5 * math.cos(a + .5), 13.5 * math.sin(a + .5), 10.5), .8, (.55, .55, .54))
+
+
 def add(sites, S):
+    sites["singapore"].update(artscience=S(artscience, (60, 60), 0))
+    sites["berlin"].update(reichstag=S(reichstag, yaw=90, drop=True, inside=0))
     sites["losangeles"].update(disney=S(disney, drop=True, inside=0))
     sites["melbourne"].update(library=S(library, drop=True, inside=0))

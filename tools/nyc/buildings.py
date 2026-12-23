@@ -442,6 +442,12 @@ def match_landmarks(items):
 
 def build_building(A, poly, d, idx, lm, detail, far=False):
     """Emit one building into A = {'facade': Acc, 'roof': Acc}. detail: 2 full, 1 no small props, 0 bare. Returns triangles added."""
+    if not far and "_dressed" not in d and d.get("name") in landmark_halls.PALACES.get(tl.CITY_ID, {}) and poly.area > 60:
+        c = "#" + "".join(f"{round(255 * min(1, v) ** (1 / 2.2)):02x}" for v in landmark_halls.PALACES[tl.CITY_ID][d["name"]][0])      # the core in the colour of the new stone
+        core = {**d, "_dressed": 1, "bc": c, "bm": None}
+        if d.get("_parts"): core["_parts"] = [({**p, "bc": c, "bm": None}, q) for p, q in d["_parts"]]
+        t = build_building(A, poly, core, idx, lm, detail)
+        return t + landmark_halls.dress(A, poly, d["name"], tl.CITY_ID, far, d)
     h = float(d["h"])
     key = f"{d['id']}#{idx}"
     seed01 = hash01(key)
@@ -567,6 +573,7 @@ def build_s3d_building(A, poly, d, bld, tint, shape, rh, rl, rmat, rcol, far):
             cap(R, q, h, np.asarray(s3d.ROOF_RGB["flat"], np.float32), 1.0)
         elif isinstance(res, list):   # band roofs (gabled, round ...): the gable ends are wall
             c, ex, ey, hl, hw = s3d._frame(q, d.get("ro"))
+            if len(res) == 3 and not isinstance(res[1], tuple): res, c, ey = res      # skillion: its own slope direction
             s3d.gable_walls(F, q, zw, res, c, ey, tint, bld)
         if z0 > 0.5:
             cap(R, q, z0, tint * 0.6, 0.7, up=False)
@@ -698,7 +705,7 @@ _BUCKETS = None    # {(ix,iy): [building index]}
 
 
 # famous buildings without a height in OSM, where the guess from the neighbours is far too low (metres to the roof edge, approximate)
-KNOWN_H = {"paris": {"Palais du Louvre": 27.0, "Église Saint-Roch": 26.0}}
+KNOWN_H = {"losangeles": {"Union Station": 13.0}, "london": {"Marble Arch": 14.0}, "paris": {"Palais du Louvre": 27.0, "Église Saint-Roch": 26.0}, "melbourne": {"Parliament House": 21.0, "Shrine of Remembrance": 26.0}}
 
 
 def init_world():
@@ -987,7 +994,7 @@ def build_tile(ix, iy, outdir, compress=True):
         for k, (it, p, j) in enumerate(bl):
             marks = (len(A["facade"].p), len(A["roof"].p))
             t = build_building(A, p, it, k, lms.get(k), detail)
-            if it.get("name") in landmark_halls.DRESS.get(tl.CITY_ID, {}): own += t      # a palace does not take the details of its neighbours
+            if it.get("name") in landmark_halls.OWN.get(tl.CITY_ID, ()): own += t      # a palace does not take the details of its neighbours
             _seat(A, marks, bases[k])
         tris = A["facade"].tris + A["roof"].tris
         if tris - own <= TRI_BUDGET:
