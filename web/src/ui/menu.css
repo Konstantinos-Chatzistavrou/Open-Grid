@@ -19,7 +19,7 @@
 }
 
 /* ---- the picture behind the screens ---- */
-#menu { position: fixed; inset: 0; z-index: 10; overflow: hidden; color: var(--paint); font: 400 var(--t-body)/1.4 var(--text); font-variant-numeric: tabular-nums;
+#menu { position: fixed; inset: 0; height: 100dvh; z-index: 10; overflow: hidden; color: var(--paint); font: 400 var(--t-body)/1.4 var(--text); font-variant-numeric: tabular-nums;
   scrollbar-width: thin; scrollbar-color: #f1efea40 transparent; user-select: none; }
 #menu[hidden] { display: none; }
 #menu[data-screen="garage"], #menu[data-screen="garage"] .view, .scr-garage { pointer-events: none; }
@@ -35,8 +35,8 @@
 @keyframes arrive { from { opacity: 0; transform: translateY(calc(16 * var(--u))); } }
 
 /* ---- pieces ---- */
-#menu :where(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
-#menu :where(ul, ol) { list-style: none; }
+:where(#menu) :where(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
+:where(#menu) :where(ul, ol) { list-style: none; }
 #menu :is(h1, h2), .ld h1 { font-family: var(--place); font-stretch: 118%; font-weight: 700; letter-spacing: -.012em; line-height: 1.04; }
 #menu h1 { font-size: var(--t-title); }
 #menu h2 { font-size: calc(var(--t-body) * 1.35); font-weight: 650; }
@@ -197,6 +197,7 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
 
 /* ---- pause, results ---- */
 .scr-pause .scr-head { display: grid; gap: calc(20 * var(--u)); justify-items: start; } .scr-pause .wordmark { font-size: calc(34 * var(--u)); } .scr-pause .scr-body { align-self: end; }
+.rest summary { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 14px; color: var(--dust); cursor: pointer; list-style: none; } .rest summary::-webkit-details-marker { display: none; } .rest summary::after { content: ""; width: .45em; height: .45em; margin-left: .7em; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .tools { display: flex; flex-wrap: wrap; gap: calc(12 * var(--u)); margin-top: calc(40 * var(--u)); max-width: calc(760 * var(--u)); }
 .scr-results .scr-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(860 * var(--u))); gap: calc(80 * var(--u)); align-items: center; }
 #menu .place h1 { font-size: max(64px, calc(200 * var(--u))); line-height: .9; } :where(#menu) .place { display: grid; gap: calc(18 * var(--u)); justify-items: start; } #menu .time b { font-size: var(--t-section); } .earn { font-size: calc(var(--t-body) * 1.2); max-width: 36ch; }
@@ -224,6 +225,7 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
 .g-dock .tabs.main { border-top: 1px solid var(--hair); margin-top: calc(12 * var(--u)); padding-top: calc(6 * var(--u)); gap: calc(48 * var(--u)); } #menu .g-dock .tabs.main button { font: 650 calc(var(--t-body) * 1.25)/1.2 var(--place); font-stretch: 114%; min-height: calc(var(--tap) * 1.2); }
 #menu .g-maint-strip { background: none; color: var(--sodium); min-height: 0; padding: 0; margin-left: .6em; text-decoration: underline; text-underline-offset: 4px; }
 #menu .cv-row .seg { display: flex; } #menu .cv-row .seg button { min-height: max(28px, calc(36 * var(--u))); } #menu .cv-row input[type=range] { height: max(28px, calc(36 * var(--u))); width: calc(220 * var(--u)); }
+.page .grp { margin-bottom: calc(28 * var(--u)); } .page .cv-row { min-height: calc(var(--tap) * 1.2); border-bottom: 1px solid var(--hair); padding: 0 calc(24 * var(--u)); }
 .cv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 calc(16 * var(--u)); }
 #menu .g-show-ui-fab { display: none; } .scr-garage.ui-hidden > *:not(.g-show-ui-fab, .g-walk-hud), .scr-garage.ui-hidden::before { display: none !important; } #menu .ui-hidden .g-show-ui-fab { display: inline-flex; position: absolute; left: var(--l); bottom: var(--b); }
 .scr-garage.walking > :is(.g-dock, .g-live, .g-top-actions, .car-line, .g-tools), .walking::before { display: none; }
@@ -258,25 +260,29 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
   .scr-foot { margin-top: 8px; min-height: 0; } .scr-foot:not(:has(button, .wait)) { display: none; } .wordmark { font-size: 30px; }
   :where(#menu) .tabs { gap: 24px; margin-bottom: 8px; margin-right: calc(-1 * var(--r-edge)); padding-right: var(--r-edge); }
   #menu button { padding-inline: 18px; } #menu button.primary { min-height: 52px; padding-inline: 26px; } #menu .seg button { padding-inline: 14px; } #menu .tabs button { padding-inline: 0; }
-  .opt { grid-template-columns: minmax(0, 1fr); padding: 10px 8px 10px 0; gap: 4px; } .opt-val, #menu .opt .seg { justify-content: flex-start; } #menu .opt .seg { max-width: none; margin-left: -14px; } .opt:has(.nav-focus)::before { left: -10px; width: 3px; }
+  .opt { grid-template-columns: minmax(0, 1fr); padding: 10px 8px 10px 0; gap: 4px; } .opt-val, #menu .opt .seg { justify-content: flex-start; } #menu .opt .seg { max-width: none; } .opt:has(.nav-focus)::before { left: -10px; width: 3px; }
   .page, .opts[data-scroll], .two[data-scroll] { padding: 0 4px 28px 0; mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
   .two { grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; } :where(#menu) .sec { margin-bottom: 28px; } :where(#menu) .form { gap: 12px; margin: 10px 0; }
   .scr-settings { grid-template: "head" auto "tabs" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); } :where(#menu) .tabs.side { flex-direction: row; gap: 24px; margin-bottom: 8px; } #menu .tabs.side button { padding: 0; min-height: 48px; } #menu .tabs.side button.on { box-shadow: inset 0 -3px 0 var(--paint); }
   .binds { columns: 1; } .meters { grid-template-columns: 1fr 1fr; gap: 12px; padding-inline: 0; } #menu input[type=range] { width: min(100%, 320px); flex: 1; }
   .scr-race .scr-body { display: block; } .route { display: none; }
   .ladders { gap: 28px; margin-bottom: 28px; } #menu .lv-n { font-size: 34px; } #menu .place h1 { font-size: 76px; }
-  .g-parts .seg, .sws { display: flex; flex-wrap: wrap; } .g-parts .seg { margin-left: -14px; } #menu .g-parts .seg button { white-space: normal; } :where(#menu) .cards, .skins, .jobs { flex-wrap: wrap; } #menu .card, .job { width: 100%; } #menu .skin { min-width: 96px; flex: 1; } .grp h3 { white-space: normal; }
-  .g-dock .tabs.tabs { margin: 0; padding: 0; border: 0; gap: 20px; } #menu .g-dock .tabs.main button { font-size: 18px; min-height: 48px; } .g-sort { margin: 0 0 6px -14px; gap: 0; } .g-sort .acts { margin-left: 14px; } .cv-row { min-height: 48px; }
+  .g-parts .seg, .sws { display: flex; flex-wrap: wrap; } #menu .g-parts .seg button { white-space: normal; } :where(#menu) .cards, .skins, .jobs { flex-wrap: wrap; } #menu .card, .job { width: 100%; } #menu .skin { min-width: 96px; flex: 1; } .grp h3 { white-space: normal; }
+  .g-dock .tabs.tabs { margin: 0; padding: 0; border: 0; gap: 20px; } #menu .g-dock .tabs.main button { font-size: 18px; min-height: 48px; } .g-sort { margin: 0 0 6px; gap: 0 16px; flex: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .g-sort > * { flex: none; flex-wrap: nowrap; } .g-sort .acts { margin: 0; } .cv-row { min-height: 48px; }
   .ld-text { max-width: none; right: var(--r-edge); bottom: calc(var(--b) + 64px); } .ld-text h1 { font-size: 40px; } .ld-tip { right: var(--r-edge); }
   /* the entries of home and pause are buttons of one size, the main one is red */
   :where(#menu) .entries { grid-template-columns: 1fr 1fr; gap: 8px; justify-items: stretch; }
   #menu button.entry { width: 100%; min-height: 52px; padding: 8px 14px; background: #0e1012c8; align-items: center; } #menu .entry :is(b, em) { font-size: 19px; } #menu .entry small { display: none; } #menu .entry::before { display: none; } #menu button.entry.nav-focus { padding-left: 14px; background: #0e1012c8; box-shadow: inset 3px 0 0 var(--paint); }
-  #menu button.entry.primary { background: var(--signal); } .scr-home .drive { grid-column: 1 / -1; gap: 8px; } #menu .drive button.entry { gap: .4em; min-height: 56px; flex: 1; width: auto; min-width: 0; } #menu .drive .entry em { color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } :where(#menu) .steps { margin: 0; gap: 8px; } #menu button.step { background: #0e1012c8; color: var(--paint); height: 56px; }
+  #menu button.entry.primary { background: var(--signal); } .scr-home .drive { grid-column: 1 / -1; gap: 8px; } #menu .drive button.entry { gap: 0; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 56px; flex: 1; width: auto; min-width: 0; } #menu .drive .entry { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; } #menu .drive .entry em { font-size: 15px; max-width: 100%; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } :where(#menu) .steps { margin: 0; gap: 8px; } #menu button.step { background: #0e1012c8; color: var(--paint); height: 56px; }
 }
 /* phone on its side: the picture stays free at the left, everything to press is at the right, near the thumb */
 @media (max-height: 520px) and (orientation: landscape) {
+  :where(#menu) .bg-pic[data-of="car"] { right: 35%; left: -35%; mask-image: linear-gradient(90deg, #000 78%, transparent); }
   :where(#menu) .bg[data-shade="left"] .bg-shade { background: linear-gradient(270deg, #0e1012ee 0, #0e1012b8 44%, transparent 74%), linear-gradient(180deg, #0e101290 0, transparent 26%); }
-  .scr-home .scr-body { justify-self: end; width: min(100%, 440px); } .scr-home .scr-foot { display: none; } .scr-home .msg { justify-self: end; margin: 0; }
+  .opt { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 8px 4px 0; min-height: 58px; } .opt-val { max-width: 66vw; } #menu .opt .seg { justify-content: flex-end; }
+  .members li, .table li, .todo li { min-height: 52px; } .table li { min-height: 42px; }
+  .g-dock > .strip { order: -1; }
+  .scr-home .scr-body { justify-self: end; width: min(45%, 400px); } .scr-home .scr-foot { display: none; } .scr-home .msg { justify-self: end; margin: 0; }
   .scr-pause { grid-template: "head body" auto "msg body" 1fr / minmax(0, 1fr) minmax(0, 480px); } .scr-pause .scr-body { align-self: stretch; overflow: auto; } .tools { margin-top: 16px; gap: 8px; }
   .scr-cities .scr-head { position: absolute; left: var(--l); top: var(--t); margin: 0; z-index: 1; } .scr-cities .scr-body { grid-area: 1 / 1 / -1 / -1; flex-direction: row-reverse; } .scr-cities .city-list { width: 46%; padding: 8px 0 90px; } .scr-cities .scr-foot { position: absolute; right: var(--r-edge); bottom: var(--b); }
   .city-now { width: 44%; text-align: left; gap: 8px; } .city-now::before { inset: -30px -60px -30px -40px; } .city-grid { height: 30vh; --grid-x: left; } .city-place { font-size: 16px; }
@@ -285,13 +291,24 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
   .scr-results .scr-body { gap: 24px; align-items: start; } :where(#menu) .place { gap: 8px; } :where(#menu) .place, .order-side { max-height: 100%; overflow: auto; }
   .scr-gate .scr-head { display: none; } .scr-gate .scr-body { justify-self: end; width: min(100%, 460px); } .gate-col { gap: 12px; }
   /* garage: the parts are a list at the right */
-  .scr-garage { padding: 0; display: block; } .scr-garage::before { background: linear-gradient(270deg, #0e1012f5 0, #0e1012e8 44%, transparent 56%), linear-gradient(180deg, #0e101290 0, transparent 22%); }
+  .scr-garage { padding: 0; display: block; } .scr-garage::before { background: linear-gradient(270deg, #0e1012f5 0, #0e1012e8 44%, transparent 56%), linear-gradient(0deg, #0e1012e0 0, #0e1012b0 26%, transparent 46%), linear-gradient(180deg, #0e101290 0, transparent 22%); }
   .scr-garage > .scr-head { position: absolute; left: var(--l); top: var(--t); width: calc(52% - var(--l)); } #menu .scr-garage h1 { font-size: 21px; } .scr-garage :is(.scr-side, .car-line) { display: none; }
   .scr-garage > .g-dock { position: absolute; right: var(--r-edge); top: var(--t); bottom: var(--b); width: calc(46% - var(--r-edge)); display: flex; flex-direction: column-reverse; justify-content: flex-end; }
   .scr-garage > .g-live { left: var(--l); right: auto; top: auto; bottom: calc(var(--b) + 60px); } .scr-garage > .g-top-actions { position: absolute; left: var(--l); bottom: var(--b); margin: 0; } .scr-garage > .g-tools { left: var(--l); right: auto; top: calc(var(--t) + 50px); bottom: calc(var(--b) + 60px); max-height: none; min-height: 0; width: 46%; }
+  /* the tabs share the line of the title: height is what a phone on its side lacks */
+  .scr:has(> .tabs) { grid-template: "head tabs" auto "msg msg" auto "body body" minmax(0, 1fr) "foot foot" auto / auto minmax(0, 1fr); column-gap: 28px; }
+  .scr > .tabs { align-self: center; } .scr:has(> .tabs) .me { display: none; } .scr:has(> .tabs) .scr-side { margin-left: 4px; }
+  .scr-pause .entries { gap: 8px; } .rest { margin-top: 8px; } .rest .tools { margin-top: 8px; }
+  .scr-garage > .g-dock { width: calc(50% - var(--r-edge)); } .g-dock .tabs.tabs.main { gap: 6px; justify-content: space-between; margin-right: 0; padding-right: 0; } #menu .g-dock .tabs.main button { font-size: 15px; font-stretch: 104%; }
+  .scr-garage > .scr-head { width: calc(48% - var(--l)); }
+  body.typing :is(.scr-head, .tabs, .scr-foot) { display: none; } body.typing .scr { display: block; overflow: auto; }
 }
-/* phone upright: the picture above, everything to press below */
+/* a narrow upright window on a desktop: the picture above, everything to press below */
 @media (max-width: 640px) and (orientation: portrait) {
+  :where(#menu) .bg-pic.bg-pic[data-of="car"] { background-position: 74% 90px; background-size: auto 40%; }
+  .scr-head:has(.scr-side) { flex-wrap: wrap; } .scr:not(.scr-home) .scr-head h1 { flex: 1; } .scr-market .car-card { flex: none; }
+  :where(#menu) .bg:has(+ .view .scr-market) .bg-shade.bg-shade { background: linear-gradient(0deg, var(--road) 0, var(--road) 46%, transparent 66%), linear-gradient(180deg, #0e1012 0, #0e1012e0 130px, transparent 210px); }
+  .city-grid::before { content: ""; position: absolute; z-index: -1; inset: -40px -40px -40px -60px; background: radial-gradient(closest-side, #0e1012e8, #0e1012b0 60%, transparent); }
   :where(#menu) .bg-pic { background-position: 50% 0; background-size: auto 62%; } :where(#menu) .bg:is([data-shade="left"], [data-shade="soft"]) .bg-shade { background: linear-gradient(0deg, var(--road) 0, var(--road) 38%, #0e1012c0 54%, transparent 74%), linear-gradient(180deg, #0e1012a0 0, transparent 16%); } :where(#menu) .bg.live[data-shade="left"] .bg-shade { background: linear-gradient(0deg, #0e1012f0 0, #0e1012c8 60%, #0e101280 100%); }
   .scr-home .scr-foot { align-items: flex-start; } #menu .week { margin: 0; text-align: left; flex-wrap: wrap; justify-content: flex-start; gap: 0 .5em; } .scr-home .scr-side { flex-direction: column; align-items: flex-end; gap: 0; }
   #menu .scr-head h1 { font-size: 26px; } .scr-foot { flex-direction: column; align-items: stretch; gap: 8px; } .scr-foot > .acts:last-child { margin: 0; } .scr-foot .acts button { flex: 1 1 auto; } .scr-foot .acts .primary { flex-basis: 100%; order: -1; } #city-go, #city-go button { width: 100%; }
@@ -311,9 +328,9 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
   .g-parts, .g-dock > .strip { flex: 1; min-height: 0; flex-direction: column; gap: 20px; overflow: hidden auto; margin: 0; } .g-dock > .strip { flex-flow: row wrap; align-content: flex-start; gap: 10px; } .g-dock .strip li { width: calc(50% - 5px); } #menu .g-dock .thumb { width: 100%; min-width: 0; } .grp { width: 100%; }
   .scr-garage > .g-live { display: flex; gap: 16px; text-align: left; } .g-live .fact { justify-items: start; } .g-live .fact b { font-size: 16px; } .g-live .fact:nth-child(n+4) { display: none; }
 }
-/* driving is for a phone on its side */
-@media (orientation: portrait) and (max-width: 640px) and (pointer: coarse) {
-  body:not(.menu, .overlay-menu) #rotate { position: fixed; inset: 0; z-index: 25; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--road); color: var(--paint); font: 500 20px/1.35 var(--text); text-align: center; padding: 32px; }
+/* the game is made for a phone on its side (a tablet or a narrow desktop window may stay upright) */
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) {
+  #rotate { position: fixed; inset: 0; height: 100dvh; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--road); color: var(--paint); font: 500 20px/1.35 var(--text); text-align: center; padding: 32px; }
   #rotate svg { width: 120px; fill: none; stroke: var(--paint); stroke-width: 3; }
 }
 @media (prefers-reduced-motion: reduce) { #menu *, .ld { animation: none !important; transition: none !important; } }

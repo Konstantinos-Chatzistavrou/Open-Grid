@@ -19,7 +19,7 @@ export function pause(m: Menu) {
   // on a phone the rarely used buttons of the race display live here (touch.ts keeps only what is needed to drive)
   const touch = m.touch ? [btn(L('Back on the road'), 't-reset'), btn(L('Camera'), 't-cam'), btn(m.assists.gearbox === 'auto' ? L('Shift myself') : L('Automatic gearbox'), 't-gear'), btn(L('Next station'), 'radio-next'), btn(L('Full screen'), 't-full')] : [];
   return `<div class="scr scr-pause"><header class="scr-head">${WORDMARK}<h1>${L('Paused')}</h1></header>${online ? `<div class="msg"><p>${L('The others keep driving')}</p></div>` : ''}
-    <main class="scr-body"><ul class="entries">${list}</ul><div class="tools">${touch.join('')}${more.join('')}</div></main>
+    <main class="scr-body"><ul class="entries">${list}</ul>${m.touch ? `<details class="rest"><summary>${L('More')}</summary><div class="tools">${touch.join('')}${more.join('')}</div></details>` : `<div class="tools">${more.join('')}</div>`}</main>
     <footer class="scr-foot">${prompts()}</footer></div>`;
 }
 

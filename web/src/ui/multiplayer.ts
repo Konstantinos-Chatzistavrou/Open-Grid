@@ -68,7 +68,7 @@ function party(m: Menu) {
   const rules = `<div class="opts">${row(L('City'), host && p.phase === 'lobby' ? btn(`${esc(cityName(leaderCity ?? cs?.current))}<i class="more"></i>`, 'cities-open', { cls: 'pick' }) : `<span class="fixed">${esc(cityName(leaderCity))}</span>`)}
     ${row(L('Drive'), choices('pmode', lock([{ v: 'race', label: L('Race'), on: race }, { v: 'free', label: L('Free roam'), on: !race }])), L('Up to {n} players', { n: race ? RACE_MAX_PLAYERS : FREE_ROAM_MAX_PLAYERS }))}
     ${race ? `${row(L('Laps'), choices('plaps', lock([1, 3, 5, 10].map((n) => ({ v: n, label: String(n), on: p.laps === n })))))}
-    ${row(L('Police'), always ? `<span class="fixed">${L('Always')}</span>` : choices('pcop', lock([{ v: '1', label: L('On'), on: p.copMode }, { v: '0', label: L('Off'), on: !p.copMode }])), always ? esc(city?.patrolNote ?? '') : '')}
+    ${row(L('Police'), always ? `<span class="fixed">${L('Always')}</span>` : choices('pcop', lock([{ v: '1', label: L('On'), on: p.copMode }, { v: '0', label: L('Off'), on: !p.copMode }])), always ? L('The centre of this city is always patrolled') : '')}
     ${row(L('After a crash'), choices('preal', lock([{ v: '1', label: L('Out'), on: p.realism }, { v: '0', label: L('Carry on'), on: !p.realism }])), p.realism ? RULES.realism() : RULES.respawn())}${insurance(m)}` : ''}
     ${row(L('Voice'), onOff('voice-toggle', m.voiceOn), esc(m.voiceOn ? m.voiceStatus : ''))}
     ${m.voiceOn ? row(L('Microphone'), choices('voice-mode', [{ v: 'ptt', label: L('While Z is held'), on: m.voiceMode === 'ptt' }, { v: 'open', label: L('Always open'), on: m.voiceMode === 'open' }])) : ''}</div>`;

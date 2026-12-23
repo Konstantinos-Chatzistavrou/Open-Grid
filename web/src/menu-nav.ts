@@ -135,7 +135,8 @@ export class MenuNav {
     const els = this.stops();
     if (!els.length) { this.mark(null); return; }
     const was = this.focused?.dataset;
-    const same = was?.act ? els.find((e) => e.dataset.act === was.act && e.dataset.v === was.v && e.dataset.k === was.k) ?? els.find((e) => e.dataset.act === was.act && e.dataset.k === was.k && !!e.closest('.opt .seg')) : undefined;
+    // (never a tab that is no longer the open one)
+    const same = was?.act && !(this.focused!.closest('.tabs') && !els.some((e) => e.dataset.act === was.act && e.dataset.v === was.v && e.classList.contains('on'))) ? els.find((e) => e.dataset.act === was.act && e.dataset.v === was.v && e.dataset.k === was.k) ?? els.find((e) => e.dataset.act === was.act && e.dataset.k === was.k && !!e.closest('.opt .seg')) : undefined;
     const to = same ?? this.first(els);
     this.mark(to);
     if (!(to instanceof HTMLInputElement)) to.focus({ preventScroll: true });

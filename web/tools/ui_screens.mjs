@@ -13,16 +13,16 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** name: [width, height, device pixels per css pixel, touch] */
 export const SIZES = {
   '844x390': [844, 390, 2, true], '932x430': [932, 430, 2, true], '740x360': [740, 360, 2, true], '667x375': [667, 375, 2, true],
-  '390x844': [390, 844, 2, true], '360x800': [360, 800, 2, true], '1024x768': [1024, 768, 2, true],
+  '1024x768': [1024, 768, 2, true],
   '1920x1080': [1920, 1080, 1, false], '1280x720': [1280, 720, 1, false], '2560x1080': [2560, 1080, 1, false],
 };
 export const GROUPS = { phone: Object.keys(SIZES).filter((k) => SIZES[k][3]), desktop: Object.keys(SIZES).filter((k) => !SIZES[k][3]), all: Object.keys(SIZES) };
 
 const RESULT = `{ total: 254.318, best: 82.914, laps: [86.204, 82.914, 85.2], laps_target: 3, routeLength: 4200, online: false, earned: 1450, damagePct: 14, repairBillXp: 120, insured: true,
-  standings: [['Vasquez', 251.9, 82.1], ['drive_test', 254.318, 82.914], ['Konstantinopoulos_99', 258.44, 84.02], ['Moreau', 260.1, 84.6], ['Tanaka', -1, 85.9], ['Okafor', -1, 0]].map(([name, fin, best], i) => ({ name, you: i === 1, fin, d: 12600 - i * 90, best, ai: true, dnf: i === 5, why: i === 5 ? 'wrecked' : '' })) }`;
+  standings: [['Vasquez', 251.9, 82.1], ['drive_test', 254.318, 82.914], ['Longest_Name_Here_99', 258.44, 84.02], ['Moreau', 260.1, 84.6], ['Tanaka', -1, 85.9], ['Okafor', -1, 0]].map(([name, fin, best], i) => ({ name, you: i === 1, fin, d: 12600 - i * 90, best, ai: true, dnf: i === 5, why: i === 5 ? 'wrecked' : '' })) }`;
 const PARTY = (host) => `{ code: 'K7QXM', link: 'https://open-grid.racing/?party=K7QXM', selfId: 'a', isHost: ${host}, phase: 'lobby', mode: 'race', laps: 3, realism: true, copMode: true, maxMembers: 8, liveGarage: null, members: [
   { id: 'a', name: 'drive_test', host: ${host}, ready: true, car: m.sel.car, skin: m.sel.skin, paint: 0xc0160f, city: m.hooks.cities().current },
-  { id: 'b', name: 'Konstantinopoulos_99', host: ${!host}, ready: true, car: m.cars[2].id, skin: m.sel.skin, paint: 0x1d4ed8, city: m.hooks.cities().current },
+  { id: 'b', name: 'Longest_Name_Here_99', host: ${!host}, ready: true, car: m.cars[2].id, skin: m.sel.skin, paint: 0x1d4ed8, city: m.hooks.cities().current },
   { id: 'c', name: 'Moreau', host: false, ready: false, car: m.cars[5].id, skin: m.sel.skin, paint: 0xe6c619, city: m.hooks.cities().current }] }`;
 
 /** name: page code with `m` = the Menu; may return a promise */

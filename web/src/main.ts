@@ -148,10 +148,12 @@ const loading = document.getElementById('loading')!;
  * user gesture the Fullscreen API needs. Once entered, the normal loading screen (if still loading) or the game shows.
  */
 const isFullscreen = () => !!(document.fullscreenElement || (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement);
+/** Full screen, and on a phone the picture turned sideways where the browser can do that (iPhones cannot). */
 const reqFullscreen = () => {
   try {
     const docEl = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
-    if (docEl.requestFullscreen) { void Promise.resolve(docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)).catch(() => { void docEl.requestFullscreen().catch(() => {}); }); }
+    const sideways = () => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => { /* not allowed here */ });
+    if (docEl.requestFullscreen) { void Promise.resolve(docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)).then(sideways).catch(() => { void docEl.requestFullscreen().catch(() => {}); }); }
     else if (docEl.webkitRequestFullscreen) { void Promise.resolve(docEl.webkitRequestFullscreen()).catch(() => {}); }
   } catch { /* iOS Safari / TV browser without Fullscreen API */ }
 };
@@ -162,6 +164,17 @@ const exitFullscreenSafe = () => {
     else if (doc.webkitExitFullscreen) void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
   } catch { /* ignore */ }
 };
+
+// "Turn your phone sideways" (index.html, menu.css): a tap on it also asks for full screen, which turns the picture where that is allowed
+document.querySelector('#rotate b')!.textContent = L('Turn your phone sideways');
+document.getElementById('rotate')!.addEventListener('click', () => { if (!isFullscreen()) reqFullscreen(); });
+// the on-screen keyboard leaves half of a phone's height: the menu shrinks to it and shows only the form being filled in
+visualViewport?.addEventListener('resize', () => {
+  const el = document.activeElement, on = el instanceof HTMLInputElement && el.type !== 'range' && innerHeight - visualViewport!.height > 90, m = document.getElementById('menu')!;
+  document.body.classList.toggle('typing', on);
+  m.style.height = on ? `${visualViewport!.height}px` : '';
+  if (on) el.closest('.form, .step, .field')?.scrollIntoView({ block: 'center' });
+});
 
 const enterEl = document.getElementById('enter');
 let gameReady = false;
@@ -1016,19 +1029,12 @@ async function main() {
     if (input.touch) return;
     document.body.classList.add('touch');
     input.touch = new TouchControls({
-      reset: () => input.onReset(),
       camera: () => rig.toggle(),
-      toggleGearbox: () => { input.assists.autoGearbox = !input.assists.autoGearbox; input.onAssistKey(); return input.assists.autoGearbox; },
+      pause: () => input.onPause(),
       unlockAudio: () => audio.unlock(),
-      garage: () => { if (driving()) quitSession(party ? 'lobby' : 'title'); },
       recentre: () => input.recentreTilt(),
       tilt: () => input.settings.touchSteering === 'tilt',
     });
-  };
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) { void document.exitFullscreen(); return; }
-    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
-      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => { /* not allowed here */ });
   };
   const onTouch = () => { if (driving()) { enableTouch(); removeEventListener('touchstart', onTouch); } };
   // tilt steering chosen earlier: the motion permission (iOS) needs a tap, so ask on the first one
@@ -1869,7 +1875,7 @@ async function main() {
       if (tool === 'reset') { resume(); input.onReset(); }
       else if (tool === 'cam') { rig.toggle(); resume(); }
       else if (tool === 'gear') { input.assists.autoGearbox = !input.assists.autoGearbox; input.onAssistKey(); input.touch?.setManual(!input.assists.autoGearbox); menu.render(); }
-      else toggleFullscreen();
+      else if (isFullscreen()) exitFullscreenSafe(); else reqFullscreen();
     },
     gfx: (g2) => { void applyGfx(g2); },
     fpsCap: (cap) => { applyFpsCap(cap); },
@@ -4116,7 +4122,7 @@ async function main() {
     // with the parts along the bottom, aim lower so the car stands in the free upper part;
     // when raised on the 2-post hydraulic lift, gently track the car's height so it stays framed cleanly.
     const liftAim = inGarage && garage ? garage.workshop.liftHeight * 0.65 : 0;
-    const garageY = (dock ? (portrait ? -0.55 : 0.1) : portrait ? 0.4 : 0.58) + liftAim;
+    const garageY = (dock ? (portrait ? -0.8 : 0.1) : portrait ? 0.4 : 0.58) + liftAim;
     if (inGarage) tmpT.set(0, garageY, 0); else tmpT.copy(carPos).add(tmpD.set(0, 0.25, 0));
     const baseDist = inGarage ? Math.min(7.6, Math.max(3.2, orbit.dist)) : orbit.dist;
     const dist = portrait ? Math.min(inGarage ? 8.4 : 11.5, baseDist * 1.24)
@@ -4132,7 +4138,7 @@ async function main() {
     camera.position.copy(tmpP);
     tmpR.subVectors(tmpT, tmpP).cross(tmpD.set(0, 1, 0)).setY(0).normalize();   // camera right
     camera.lookAt(tmpD.copy(tmpT).addScaledVector(tmpR, -orbit.shift));
-    const fov = portrait ? (inGarage ? 48 : 52) : (inGarage ? 38 : 42);
+    const fov = portrait ? (inGarage ? 64 : 52) : (inGarage ? 38 : 42);
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     if (showPost) showPost.focus.value = tmpP.distanceTo(tmpT);
   };

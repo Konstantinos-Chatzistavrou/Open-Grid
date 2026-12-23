@@ -93,7 +93,7 @@ export class ControlsUi {
 
     // controller: every button can be changed, shown with the names printed on that pad
     const fam = this.layout ?? (this.input.device === 'pad' ? this.input.family : (pads.map((p) => classify(p)).find((c) => c.kind === 'pad') as { family: PadFamily } | undefined)?.family ?? 'xbox');
-    const names = Object.values(PAD_LABELS[fam]), nameOf = (i: number) => (i < 0 ? L('None') : names[i] ?? String(i));
+    const names = Object.values(PAD_LABELS[fam]), nameOf = (i: number) => (i < 0 ? L('None') : names[i] ?? ({ 12: 'D-pad ↑', 13: 'D-pad ↓', 14: 'D-pad ←', 15: 'D-pad →' } as Record<number, string>)[i] ?? L('Button {n}', { n: i }));
     const binds = ACTIONS.filter((a) => a.pad).map((a) => bind('c-rebind-pad', a.id, a.label, listen?.kind === 'pad' && listen.action === a.id, nameOf(this.input.padBinds[a.id]), L('Press a button'))).join('');
     const phone = section(L('Phone and tablet'), `<div class="opts">
       ${row(L('Steering'), choices('c-tilt', [{ v: 0, label: L('Pad on the screen'), on: s.touchSteering === 'touch' }, { v: 1, label: L('Tilt the phone'), on: s.touchSteering === 'tilt' }]), L('35° of tilt is full lock'))}

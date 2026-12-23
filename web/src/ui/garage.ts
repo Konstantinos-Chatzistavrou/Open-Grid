@@ -139,7 +139,7 @@ export function garage(m: Menu) {
   const sel = m.sel, pillar = m.garagePillar, sub = GTABS.filter((t) => t.pillar === pillar);
   if (sub[0] && !sub.some((t) => t.id === m.garageTab)) m.garageTab = sub[0].id;
   const eng = engineOf(m.nr, sel.car), sched = serviceScheduleOf(eng), due = sched.overallStatus === 'due';
-  const panel = pillar === 'rides' ? rides(m) : `<div class="g-parts" data-scroll="g-${m.garageTab}">${groups(pillar === 'cabin' ? (m.garageTab === 'i-view' ? viewPanel(m.cockpitView) : cabinTab(m.garageTab, customOf(sel).cabin)) : TAB_HTML[m.garageTab]?.(m) ?? '')}</div>`;
+  const panel = pillar === 'rides' ? rides(m) : `<div class="g-parts" data-scroll="g-${m.garageTab}">${pillar === 'cabin' ? (m.garageTab === 'i-view' ? viewPanel(m.cockpitView) : cabinTab(m.garageTab, customOf(sel).cabin)) : groups(TAB_HTML[m.garageTab]?.(m) ?? '')}</div>`;
   return `<div class="scr scr-garage ${hid} ${walking}" data-pillar="${pillar}">
     <header class="scr-head">${btn(`<svg viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span>${L('Back')}</span>`, 'home', { back: true })}
       <h1>${esc(m.car().name)}</h1><div class="scr-side">${me(m)}</div></header>
