@@ -29,6 +29,7 @@ export class Backdrop {
     const put = () => {
       if (this.url !== url) return;
       const next = this.layers[(this.top ^= 1)];
+      next.dataset.of = url.includes('/cars/') ? 'car' : 'city';
       next.style.backgroundImage = `url("${url}")`;
       next.classList.add('on');
       this.layers[this.top ^ 1].classList.remove('on');

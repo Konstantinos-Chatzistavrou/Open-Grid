@@ -223,6 +223,7 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
 .g-dock .tabs { margin: 0; } .g-dock .tabs.sub { gap: calc(30 * var(--u)); padding-top: calc(12 * var(--u)); } #menu .g-dock .tabs.sub button { font-size: var(--t-body); }
 .g-dock .tabs.main { border-top: 1px solid var(--hair); margin-top: calc(12 * var(--u)); padding-top: calc(6 * var(--u)); gap: calc(48 * var(--u)); } #menu .g-dock .tabs.main button { font: 650 calc(var(--t-body) * 1.25)/1.2 var(--place); font-stretch: 114%; min-height: calc(var(--tap) * 1.2); }
 #menu .g-maint-strip { background: none; color: var(--sodium); min-height: 0; padding: 0; margin-left: .6em; text-decoration: underline; text-underline-offset: 4px; }
+#menu .cv-row .seg { display: flex; } #menu .cv-row .seg button { min-height: max(28px, calc(36 * var(--u))); } #menu .cv-row input[type=range] { height: max(28px, calc(36 * var(--u))); width: calc(220 * var(--u)); }
 .cv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 calc(16 * var(--u)); }
 #menu .g-show-ui-fab { display: none; } .scr-garage.ui-hidden > *:not(.g-show-ui-fab, .g-walk-hud), .scr-garage.ui-hidden::before { display: none !important; } #menu .ui-hidden .g-show-ui-fab { display: inline-flex; position: absolute; left: var(--l); bottom: var(--b); }
 .scr-garage.walking > :is(.g-dock, .g-live, .g-top-actions, .car-line, .g-tools), .walking::before { display: none; }
