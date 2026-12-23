@@ -1,0 +1,462 @@
+{
+ "_comment": "Street furniture by city: shapes and linear colours. Read by web/src/scene/nyc/streetFurniture.ts and tools/nyc/street_furniture.py (Unreal). Sourced: Toronto yellow heads (City of Toronto TTS 808.210), UK black board with white border (TSRGD); other heads are approximate.",
+ "roles": {
+  "lamp": {
+   "rough": 0.42,
+   "metal": 0.15,
+   "glow": 0
+  },
+  "pole": {
+   "rough": 0.45,
+   "metal": 0.35,
+   "glow": 0
+  },
+  "head": {
+   "rough": 0.38,
+   "metal": 0.0,
+   "glow": 0
+  },
+  "board": {
+   "rough": 0.6,
+   "metal": 0,
+   "glow": 0
+  },
+  "border": {
+   "rough": 0.45,
+   "metal": 0,
+   "glow": 0
+  },
+  "blade": {
+   "rough": 0.4,
+   "metal": 0,
+   "glow": 0
+  },
+  "steel": {
+   "rough": 0.32,
+   "metal": 0.9,
+   "col": [0.52, 0.53, 0.54],
+   "glow": 0
+  },
+  "dark": {
+   "rough": 0.6,
+   "metal": 0.1,
+   "col": [0.02, 0.02, 0.022],
+   "glow": 0
+  },
+  "stone": {
+   "rough": 0.8,
+   "metal": 0,
+   "col": [0.34, 0.33, 0.31],
+   "glow": 0
+  },
+  "glow": {
+   "rough": 0.3,
+   "metal": 0,
+   "col": [1.0, 0.82, 0.58],
+   "glow": 1
+  },
+  "glass_lit": {
+   "rough": 0.12,
+   "metal": 0,
+   "col": [1.0, 0.74, 0.42],
+   "glow": 1
+  },
+  "lens_r": {
+   "rough": 0.18,
+   "metal": 0,
+   "col": [1.0, 0.1, 0.06],
+   "glow": 1
+  },
+  "lens_a": {
+   "rough": 0.18,
+   "metal": 0,
+   "col": [1.0, 0.72, 0.06],
+   "glow": 1
+  },
+  "lens_g": {
+   "rough": 0.18,
+   "metal": 0,
+   "col": [0.1, 1.0, 0.45],
+   "glow": 1
+  },
+  "hyd_body": {
+   "rough": 0.42,
+   "metal": 0.1,
+   "glow": 0
+  },
+  "hyd_cap": {
+   "rough": 0.4,
+   "metal": 0.1,
+   "glow": 0
+  },
+  "rail": {
+   "rough": 0.4,
+   "metal": 0.3,
+   "glow": 0
+  },
+  "sign": {
+   "rough": 0.3,
+   "metal": 0,
+   "glow": 0.5
+  },
+  "sign_globe": {
+   "rough": 0.2,
+   "metal": 0,
+   "glow": 1
+  },
+  "sign_face": {
+   "rough": 0.3,
+   "metal": 0,
+   "col": [0.85, 0.86, 0.88],
+   "glow": 0.5
+  },
+  "bin": {
+   "rough": 0.45,
+   "metal": 0.2,
+   "glow": 0
+  }
+ },
+ "cities": {
+  "nyc": {
+   "shapes": {
+    "lamp": "lamp_cobra",
+    "signal": "signal_arm",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_globe",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.08, 0.085, 0.095],
+    "pole": [0.24, 0.18, 0.04],
+    "head": [0.18, 0.13, 0.02],
+    "rail": [0.04, 0.16, 0.1],
+    "bin": [0.04, 0.16, 0.1],
+    "sign_globe": [0.25, 1.0, 0.4],
+    "board": [0.03, 0.03, 0.03],
+    "blade": [0.03, 0.24, 0.11],
+    "hyd_body": [0.04, 0.04, 0.045],
+    "hyd_cap": [0.68, 0.7, 0.74]
+   }
+  },
+  "paris": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_post",
+    "hydrant": null,
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.018, 0.026, 0.024],
+    "pole": [0.1, 0.11, 0.11],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.02, 0.07, 0.045],
+    "bin": [0.1, 0.13, 0.11],
+    "sign": [0.8, 0.06, 0.04]
+   }
+  },
+  "london": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_post",
+    "hydrant": null,
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.012, 0.012, 0.014],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.012, 0.012, 0.014],
+    "bin": [0.012, 0.012, 0.014],
+    "sign": [0.03, 0.09, 0.62],
+    "board": [0.012, 0.012, 0.014],
+    "border": [0.72, 0.72, 0.7]
+   }
+  },
+  "amsterdam": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_both",
+    "hydrant": null,
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.015, 0.045, 0.03],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.05, 0.06, 0.06],
+    "sign": [0.03, 0.2, 0.62],
+    "board": [0.012, 0.012, 0.014],
+    "border": [0.72, 0.72, 0.7]
+   }
+  },
+  "berlin": {
+   "shapes": {
+    "lamp": "lamp_curved",
+    "signal": "signal_both",
+    "hydrant": null,
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.14, 0.16, 0.15],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.75, 0.3, 0.02],
+    "sign": [0.02, 0.14, 0.62]
+   }
+  },
+  "barcelona": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_both",
+    "hydrant": null,
+    "metro": "metro_diamond",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.05, 0.055, 0.05],
+    "pole": [0.12, 0.13, 0.13],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.09, 0.11, 0.1],
+    "sign": [0.75, 0.03, 0.04]
+   }
+  },
+  "madrid": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_both",
+    "hydrant": null,
+    "metro": "metro_diamond",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.012, 0.012, 0.014],
+    "pole": [0.1, 0.11, 0.11],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.012, 0.012, 0.014],
+    "bin": [0.02, 0.09, 0.05],
+    "sign": [0.72, 0.05, 0.06]
+   }
+  },
+  "lisbon": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_both",
+    "hydrant": "hydrant_pillar",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.02, 0.05, 0.035],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.02, 0.09, 0.05],
+    "sign": [0.75, 0.04, 0.04],
+    "hyd_body": [0.42, 0.022, 0.016],
+    "hyd_cap": [0.42, 0.022, 0.016]
+   }
+  },
+  "tokyo": {
+   "shapes": {
+    "lamp": "lamp_flat",
+    "signal": "signal_across",
+    "hydrant": null,
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "red_right": true,
+   "colours": {
+    "lamp": [0.46, 0.47, 0.47],
+    "pole": [0.46, 0.47, 0.47],
+    "head": [0.46, 0.47, 0.47],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.3, 0.31, 0.32],
+    "sign": [0.04, 0.24, 0.72]
+   }
+  },
+  "seoul": {
+   "shapes": {
+    "lamp": "lamp_flat",
+    "signal": "signal_across",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.3, 0.31, 0.32],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.3, 0.31, 0.32],
+    "sign": [0.05, 0.28, 0.16],
+    "hyd_body": [0.42, 0.022, 0.016],
+    "hyd_cap": [0.42, 0.022, 0.016]
+   }
+  },
+  "singapore": {
+   "shapes": {
+    "lamp": "lamp_curved",
+    "signal": "signal_both",
+    "hydrant": "hydrant_pillar",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.46, 0.47, 0.47],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.02, 0.16, 0.08],
+    "sign": [0.75, 0.1, 0.04],
+    "board": [0.012, 0.012, 0.014],
+    "hyd_body": [0.42, 0.022, 0.016],
+    "hyd_cap": [0.42, 0.022, 0.016]
+   }
+  },
+  "melbourne": {
+   "shapes": {
+    "lamp": "lamp_curved",
+    "signal": "signal_both",
+    "hydrant": null,
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.3, 0.31, 0.32],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.02, 0.1, 0.06],
+    "sign": [0.03, 0.2, 0.55],
+    "board": [0.012, 0.012, 0.014],
+    "border": [0.72, 0.72, 0.7]
+   }
+  },
+  "toronto": {
+   "shapes": {
+    "lamp": "lamp_cobra",
+    "signal": "signal_arm",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.36, 0.35, 0.32],
+    "pole": [0.36, 0.35, 0.32],
+    "head": [0.62, 0.36, 0.02],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.06, 0.07, 0.08],
+    "sign": [0.7, 0.04, 0.03],
+    "board": [0.62, 0.36, 0.02],
+    "blade": [0.03, 0.1, 0.42],
+    "hyd_body": [0.62, 0.36, 0.02],
+    "hyd_cap": [0.62, 0.36, 0.02]
+   }
+  },
+  "chicago": {
+   "shapes": {
+    "lamp": "lamp_cobra",
+    "signal": "signal_arm",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.3, 0.31, 0.32],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.05, 0.07, 0.1],
+    "bin": [0.012, 0.012, 0.014],
+    "sign": [0.03, 0.2, 0.6],
+    "blade": [0.03, 0.24, 0.11],
+    "hyd_body": [0.42, 0.022, 0.016],
+    "hyd_cap": [0.42, 0.022, 0.016]
+   }
+  },
+  "losangeles": {
+   "shapes": {
+    "lamp": "lamp_cobra",
+    "signal": "signal_arm",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.36, 0.35, 0.32],
+    "pole": [0.3, 0.31, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.12, 0.12, 0.12],
+    "sign": [0.05, 0.05, 0.06],
+    "board": [0.012, 0.012, 0.014],
+    "blade": [0.03, 0.1, 0.42],
+    "hyd_body": [0.62, 0.36, 0.02],
+    "hyd_cap": [0.62, 0.36, 0.02]
+   }
+  },
+  "sanfrancisco": {
+   "shapes": {
+    "lamp": "lamp_cobra",
+    "signal": "signal_both",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.12, 0.16, 0.14],
+    "pole": [0.12, 0.16, 0.14],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.05, 0.1, 0.08],
+    "sign": [0.02, 0.16, 0.5],
+    "hyd_body": [0.72, 0.72, 0.7],
+    "hyd_cap": [0.72, 0.72, 0.7]
+   }
+  },
+  "miami": {
+   "shapes": {
+    "lamp": "lamp_cobra",
+    "signal": "signal_arm",
+    "hydrant": "hydrant_barrel",
+    "metro": "metro_square",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.36, 0.35, 0.32],
+    "pole": [0.36, 0.35, 0.32],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.1, 0.12, 0.12],
+    "sign": [0.04, 0.25, 0.5],
+    "board": [0.012, 0.012, 0.014],
+    "blade": [0.03, 0.24, 0.11],
+    "hyd_body": [0.62, 0.36, 0.02],
+    "hyd_cap": [0.62, 0.36, 0.02]
+   }
+  },
+  "crete": {
+   "shapes": {
+    "lamp": "lamp_lantern",
+    "signal": "signal_both",
+    "hydrant": null,
+    "metro": "metro_diamond",
+    "bin": "bin_round"
+   },
+   "colours": {
+    "lamp": [0.012, 0.012, 0.014],
+    "pole": [0.12, 0.13, 0.13],
+    "head": [0.012, 0.012, 0.014],
+    "rail": [0.3, 0.31, 0.32],
+    "bin": [0.09, 0.11, 0.1],
+    "sign": [0.75, 0.03, 0.04]
+   }
+  }
+ }
+}

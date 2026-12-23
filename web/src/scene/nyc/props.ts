@@ -272,6 +272,13 @@ function sparkGeo() {
 
 // ---- materials ----------------------------------------------------------------------------------------------------------------------
 
+/** Street furniture models carry their own roughness and metalness per part. */
+function furnitureMaterial(glowGain: number) {
+  const m = litMaterial(glowGain), pbr = attribute('pbr', 'vec2');
+  m.roughnessNode = pbr.x; m.metalnessNode = pbr.y;
+  return m;
+}
+
 function litMaterial(glowGain: number, rough = 0.75, metal = 0.05, tint?: any, always = false) {
   const m = new THREE.MeshStandardNodeMaterial();
   const col = attribute('color', 'vec3'), glow = attribute('glow', 'float');
@@ -293,7 +300,8 @@ function lampFixtureMaterial() {
   const distantGain = mix(float(2.4), float(1.18), smoothstep(28.0, 115.0, dist));
   m.colorNode = col;
   m.emissiveNode = col.mul(glow).mul(distantGain).mul(lampNight);
-  m.roughness = 0.45; m.metalness = 0.35;
+  const pbr = attribute('pbr', 'vec2');
+  m.roughnessNode = pbr.x; m.metalnessNode = pbr.y;
   return m;
 }
 
@@ -331,9 +339,10 @@ function signalMaterial(phase: THREE.InstancedBufferAttribute) {
   const u = mod(mod(nycTime.add(gp.y), 60).sub(gp.x.mul(31)).add(60), 60);
   const on = select(lens.lessThan(1.5), step(29, u), select(lens.lessThan(2.5), step(26, u).mul(step(u, 28.999)), step(u, 25.999)));
   const isLens = step(0.5, lens);
-  m.colorNode = col;
+  m.colorNode = col.mul(mix(1, 0.22, isLens));   // an unlit lens is dark coloured glass
   m.emissiveNode = col.mul(isLens).mul(on.mul(5.5).add(0.03));
-  m.roughness = 0.55; m.metalness = 0.15;
+  const pbr = attribute('pbr', 'vec2');
+  m.roughnessNode = pbr.x; m.metalnessNode = pbr.y;
   return m;
 }
 
@@ -589,15 +598,15 @@ export class NycProps {
     const phaseB = new THREE.InstancedBufferAttribute(new Float32Array(900 * 2), 2);
     mk('signalR', signalGeo(1, this.style), signalMaterial(phaseA), 900, 2, phaseA);
     mk('signalL', signalGeo(-1, this.style), signalMaterial(phaseB), 900, 2, phaseB);
-    mk('hydrant', hydrantGeo(this.style), litMaterial(0, 0.4, 0.5), 1500);
+    mk('hydrant', hydrantGeo(this.style), furnitureMaterial(0), 1500);
     mk('bench', benchGeo(), litMaterial(0, 0.8), 2200);
     mk('bus', busGeo(), litMaterial(3.0, 0.5, 0.3), 400);
-    mk('subway', subwayGeo(this.style), litMaterial(5.0, 0.55, 0.35), 400);
+    mk('subway', subwayGeo(this.style), furnitureMaterial(3.5), 400);
     mk('steam', steamGeo(), litMaterial(0, 0.6, 0.2), 200);
     mk('scaffold', scaffoldGeo(), litMaterial(5.0, 0.8, 0.1), 1500);
     mk('cone', coneGeo(), litMaterial(1.0, 0.6), 600);
     mk('kiosk', kioskGeo(), litMaterial(3.5, 0.65), 300);
-    mk('waste', wasteGeo(this.style), litMaterial(0, 0.55, 0.35), 1500);
+    mk('waste', wasteGeo(this.style), furnitureMaterial(0), 1500);
 
     // Lamp light pools & soft volumetric light beams: mirror lamp matrix slots so broken poles extinguish cleanly
     const disc = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(2.2, 0.09, 0);
@@ -868,7 +877,7 @@ export class NycProps {
   }
 
   setTile(key: string, data: unknown) {
-    const src = data as PropsData, d: PropsData = this.style.hydrant ? src : { ...src, hydrant: [] };   // hydrants under pavement covers
+    const src = data as PropsData, d: PropsData = this.style.shapes.hydrant ? src : { ...src, hydrant: [] };   // hydrants under pavement covers
     const z = d.z ?? 0;
     // real terrain (streamer.terrain): every prop at the ground under it; a flat city keeps the tile's one height
     const hAt = this.heightAt, zAt = (x: number, y: number) => (hAt ? hAt(x, y) : z);

@@ -7,6 +7,7 @@
 // per-frame time budget: scene.add, one mesh revealed per job (its GPU upload happens at its first draw, forced once even if off-screen), a
 // batch of colliders per job. A slow frame (dt > SLOW_DT) pauses commits. Materials are shared singletons (never disposed with a tile); unloading
 // disposes geometries only. Tile roots are static (matrixAutoUpdate off) and frustum-tested as a whole.
+import { loadFurniture } from './streetFurniture';
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../../physics/world';
@@ -75,7 +76,7 @@ export async function loadNycMaterials(): Promise<NycMaterials> {
 }
 
 async function createNycProps(scene: THREE.Scene, camera: THREE.Camera, cityId: string): Promise<NycPropsLike | null> {
-  try { return new NycProps(scene, camera, { cityId }); } catch (e) { console.warn('nyc: NycProps constructor threw, no props', e); return null; }
+  try { await loadFurniture(); return new NycProps(scene, camera, { cityId }); } catch (e) { console.warn('nyc: NycProps constructor threw, no props', e); return null; }
 }
 
 // ---- types -----------------------------------------------------------------------------------------------------------------------------

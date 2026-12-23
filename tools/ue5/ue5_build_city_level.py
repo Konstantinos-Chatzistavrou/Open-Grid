@@ -81,7 +81,7 @@ def build_city_level(repo_root: str, city_id: str) -> bool:
     _log(f"Created UE 5.8 level: {level_path}")
 
     # 1. Tokyo Night Lumen Lighting & Volumetric Fog Rig
-    dir_light = _spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 5000), unreal.Rotator(-32.0, -45.0, 0.0), "OG_MoonLight")
+    dir_light = _spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 5000), unreal.Rotator(roll=0.0, pitch=-32.0, yaw=-45.0), "OG_MoonLight")
     if dir_light:
         comp = dir_light.get_component_by_class(unreal.DirectionalLightComponent)
         if comp:
@@ -117,7 +117,7 @@ def build_city_level(repo_root: str, city_id: str) -> bool:
 
     # 3. Road route spline + Tokyo Night instanced streetlamps along the racing corridor
     pcg = manifest.get("pcg", {})
-    route_data = _load_json(pcg.get("route_json", ""))
+    route_data = _load_json(pcg.get("routeJson") or "")
     samples: List[Dict[str, Any]] = []
     if route_data:
         samples = route_data.get("samples", route_data.get("points", [])) or []
@@ -153,17 +153,41 @@ def build_city_level(repo_root: str, city_id: str) -> bool:
                 lamp_count += 1
         spline_comp.update_spline()
 
+    # 3b. Street furniture: one hierarchical instanced mesh per model, at the exported places
+    prop_count = 0
+    furniture = pcg.get("furniture") or {}
+    for group in (_load_json(pcg.get("propsJson") or "") or {}).get("groups", []):
+        mesh = unreal.EditorAssetLibrary.load_asset(furniture.get(group["mesh"]) or "") if group.get("mesh") in furniture else None
+        if not mesh:
+            continue
+        actor = _spawn(unreal.Actor, unreal.Vector(0, 0, 0), label=f"OG_Props_{group['kind']}_{'L' if group['instances'][0][5] < 0 else 'R'}")
+        comp = actor.add_component_by_class(unreal.HierarchicalInstancedStaticMeshComponent, False, unreal.Transform(), False)
+        comp.set_static_mesh(mesh)
+        if group.get("swap_red_green"):      # Tokyo / Seoul: horizontal heads whose red lens changes ends with the side
+            slots = {str(n): i for i, n in enumerate(comp.get_material_slot_names())}
+            red = next((i for n, i in slots.items() if "lens_r" in n), None)
+            green = next((i for n, i in slots.items() if "lens_g" in n), None)
+            if red is not None and green is not None:
+                a, b = comp.get_material(red), comp.get_material(green)
+                comp.set_material(red, b)
+                comp.set_material(green, a)
+        comp.add_instances(
+            [unreal.Transform(unreal.Vector(r[0], r[1], r[2]), unreal.Rotator(roll=0.0, pitch=0.0, yaw=r[3]), unreal.Vector(r[4], r[5], r[6])) for r in group["instances"]],
+            False,
+        )
+        prop_count += len(group["instances"])
+
     # 4. PlayerStart at exact exported spawnUe coordinates
     spawn_ue = pcg.get("spawnUe") or {}
     sx = float(spawn_ue.get("x_cm", 0.0))
     sy = float(spawn_ue.get("y_cm", 0.0))
     sz = float(spawn_ue.get("z_cm", 120.0))
     syaw = float(spawn_ue.get("yaw_deg", 0.0))
-    _spawn(unreal.PlayerStart, unreal.Vector(sx, sy, sz + 80.0), unreal.Rotator(0.0, syaw, 0.0), "OG_PlayerStart")
+    _spawn(unreal.PlayerStart, unreal.Vector(sx, sy, sz + 80.0), unreal.Rotator(roll=0.0, pitch=0.0, yaw=syaw), "OG_PlayerStart")
 
     level_sub.save_current_level()
     _log(
-        f"Built & saved {level_path} | Route points={len(samples)} | StreetLamps={lamp_count} | "
+        f"Built & saved {level_path} | Route points={len(samples)} | StreetLamps={lamp_count} | Props={prop_count} | "
         f"PlayerStart=({sx:.0f}, {sy:.0f}, {sz:.0f}) cm"
     )
     return True

@@ -185,6 +185,27 @@ def main():
         f"nyc: flat city heightmap encodes 0.0 m as exact uint16 midpoint 32768",
     )
 
+    # 3. Street furniture: same count and place as the tiles, right models, mirrored signals
+    import glob
+    for city in ("crete", "nyc"):
+        meta = meta_crete if city == "crete" else meta_nyc
+        out_dir = os.path.join(ROOT, "ue5", "Import", "Cities", city)
+        with open(os.path.join(out_dir, meta["files"]["pcg_props_json"]), encoding="utf-8") as f:
+            groups = json.load(f)["groups"]
+        with open(os.path.join(ROOT, "data", "cities", "street_furniture.json"), encoding="utf-8") as f:
+            shapes = json.load(f)["cities"][city]["shapes"]
+        tiles = os.path.join(ROOT, "web", "public", "assets", "nyc" if city == "nyc" else os.path.join("cities", city), "tiles")
+        src = [json.load(open(p, encoding="utf-8")) for p in sorted(glob.glob(os.path.join(tiles, "*.props.json")))]
+        for kind, key in (("lamp", "lamp"), ("signal", "signal")):
+            rows = [r for d in src for r in d.get(kind) or []]
+            got = [(g, r) for g in groups if g["kind"] == kind for r in g["instances"]]
+            _check(len(rows) == len(got), f"{city}: {len(got)} {kind}s exported, as in the tiles")
+            _check(all(g["mesh"] == shapes[key] for g, _ in got), f"{city}: every {kind} uses {shapes[key]}")
+            want = sorted((round(r[0] * 100.0, 1), round(-r[1] * 100.0, 1)) for r in rows)
+            _check(want == sorted((r[0], r[1]) for _, r in got), f"{city}: {kind} positions match in Unreal centimetres")
+        mirrored = sum(1 for d in src for r in d.get("signal") or [] if r[3] == -1)
+        _check(mirrored == sum(1 for g in groups if g["kind"] == "signal" for r in g["instances"] if r[5] < 0), f"{city}: {mirrored} signals mirrored")
+
     print("== All UE 5.8 city export checks passed!")
 
 
