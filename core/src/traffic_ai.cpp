@@ -210,20 +210,21 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
         }
 
         // 2b. Perceive non-player dynamic obstacles (AI racers, police cruisers, crashed wrecks) in forward corridor
+        //     + early upstream lane evacuation up to 105 m before a stopped wreck!
         bool wreck_blocking_lane = false;
         for (const OtherCar& obs : stim.dynamic_obstacles) {
             const Route::Projection op = route_.project(obs.position);
             const double ds_o = route_.delta(c.s, op.s) * static_cast<double>(c.direction);
-            if (ds_o <= 0.5 || ds_o > 75.0) continue;
+            if (ds_o <= 0.5 || ds_o > 110.0) continue;
             const double dlat_o = op.lateral - c.lateral_m;
             if (std::abs(dlat_o) < 0.55 * (c.width_m + std::max(1.8, obs.width))) {
                 const double o_gap = ds_o - 0.5 * (c.length_m + std::max(4.0, obs.length));
                 const double o_dir_v = dot(obs.velocity, route_.tangent(op.s)) * static_cast<double>(c.direction);
-                if (o_gap < best_gap) {
+                if (ds_o <= 80.0 && o_gap < best_gap) {
                     best_gap = o_gap;
                     lead_v = std::max(0.0, o_dir_v);
                 }
-                if (o_gap < 38.0 && o_dir_v < 3.0) {
+                if (o_gap < 105.0 && o_dir_v < 3.0) {
                     wreck_blocking_lane = true;
                 }
             }
@@ -243,11 +244,16 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
             }
         }
 
-        // 4. MOBIL-style safe lane change (overtaking slower lead, bypassing stopped wreck, OR yielding to speeding player)
+        // 4. MOBIL-style safe lane change (vehicle-class aware: heavy buses/vans stay in outer lane unless avoiding a wreck)
+        const bool heavy_class = (c.vehicle_class == TrafficVehicleClass::CityBus ||
+                                  c.vehicle_class == TrafficVehicleClass::DeliveryVan);
+        const bool agile_class = (c.vehicle_class == TrafficVehicleClass::SportsCoupe ||
+                                  c.vehicle_class == TrafficVehicleClass::Taxi);
         if (!police_yield && cfg_.lanes_per_direction > 1 && c.lane_change_cooldown_s <= 0.0) {
-            const bool blocked_by_slow = (best_gap < 28.0 && lead_v < v_des - 2.2) || wreck_blocking_lane;
-            if (blocked_by_slow || player_threat_behind) {
-                const int pref_lane = player_threat_behind
+            const bool blocked_by_slow = (!heavy_class && best_gap < 28.0 && lead_v < v_des - 2.2) || wreck_blocking_lane;
+            const bool heavy_return_outer = heavy_class && !wreck_blocking_lane && c.lane_index != (cfg_.lanes_per_direction - 1);
+            if (blocked_by_slow || player_threat_behind || heavy_return_outer) {
+                const int pref_lane = (player_threat_behind || heavy_return_outer)
                     ? (cfg_.lanes_per_direction - 1)
                     : (c.lane_index > 0 ? c.lane_index - 1 : c.lane_index + 1);
                 if (pref_lane != c.lane_index) {
@@ -255,9 +261,10 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
                     bool safe = true;
                     for (std::size_t j = 0; j < n; ++j) {
                         if (i == j || cars_[j].direction != c.direction) continue;
-                        if (std::abs(cars_[j].lateral_m - cand_lat) > 2.2) continue;
+                        if (std::abs(cars_[j].lateral_m - cand_lat) > 0.65 * (c.width_m + cars_[j].width_m)) continue;
                         const double ds = route_.delta(c.s, cars_[j].s) * static_cast<double>(c.direction);
-                        if (ds > -16.0 && ds < 22.0) { safe = false; break; }
+                        const double half_l = 0.5 * (c.length_m + cars_[j].length_m);
+                        if (ds > -(14.0 + half_l) && ds < (18.0 + half_l)) { safe = false; break; }
                     }
                     if (safe && stim.player_active) {
                         const double ds_p = route_.delta(c.s, player_proj.s) * static_cast<double>(c.direction);
@@ -278,27 +285,59 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
                     if (safe) {
                         c.lane_index = pref_lane;
                         c.target_lateral_m = cand_lat;
-                        c.lane_change_cooldown_s = wreck_blocking_lane ? 1.8 : 3.2;
+                        c.lane_change_cooldown_s = wreck_blocking_lane ? 1.8 : (agile_class ? 2.2 : 3.4);
                         c.reaction = player_threat_behind ? TrafficReaction::YieldingToPlayer : TrafficReaction::ChangingLane;
                     }
                 }
             }
         }
 
-        // 5. Intersection red-light stop
+        // 5. Intersection red-light stop + high-speed racer/cop TTC yield (prevents pulling out into a 250 km/h pack)
         const bool red_stop = (c.direction > 0) && is_signal_red(c.s, sim_time_s_);
+        bool ttc_yield = false;
+        if (!red_stop && !intersection_s_.empty()) {
+            for (double is : intersection_s_) {
+                const double dist_int = route_.delta(c.s, is) * static_cast<double>(c.direction);
+                if (dist_int <= 0.5 || dist_int > 18.0) continue;
+                const Vec3 int_pos = route_.at(is).p;
+                auto check_fast_approach = [&](const Vec3& pos, const Vec3& vel) {
+                    const double spd = length(vel);
+                    if (spd < 16.0) return false;
+                    const Vec3 to_int = int_pos - pos;
+                    const double dist = length(to_int);
+                    if (dist < 1.0 || dist > 95.0) return false;
+                    const double approach_v = dot(vel, to_int) / dist;
+                    return approach_v > 14.0 && (dist / approach_v) < 2.8;
+                };
+                if (stim.player_active && check_fast_approach(stim.player_pos, stim.player_vel)) {
+                    ttc_yield = true;
+                }
+                if (!ttc_yield) {
+                    for (const OtherCar& obs : stim.dynamic_obstacles) {
+                        if (check_fast_approach(obs.position, obs.velocity)) {
+                            ttc_yield = true;
+                            break;
+                        }
+                    }
+                }
+                if (ttc_yield) break;
+            }
+        }
         if (red_stop) {
             v_des = 0.0;
             c.reaction = TrafficReaction::StoppedAtRedLight;
+        } else if (ttc_yield) {
+            v_des = 0.0;
+            c.reaction = TrafficReaction::YieldingIntersectionTTC;
         }
 
-        // 6. Intelligent Driver Model (IDM) longitudinal acceleration
-        constexpr double a_max = 2.4;
-        constexpr double b_comf = 3.2;
-        constexpr double s0 = 3.0;
-        constexpr double T_headway = 1.15;
+        // 6. Vehicle-Class Calibrated Intelligent Driver Model (IDM) longitudinal acceleration
+        const double a_max = heavy_class ? 1.85 : (agile_class ? 2.85 : 2.4);
+        const double b_comf = heavy_class ? 2.85 : (agile_class ? 3.5 : 3.2);
+        const double s0 = heavy_class ? 4.2 : 3.2;
+        const double T_headway = heavy_class ? 1.65 : 1.15;
         const double free_term = v_des > 0.2 ? std::pow(c.speed_mps / v_des, 4.0) : 1.0;
-        double idm_accel = v_des > 0.2 ? a_max * (1.0 - free_term) : -4.2;
+        double idm_accel = v_des > 0.2 ? a_max * (1.0 - free_term) : -4.8;
 
         if (best_gap < 90.0) {
             const double dv = c.speed_mps - lead_v;
@@ -321,15 +360,30 @@ void CityTrafficEngine::step(double dt, const TrafficWorldStimulus& stim) {
 
         c.accel_mps2 = clamp(idm_accel, -8.5, 3.2);
         c.speed_mps = std::max(0.0, c.speed_mps + c.accel_mps2 * dt);
-        c.brake_lights = (c.accel_mps2 < -1.1) || (c.speed_mps < 0.3 && red_stop);
+        // Physical bumper non-overlap guard so dense queues or sudden merges never interpenetrate
+        if (best_gap < 1.8) {
+            c.speed_mps = std::min(c.speed_mps, std::max(0.0, lead_v));
+            if (best_gap < 0.85) c.speed_mps = 0.0;
+        }
+        c.brake_lights = (c.accel_mps2 < -1.1) || (c.speed_mps < 0.3 && (red_stop || ttc_yield));
 
-        // Deadlock recovery: if stuck (not at a red light) for > 4 s behind a jam, switch to outer lane & turn hazards on
-        if (!red_stop && c.speed_mps < 0.45) {
+        // Deadlock recovery: if stuck (not at a red light or TTC yield) for > 4 s behind a jam, safely switch lane & hazards on
+        if (!red_stop && !ttc_yield && c.speed_mps < 0.45) {
             c.stalled_s += dt;
             if (c.stalled_s > 4.0) {
                 c.hazard_lights = true;
                 if (cfg_.lanes_per_direction > 1) {
-                    c.lane_index = (c.lane_index + 1) % cfg_.lanes_per_direction;
+                    const int alt_lane = (c.lane_index + 1) % cfg_.lanes_per_direction;
+                    const double alt_lat = lane_center_lateral(alt_lane, c.direction, sample);
+                    bool alt_clear = true;
+                    for (std::size_t j = 0; j < n; ++j) {
+                        if (i == j || cars_[j].direction != c.direction) continue;
+                        if (std::abs(cars_[j].lateral_m - alt_lat) > 0.65 * (c.width_m + cars_[j].width_m)) continue;
+                        const double ds = route_.delta(c.s, cars_[j].s) * static_cast<double>(c.direction);
+                        const double half_l = 0.5 * (c.length_m + cars_[j].length_m);
+                        if (ds > -(8.0 + half_l) && ds < (10.0 + half_l)) { alt_clear = false; break; }
+                    }
+                    if (alt_clear) c.lane_index = alt_lane;
                 }
             }
         } else {

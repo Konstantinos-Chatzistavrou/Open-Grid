@@ -21,7 +21,9 @@ namespace rs {
 enum class CopRole : int {
     Pit = 0,
     Flank = 1,
-    Roadblock = 2
+    Roadblock = 2,
+    BoxIn = 3,
+    ShortcutScout = 4
 };
 
 enum class PursuitPhase : int {
@@ -70,6 +72,10 @@ struct CopUnit {
     bool has_visual = true;           // true only when within visual range + line of sight
     bool crashed = false;             // true when heavy cruiser overcooked a tight high-speed corner
     double crash_timer_s = 0.0;       // remaining disabled/recovery duration after crashing
+    // PR-P25: Real police brake-rotor & tyre thermal fade during extended high-speed pursuits
+    double brake_temp_c = 120.0;
+    double tyre_temp_c = 68.0;
+    double thermal_fade_factor = 1.0; // 0.78..1.0 honest grip/braking degradation when cooked
 };
 
 struct RoadblockBarricade {
@@ -83,11 +89,25 @@ struct RoadblockBarricade {
     std::array<Quat, 2> cruiser_orientations{};
 };
 
+// PR-P27: Predictive City-Grid Shortcut Intercept & 4-Unit Rolling Box-In Formation Plan
+struct PoliceInterceptPlan {
+    bool valid = false;
+    double intercept_route_s = 0.0;
+    Vec3 intercept_pos_world{};
+    rs::ue5::UeVec3 intercept_pos_ue5{};
+    double route_distance_m = 0.0;
+    double chord_shortcut_m = 0.0;
+    double estimated_eta_s = 0.0;
+    double shortcut_savings_m = 0.0;  // > 0 when cutting across city grid beats following the route spline
+    std::array<Vec3, 4> box_in_slots_world{}; // [0]=Rear-PIT, [1]=Left-Flank, [2]=Right-BoxIn, [3]=Front-Rolling-Block
+};
+
 class TacticalCopSystem {
 public:
     static constexpr double kDefaultDispatchDelayS = 20.0;
     static constexpr double kMinCameraSpacingM = 2400.0;
     static constexpr double kVisualRangeM = 215.0;
+    static constexpr std::size_t kMaxUnits = 4;
 
     explicit TacticalCopSystem() = default;
 
@@ -122,6 +142,12 @@ public:
                                              double desired_speed_ms,
                                              double corner_grip_factor);
 
+    // Predict suspect position `horizon_s` ahead along curved streets & compute city-grid chord shortcut + 4-car box-in slots.
+    static PoliceInterceptPlan compute_grid_intercept(const Route& route,
+                                                      const CopTargetState& target,
+                                                      const Vec3& scout_pos_world,
+                                                      double horizon_s = 12.0);
+
     void update(const Route& route,
                 const CopTargetState& target,
                 int heat_level,
@@ -146,7 +172,8 @@ public:
     int heat_level() const { return heat_level_; }
     double dispatch_remaining_s() const { return dispatch_remaining_s_; }
     const std::vector<SpeedCameraTrap>& cameras() const { return cameras_; }
-    const std::array<CopUnit, 2>& units() const { return units_; }
+    const std::array<CopUnit, kMaxUnits>& units() const { return units_; }
+    int active_unit_count() const;
     const RoadblockBarricade& roadblock() const { return roadblock_; }
     double bust_progress() const { return bust_progress_; }
     bool busted() const { return busted_; }
@@ -174,7 +201,7 @@ private:
     double los_lost_timer_s_ = 0.0;
     double evade_timer_s_ = 0.0;
     uint32_t guess_seed_ = 1337u;
-    std::array<CopUnit, 2> units_{};
+    std::array<CopUnit, kMaxUnits> units_{};
     RoadblockBarricade roadblock_{};
     double bust_progress_ = 0.0;
     bool busted_ = false;

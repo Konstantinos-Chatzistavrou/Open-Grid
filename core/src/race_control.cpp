@@ -51,12 +51,44 @@ CollisionFaultVerdict evaluate_collision_fault(
     const double va_long = a.vel.x * tang.x + a.vel.y * tang.y + a.vel.z * tang.z;
     const double vb_long = b.vel.x * tang.x + b.vel.y * tang.y + b.vel.z * tang.z;
 
-    // 2. Rear-End / No-Overlap Divebomb: trailing car closing fast into lead car -> trailing car 4x, victim 0x!
+    // 2. Straightaway Deliberate Brake-Check & Rear-End / No-Overlap Divebomb:
     if (overlap <= 0.35) {
         const bool a_ahead = ds > 0.0;
         const CarCollisionTelemetry& lead = a_ahead ? a : b;
         const CarCollisionTelemetry& trail = a_ahead ? b : a;
+        const double lead_long = a_ahead ? va_long : vb_long;
         const double closing_ms = a_ahead ? (vb_long - va_long) : (va_long - vb_long);
+
+        // 2a. Deliberate Straightaway Brake-Check: lead slams >72% brake on an open straight far from any braking zone
+        const bool lead_brake_checked =
+            lead.on_open_straight &&
+            std::abs(lead.track_curvature) < 0.002 &&
+            !lead.has_car_ahead &&
+            lead.brake_01 > 0.72 &&
+            lead_long > 16.0 &&
+            closing_ms > 4.5 &&
+            trail.throttle_01 > 0.20;
+        if (lead_brake_checked) {
+            if (a_ahead) {
+                v.incident_a = IncidentKind::BrakeCheck4x;
+                v.incident_b = IncidentKind::VictimShield0x;
+                v.points_a = 4;
+                v.points_b = 0;
+                v.penalty_a = PenaltyType::DriveThrough;
+                v.auto_flag_protest_a = true;
+                v.reason = "Car A deliberate straightaway brake-check on Car B (0x Victim Shield)";
+            } else {
+                v.incident_a = IncidentKind::VictimShield0x;
+                v.incident_b = IncidentKind::BrakeCheck4x;
+                v.points_a = 0;
+                v.points_b = 4;
+                v.penalty_b = PenaltyType::DriveThrough;
+                v.auto_flag_protest_b = true;
+                v.reason = "Car B deliberate straightaway brake-check on Car A (0x Victim Shield)";
+            }
+            return v;
+        }
+
         const bool deliberate_ram = impact_energy_kj >= 28.0 && trail.brake_01 < 0.05 && trail.throttle_01 > 0.65 && closing_ms > 7.0;
 
         if (closing_ms > 3.0 || lead.brake_01 > 0.20) {
@@ -81,6 +113,62 @@ CollisionFaultVerdict evaluate_collision_fault(
             }
             return v;
         }
+    }
+
+    // 2b. Vortex-of-Danger Late Corner Divebomb vs Earned-Room Forcing-Off-Track Squeeze:
+    const double abs_curv = std::max(std::abs(a.track_curvature), std::abs(b.track_curvature));
+    if (abs_curv >= 0.004 && overlap > 0.35) {
+        const bool a_ahead = ds >= 0.0;
+        const CarCollisionTelemetry& lead = a_ahead ? a : b;
+        const CarCollisionTelemetry& trail = a_ahead ? b : a;
+        const double closing_ms = a_ahead ? (vb_long - va_long) : (va_long - vb_long);
+        const bool partial_overlap = overlap < 0.45 * avg_len;
+
+        if (partial_overlap && !trail.established_overlap_at_turn_in && closing_ms > 3.5) {
+            if (a_ahead) {
+                v.incident_a = IncidentKind::VictimShield0x;
+                v.incident_b = IncidentKind::LateDivebomb4x;
+                v.points_a = 0;
+                v.points_b = 4;
+                v.penalty_b = (impact_energy_kj > 16.0) ? PenaltyType::DriveThrough : PenaltyType::TimePenalty5s;
+                v.reason = "Car B late vortex-of-danger divebomb without turn-in overlap (0x Victim Shield)";
+            } else {
+                v.incident_a = IncidentKind::LateDivebomb4x;
+                v.incident_b = IncidentKind::VictimShield0x;
+                v.points_a = 4;
+                v.points_b = 0;
+                v.penalty_a = (impact_energy_kj > 16.0) ? PenaltyType::DriveThrough : PenaltyType::TimePenalty5s;
+                v.reason = "Car A late vortex-of-danger divebomb without turn-in overlap (0x Victim Shield)";
+            }
+            return v;
+        }
+
+        // Forcing an established overlapping car past the white line by steering toward them
+        const bool a_forced_out = a.established_overlap_at_turn_in && (a.off_track || std::abs(a.lateral_offset_m) > a.road_half_width_m - 0.5) &&
+                                  ((a.lateral_offset_m > b.lateral_offset_m && b.steer_rad > 0.04) ||
+                                   (a.lateral_offset_m < b.lateral_offset_m && b.steer_rad < -0.04));
+        const bool b_forced_out = b.established_overlap_at_turn_in && (b.off_track || std::abs(b.lateral_offset_m) > b.road_half_width_m - 0.5) &&
+                                  ((b.lateral_offset_m > a.lateral_offset_m && a.steer_rad > 0.04) ||
+                                   (b.lateral_offset_m < a.lateral_offset_m && a.steer_rad < -0.04));
+        if (a_forced_out && !b_forced_out) {
+            v.incident_a = IncidentKind::VictimShield0x;
+            v.incident_b = IncidentKind::ForcingOffTrack2x;
+            v.points_a = 0;
+            v.points_b = 2;
+            v.penalty_b = PenaltyType::Slowdown;
+            v.reason = "Car B forced overlapping Car A off-track (0x Victim Shield)";
+            return v;
+        }
+        if (b_forced_out && !a_forced_out) {
+            v.incident_a = IncidentKind::ForcingOffTrack2x;
+            v.incident_b = IncidentKind::VictimShield0x;
+            v.points_a = 2;
+            v.points_b = 0;
+            v.penalty_a = PenaltyType::Slowdown;
+            v.reason = "Car A forced overlapping Car B off-track (0x Victim Shield)";
+            return v;
+        }
+        (void)lead;
     }
 
     // 3. Side-by-Side Racing Incident: minor door-rub (<8 kJ) = 0x racing; heavy shared contact = 2x each
