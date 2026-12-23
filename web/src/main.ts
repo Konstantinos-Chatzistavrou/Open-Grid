@@ -3773,8 +3773,11 @@ async function main() {
     await beginRace();
   }
 
+  /** nobody else took part in this race: set at the start, whoever leaves later */
+  let raceAlone = false;
   /** Respawn and start: 3-2-1 in a race, straight into the car otherwise. */
   async function beginRace() {
+    raceAlone = !ai.cars.length && !splitActive && !(party && party.members.length > 1);
     resetCar();
     if (splitActive && p2Car && p2Visual && p2Rig) {
       placeP2OnRoad(0, 3.6);
@@ -3919,7 +3922,7 @@ async function main() {
     const st = standings();
     let earned = 0;
     if (!racePaid && sel.mode !== 'online') {
-      // single player: XP only (online races are paid by the server's race room)
+      // single player: XP, and credits when there was somebody to beat (online races are paid by the server's race room)
       racePaid = true;
       const order = rank(st), pos = order.findIndex((x) => x.you) + 1;
       const a = assistSet;
@@ -3931,7 +3934,7 @@ async function main() {
       const grossXp = Math.round(reward.xp * partyMul);
       const netXp = Math.max(0, grossXp - towFeeXp);
       if (towFeeXp > grossXp) sp.penalty(towFeeXp - grossXp);
-      earned = sp.earn(netXp, myDnf ? 'race · DNF' : `race · P${pos} of ${order.length}${copsOn ? ` · COPS H${Math.max(1, heat.level)}` : ''}${partyMul > 1 ? ' · PARTY +25%' : ''}`, reward.parts).xp;
+      earned = sp.earn(netXp, myDnf ? 'race · DNF' : `race · P${pos} of ${order.length}${copsOn ? ` · COPS H${Math.max(1, heat.level)}` : ''}${partyMul > 1 ? ' · PARTY +25%' : ''}`, reward.parts, !raceAlone).xp;
     } else if (towFeeXp > 0 && sp.kind === 'sp') {
       sp.penalty(towFeeXp);
     }

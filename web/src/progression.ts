@@ -2,7 +2,7 @@
 // prices, race XP and credits, earning caps. No DOM, no three.js.
 //
 // Two separate careers:
-//   single player  XP only, on this device. Reaching a level unlocks cars, upgrade stages and driver gear for free.
+//   single player  XP and credits (a race driven alone: XP only), on this device. Reaching a level unlocks cars, upgrade stages and driver gear for free.
 //   online         XP and credits, kept by the server. A level makes an item buyable; credits pay for it. Ranked races
 //                  (6+ players on 6+ different IP addresses) are the only source of online XP and credits.
 // Modelled on what keeps players going in Forza Horizon / Gran Turismo / NFS Heat: XP for how you drive (position,

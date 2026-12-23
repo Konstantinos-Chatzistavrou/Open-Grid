@@ -11,7 +11,7 @@ import { L } from './text';
 export function pause(m: Menu) {
   const p = m.party, online = !!p && p.phase !== 'lobby', free = m.sel.mode === 'free' || (online && p?.mode === 'free');
   const cs = m.hooks.cities?.(), city = cs?.list.find((c) => c.id === cs.current);
-  const entry = (label: string, act: string, about = '', main = false) => `<li><button type="button" class="entry ${main ? 'primary' : ''}" data-act="${act}"><b>${label}</b><small>${about}</small></button></li>`;
+  const entry = (label: string, act: string, about = '', main = false) => `<li${main ? ' class="wide"' : ''}><button type="button" class="entry ${main ? 'primary' : ''}" data-act="${act}"><b>${label}</b><small>${about}</small></button></li>`;
   const list = online
     ? `${entry(L('Resume'), 'resume', '', true)}${entry(L('Settings'), 'settings-open')}${p!.isHost ? entry(L('End for everybody'), 'plobby', L('All go back to the party page')) : entry(L('Back to the party'), 'quit')}${entry(p!.isHost ? L('Close the party') : L('Leave the party'), 'pleave')}`
     : `${entry(L('Resume'), 'resume', '', true)}${cs ? entry(L('Map'), 'cities-open', L('Drive in another city; now {city}', { city: esc(city?.name ?? '') })) : ''}${entry(L('Restart'), 'restart', m.sel.mode === 'race' ? L('The race from the grid') : L('Back to the start'))}${entry(L('Settings'), 'settings-open')}${entry(L('Leave'), 'quit', L('To the home screen'))}`;
@@ -65,5 +65,5 @@ function reward(m: Menu, r: ResultData, out: boolean) {
   if (!e || r.earned === undefined) return '';
   if (out || !e.xp) return `<p class="earn">${L('No XP: you did not finish.')}</p>`;
   const got = (e.unlocked ?? []).map((u) => { const [k, id, st] = u.split(':'); return k === 'car' ? m.cars.find((c) => c.id === id)?.name ?? id : k === 'skin' ? skinOf(id).name : `${MODS[id as ModKey].label}: ${MODS[id as ModKey].levels[Number(st)]}`; });
-  return `<p class="earn">${L('You earned {what}.', { what: `<b class="gain">${fmtXp(e.xp)}</b>` })}${e.levelUp ? ` ${L('Level {n} reached', { n: e.levelUp })}.` : ''}</p>${e.parts ? `<p class="dim">${parts(e.parts)}</p>` : ''}${got.length ? `<p>${L('Unlocked: {what}', { what: esc(got.join(', ')) })}</p>` : ''}`;
+  return `<p class="earn">${L('You earned {what}.', { what: `<b class="gain">${fmtXp(e.xp)}</b>${e.cr ? `, <b class="gain">${fmt(e.cr)}</b>` : ''}` })}${e.levelUp ? ` ${L('Level {n} reached', { n: e.levelUp })}.` : ''}</p>${e.parts ? `<p class="dim">${parts(e.parts)}</p>` : ''}${got.length ? `<p>${L('Unlocked: {what}', { what: esc(got.join(', ')) })}</p>` : ''}`;
 }
