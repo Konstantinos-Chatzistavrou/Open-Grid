@@ -62,14 +62,6 @@
       "sizeKB": 65.0
     },
     {
-      "id": "landmark_empire_state",
-      "name": "Empire State Building",
-      "licence": "CC-BY-4.0",
-      "author": "mohamedhussien",
-      "glb": "/assets/kit/models/landmark_empire_state/model.glb",
-      "sizeKB": 453.6
-    },
-    {
       "id": "landmark_shinjuku_tower",
       "name": "Shinjuku Park Tower (Tokyo)",
       "licence": "CC-BY-4.0",

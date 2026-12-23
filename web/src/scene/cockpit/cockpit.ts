@@ -22,7 +22,7 @@ import { FACTORY_WHEEL, STEERING, buildWheel, type BuiltWheel } from './steering
 
 export type { CockpitCfg } from './cabin';
 /** cabin style and seat of the cars whose model has an empty cabin */
-const BUILT: Record<string, { style: 'street' | 'gt' | 'race'; seat: string; seatMat: string; color: string; insertMat: string; insert: string; trim: string }> = {
+export const BUILT: Record<string, { style: 'street' | 'gt' | 'race'; seat: string; seatMat: string; color: string; insertMat: string; insert: string; trim: string }> = {
   valenza_fiamma: { style: 'gt', seat: 'seat-sport', seatMat: 'leather', color: '#5e1d15', insertMat: 'ribbed', insert: '#521a12', trim: 'carbon' },
   falcorn_hellhound: { style: 'street', seat: 'seat-sport', seatMat: 'leather', color: '#1a1a1c', insertMat: 'perforated', insert: '#5a1512', trim: 'alu' },
   kaze_kurogane: { style: 'street', seat: 'seat-sport', seatMat: 'leather', color: '#1b1b1e', insertMat: 'suede', insert: '#34343a', trim: 'piano' },
@@ -35,7 +35,7 @@ const BUILT: Record<string, { style: 'street' | 'gt' | 'race'; seat: string; sea
   tornado_gt: { style: 'gt', seat: 'seat-comfort', seatMat: 'leather', color: '#5f4029', insertMat: 'quilted', insert: '#5f4029', trim: 'wood' },
   tornado_gt3: { style: 'race', seat: 'seat-fia', seatMat: 'suede', color: '#141416', insertMat: 'suede', insert: '#1f1f23', trim: 'carbon' },
 };
-const NEW = { style: 'gt' as const, seat: 'seat-sport', seatMat: 'leather', color: '#1b1b1e', insertMat: 'suede', insert: '#2a2a2f', trim: 'carbon' };
+export const NEW = { style: 'gt' as const, seat: 'seat-sport', seatMat: 'leather', color: '#1b1b1e', insertMat: 'suede', insert: '#2a2a2f', trim: 'carbon' };
 /** what the feet and the left hand do: not in the car's telemetry, so the game passes it on */
 export interface CockpitInput { clutch: number; handbrake: number }
 

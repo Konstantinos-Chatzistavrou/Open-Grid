@@ -20,6 +20,8 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "OpenGridMetaSoundComponent.h"
+#include "OpenGridCabinComponent.h"
+#include "OpenGridCarFiles.h"
 #include "OpenGridCustomizationComponent.h"
 #include "OpenGridDamageComponent.h"
 #include "OpenGridEngineSynthComponent.h"
@@ -117,6 +119,8 @@ AOpenGridCarPawn::AOpenGridCarPawn()
     Vehicle->CarConfigRelativePath = TEXT("cars/kestrel_gt.json");
 
     Customization = CreateDefaultSubobject<UOpenGridCustomizationComponent>(TEXT("Customization"));
+    Cabin = CreateDefaultSubobject<UOpenGridCabinComponent>(TEXT("Cabin"));
+    Cabin->SetupAttachment(BodyMesh);
     Damage = CreateDefaultSubobject<UOpenGridDamageComponent>(TEXT("Damage"));
     Audio = CreateDefaultSubobject<UOpenGridMetaSoundComponent>(TEXT("Audio"));
 
@@ -202,6 +206,9 @@ void AOpenGridCarPawn::BeginPlay()
         Customization->BindPawnMeshes(DeformableBodyMesh.Get(), BodyMesh.Get(), StockWingMesh.Get(), WheelPtrs, CaliperPtrs);
     }
 
+    // before the customization component begins to play: it asks whether the cabin brings its own door cards
+    if (Cabin && BodyMeshAsset) Cabin->Setup(OpenGridCarFiles::CarIdFromConfig(Vehicle->CarConfigRelativePath), Vehicle.Get());
+
     if (Damage)
     {
         Damage->BindPawnComponents(Vehicle.Get(), DeformableBodyMesh.Get());
@@ -218,6 +225,7 @@ void AOpenGridCarPawn::BeginPlay()
     }
 
     Super::BeginPlay();
+    PlaceCamera();
 
     if (EngineSynth)
     {
@@ -259,6 +267,7 @@ void AOpenGridCarPawn::BuildInput()
     ShiftUpAction = MakeAction(TEXT("ShiftUp"), false);
     ShiftDownAction = MakeAction(TEXT("ShiftDown"), false);
     RecoverAction = MakeAction(TEXT("Recover"), false);
+    CameraAction = MakeAction(TEXT("Camera"), false);
 
     // The core's steering convention is +1 = left, so right-hand inputs are negated.
     MapKey(KbSteer, EKeys::A);
@@ -280,6 +289,8 @@ void AOpenGridCarPawn::BuildInput()
     MapKey(ShiftDownAction, EKeys::Gamepad_LeftShoulder);
     MapKey(RecoverAction, EKeys::R);
     MapKey(RecoverAction, EKeys::Gamepad_FaceButton_Right);
+    MapKey(CameraAction, EKeys::C);
+    MapKey(CameraAction, EKeys::Gamepad_RightThumbstick);
 }
 
 void AOpenGridCarPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -301,6 +312,7 @@ void AOpenGridCarPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
     EIC->BindAction(ShiftUpAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::OnShiftUp);
     EIC->BindAction(ShiftDownAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::OnShiftDown);
     EIC->BindAction(RecoverAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::OnRecover);
+    EIC->BindAction(CameraAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::ToggleCockpitCamera);
 }
 
 void AOpenGridCarPawn::PawnClientRestart()
@@ -333,6 +345,29 @@ void AOpenGridCarPawn::SetCameraPerspective(EOpenGridCameraPerspective NewPerspe
     {
         EngineSynth->SetCameraPerspective(NewPerspective);
     }
+    PlaceCamera();
+}
+
+void AOpenGridCarPawn::ToggleCockpitCamera()
+{
+    SetCameraPerspective(ActiveCameraPerspective == EOpenGridCameraPerspective::InteriorCockpit ? EOpenGridCameraPerspective::ExteriorChase
+                                                                                                : EOpenGridCameraPerspective::InteriorCockpit);
+}
+
+/** In the cockpit the camera is where the driver's eyes are and moves with the car; outside it follows on its arm. */
+void AOpenGridCarPawn::PlaceCamera()
+{
+    const bool bSeated = ActiveCameraPerspective == EOpenGridCameraPerspective::InteriorCockpit && Cabin && Cabin->IsReady();
+    if (Cabin) Cabin->SetSeated(bSeated);
+    if (bSeated)
+    {
+        Camera->AttachToComponent(Cabin, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+        Camera->SetRelativeLocationAndRotation(Cabin->GetEyeLocation(), FRotator(-3.0f, 0.0f, 0.0f));
+        Camera->SetFieldOfView(80.0f);
+        return;
+    }
+    Camera->AttachToComponent(CameraArm, FAttachmentTransformRules::SnapToTargetNotIncludingScale, USpringArmComponent::SocketName);
+    Camera->SetFieldOfView(75.0f);
 }
 
 void AOpenGridCarPawn::Recover()

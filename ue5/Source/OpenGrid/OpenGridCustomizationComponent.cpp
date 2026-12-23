@@ -8,6 +8,9 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "OpenGridCabinComponent.h"
+#include "OpenGridCarFiles.h"
+#include "OpenGridVehicleComponent.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -74,11 +77,6 @@ bool IsNoneId(const FString& Id)
 }
 
 const FName kSocketWing(TEXT("SOCKET_Wing"));
-const FName kSocketSplitter(TEXT("SOCKET_Splitter"));
-const FName kSocketDiffuser(TEXT("SOCKET_Diffuser"));
-const FName kSocketSkirtL(TEXT("SOCKET_Skirt_L"));
-const FName kSocketSkirtR(TEXT("SOCKET_Skirt_R"));
-const FName kSocketHood(TEXT("SOCKET_Hood"));
 const FName kWheelSockets[4] = {
     FName(TEXT("SOCKET_Wheel_FL")),
     FName(TEXT("SOCKET_Wheel_FR")),
@@ -209,7 +207,81 @@ UStaticMesh* UOpenGridCustomizationComponent::ResolvePartMesh(const FString& Par
     {
         return Found->LoadSynchronous();
     }
-    return nullptr;
+    const FString Id = PartId + (Suffix ? Suffix : TEXT(""));
+    if (UStaticMesh* Own = OpenGridCarFiles::LoadMesh(CarId, TEXT("Parts"), Id)) return Own;
+    return OpenGridCarFiles::LoadMesh(CarId, TEXT("Rims"), Id);
+}
+
+void UOpenGridCustomizationComponent::LoadFit()
+{
+    if (CarId.IsEmpty())
+    {
+        if (const UOpenGridVehicleComponent* Vehicle = GetOwner() ? GetOwner()->FindComponentByClass<UOpenGridVehicleComponent>() : nullptr)
+        {
+            CarId = OpenGridCarFiles::CarIdFromConfig(Vehicle->CarConfigRelativePath);
+        }
+    }
+    if (FitCar_ == CarId) return;
+    FitCar_ = CarId;
+    RimFit_.Reset();
+    StockRimSlots_.Reset();
+    StockTyreSlots_.Reset();
+    const TSharedPtr<FJsonObject> Fit = OpenGridCarFiles::LoadCarJson(TEXT("fit"), CarId);
+    if (!Fit)
+    {
+        UE_LOG(LogOpenGridCustomization, Warning, TEXT("%s has no fit data: run tools/ue5/export_cars_for_ue.mjs, then tools/ue5/stage_ue5_data.mjs"), *CarId);
+        return;
+    }
+    const TArray<TSharedPtr<FJsonValue>>* Rims = nullptr;
+    if (Fit->TryGetArrayField(TEXT("rims"), Rims))
+    {
+        for (const TSharedPtr<FJsonValue>& Value : *Rims)
+        {
+            const TSharedPtr<FJsonObject> R = Value->AsObject();
+            FRimFit& F = RimFit_.AddDefaulted_GetRef();
+            R->TryGetNumberField(TEXT("offset_cm"), F.OffsetCm);
+            F.Scale = OpenGridCarFiles::ReadVector(*R, TEXT("scale"));
+        }
+    }
+    const TSharedPtr<FJsonObject>* Slots = nullptr;
+    if (Fit->TryGetObjectField(TEXT("wheel_slots"), Slots))
+    {
+        (*Slots)->TryGetStringArrayField(TEXT("rim"), StockRimSlots_);
+        (*Slots)->TryGetStringArrayField(TEXT("tyre"), StockTyreSlots_);
+    }
+}
+
+/** A hidden slot wears a material with nothing in it; taking that off brings back the mesh's own. */
+void UOpenGridCustomizationComponent::HideSlots(UMeshComponent* Mesh, const TArray<FString>& Names, bool bHide) const
+{
+    if (!Mesh || !HiddenMaterial_) return;
+    const TArray<FName> Slots = Mesh->GetMaterialSlotNames();
+    for (int32 i = 0; i < Slots.Num(); ++i)
+    {
+        if (!Names.Contains(Slots[i].ToString())) continue;
+        if (bHide) Mesh->SetMaterial(i, HiddenMaterial_);
+        else if (Mesh->GetMaterial(i) == HiddenMaterial_) Mesh->SetMaterial(i, nullptr);
+    }
+}
+
+void UOpenGridCustomizationComponent::HidePanels(UMeshComponent* Mesh) const
+{
+    if (!Mesh || !HiddenMaterial_) return;
+    const TArray<FName> Slots = Mesh->GetMaterialSlotNames();
+    for (int32 i = 0; i < Slots.Num(); ++i)
+    {
+        FString Material, Panel;
+        if (!Slots[i].ToString().Split(TEXT("__"), &Material, &Panel, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) continue;
+        if (HiddenPanels_.Contains(Panel)) Mesh->SetMaterial(i, HiddenMaterial_);
+        else if (Mesh->GetMaterial(i) == HiddenMaterial_) Mesh->SetMaterial(i, nullptr);
+    }
+}
+
+void UOpenGridCustomizationComponent::ApplyPanelPart(TObjectPtr<UStaticMeshComponent>& Slot, FName ComponentName, const TCHAR* Panel, const FString& PartId, const TCHAR* Suffix)
+{
+    ApplySocketPart(Slot, ComponentName, NAME_None, PartId, Suffix);
+    // a part that was not imported leaves the car its own panel
+    if (Panel && ((Slot && Slot->IsVisible()) || IsNoneId(PartId))) HiddenPanels_.Add(Panel);
 }
 
 UStaticMeshComponent* UOpenGridCustomizationComponent::GetOrCreatePartComponent(
@@ -266,56 +338,43 @@ void UOpenGridCustomizationComponent::ApplySocketPart(TObjectPtr<UStaticMeshComp
     Comp->SetVisibility(true);
 }
 
-void UOpenGridCustomizationComponent::ApplyRimParts(const FString& RimsId)
+void UOpenGridCustomizationComponent::ApplyRimParts()
 {
-    UStaticMesh* RimMesh = ResolvePartMesh(RimsId);
-    const bool bUseCustomRims = (RimMesh != nullptr);
-
-    if (RimPartMeshes_.Num() < 4)
-    {
-        RimPartMeshes_.SetNum(4);
-    }
-
+    RimPartMeshes_.SetNum(4);
+    TyrePartMeshes_.SetNum(4);
     USceneComponent* BodyRoot = GetAttachmentRoot();
-    static const TCHAR* RimCompNames[4] = {
-        TEXT("CustomRimFL"), TEXT("CustomRimFR"), TEXT("CustomRimRL"), TEXT("CustomRimRR")
-    };
+    static const TCHAR* Corner[4] = {TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR")};
 
     for (int32 i = 0; i < 4; ++i)
     {
         UStaticMeshComponent* WheelComp = WheelMeshes_.IsValidIndex(i) ? WheelMeshes_[i].Get() : nullptr;
+        const bool bRear = i > 1, bRight = i % 2 == 1;
+        const FString& RimId = bRear && CurrentLook.RearRimsId != TEXT("same") ? CurrentLook.RearRimsId : CurrentLook.RimsId;
+        // the meshes are built for the left side, their outer face to the left; on the right they are turned round
+        const FQuat Side = bRight ? FQuat(FVector::UpVector, UE_DOUBLE_PI) : FQuat::Identity;
+        const FRimFit Fit = RimFit_.IsValidIndex(i) ? RimFit_[i] : FRimFit();
 
-        if (!bUseCustomRims)
+        auto Put = [&](TObjectPtr<UStaticMeshComponent>& Slot, const TCHAR* Kind, UStaticMesh* Mesh, const FTransform& At) -> bool
         {
-            if (RimPartMeshes_[i])
+            if (!Mesh)
             {
-                RimPartMeshes_[i]->SetStaticMesh(nullptr);
-                RimPartMeshes_[i]->SetVisibility(false);
+                if (Slot) { Slot->SetStaticMesh(nullptr); Slot->SetVisibility(false); }
+                return false;
             }
-            if (WheelComp)
-            {
-                WheelComp->SetVisibility(true);
-            }
-            continue;
-        }
-
-        UStaticMeshComponent* RimComp = GetOrCreatePartComponent(RimPartMeshes_[i], FName(RimCompNames[i]));
-        if (!RimComp) continue;
-
-        // Prefer attaching to the live spinning wheel component so custom rims spin & steer with physics;
-        // fall back to SOCKET_Wheel_FL..RR on the body mesh for static garage/showcase actors.
-        USceneComponent* AttachParent = WheelComp ? static_cast<USceneComponent*>(WheelComp) : BodyRoot;
-        if (AttachParent)
-        {
-            const FName SocketName = AttachParent->DoesSocketExist(kWheelSockets[i]) ? kWheelSockets[i] : NAME_None;
-            RimComp->AttachToComponent(AttachParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
-        }
-
-        RimComp->SetStaticMesh(RimMesh);
-        RimComp->SetRelativeLocation(FVector::ZeroVector);
-        RimComp->SetRelativeRotation(FRotator::ZeroRotator);
-        RimComp->SetRelativeScale3D(FVector::OneVector);
-        RimComp->SetVisibility(true);
+            UStaticMeshComponent* Comp = GetOrCreatePartComponent(Slot, FName(FString::Printf(TEXT("Custom%s%s"), Kind, Corner[i])));
+            // on the wheel it spins and steers with the physics; a showroom car without wheels has the body's sockets
+            USceneComponent* Parent = WheelComp ? static_cast<USceneComponent*>(WheelComp) : BodyRoot;
+            if (!Comp || !Parent) return false;
+            Comp->AttachToComponent(Parent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Parent->DoesSocketExist(kWheelSockets[i]) ? kWheelSockets[i] : NAME_None);
+            Comp->SetStaticMesh(Mesh);
+            Comp->SetRelativeTransform(At);
+            Comp->SetVisibility(true);
+            return true;
+        };
+        const bool bRim = Put(RimPartMeshes_[i], TEXT("Rim"), ResolvePartMesh(RimId), FTransform(Side, FVector(0.0, Fit.OffsetCm, 0.0), Fit.Scale));
+        const bool bTyre = Put(TyrePartMeshes_[i], TEXT("Tyre"), ResolvePartMesh(CurrentLook.TyresId, bRear ? TEXT("_R") : TEXT("_F")), FTransform(Side));
+        HideSlots(WheelComp, StockRimSlots_, bRim);
+        HideSlots(WheelComp, StockTyreSlots_, bTyre);
     }
 }
 
@@ -384,32 +443,42 @@ void UOpenGridCustomizationComponent::ApplyMaterialParameters()
                                             : FLinearColor::Black;
     const FPaintFinishPreset Finish = ResolvePaintFinish(CurrentLook.Finish);
 
-    auto UpdatePaintMid = [&](UMeshComponent* Mesh)
+    // Every slot the exporter named og_paint... is paint, on the body and on the parts made of the car's own panels. A mesh
+    // without such a slot (one of your own) uses PaintMaterialSlotIndices.
+    UMaterialInterface* PaintParent = OpenGridCarFiles::LoadMaterial(*(TEXT("MI_Paint_") + OpenGridCarFiles::AssetName(CarId)));
+    if (!PaintParent) PaintParent = OpenGridCarFiles::LoadMaterial(TEXT("M_OG_CarPaint"));
+    for (UMeshComponent* Mesh : {static_cast<UMeshComponent*>(DeformableBodyMesh_.Get()), static_cast<UMeshComponent*>(StaticBodyMesh_.Get())})
     {
-        if (!Mesh) return;
-        const TArray<int32>& Slots = PaintMaterialSlotIndices;
-        if (Slots.Num() == 0)
+        if (Mesh && !PaintParent && Mesh->GetNumMaterials() > 0) PaintParent = Mesh->GetMaterial(0);
+    }
+    if (const UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(PaintParent)) PaintParent = Mid->Parent;
+    auto UpdatePaintMid = [&](UMeshComponent* Mesh, bool bBody)
+    {
+        if (!Mesh || (!bBody && !Mesh->IsVisible())) return;
+        const TArray<FName> Names = Mesh->GetMaterialSlotNames();
+        bool bNamed = false;
+        for (int32 i = 0; i < Names.Num(); ++i)
         {
-            if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(Mesh, 0))
-            {
-                PaintMaterials_.AddUnique(Mid);
-            }
+            if (!Names[i].ToString().StartsWith(TEXT("og_paint"))) continue;
+            bNamed = true;
+            if (Mesh->GetMaterial(i) == HiddenMaterial_ && HiddenMaterial_) continue;
+            if (PaintParent && !Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(i))) Mesh->SetMaterial(i, PaintParent);
+            if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(Mesh, i)) PaintMaterials_.AddUnique(Mid);
         }
-        else
+        if (bNamed || !bBody) return;
+        for (const int32 SlotIdx : PaintMaterialSlotIndices)
         {
-            for (int32 SlotIdx : Slots)
-            {
-                if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(Mesh, SlotIdx))
-                {
-                    PaintMaterials_.AddUnique(Mid);
-                }
-            }
+            if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(Mesh, SlotIdx)) PaintMaterials_.AddUnique(Mid);
         }
     };
-
-    UpdatePaintMid(DeformableBodyMesh_.Get());
-    UpdatePaintMid(StaticBodyMesh_.Get());
-    UpdatePaintMid(HoodPartMesh_.Get());
+    UStaticMeshComponent* const Parts[] = {
+        WingPartMesh_, SplitterPartMesh_, DiffuserPartMesh_, SkirtLeftPartMesh_, FrontPartMesh_, RearPartMesh_, HoodPartMesh_,
+        TrunkPartMesh_, RoofPartMesh_, DoorLeftPartMesh_, DoorRightPartMesh_, CanardPartMesh_, TipPartMesh_
+    };
+    UpdatePaintMid(DeformableBodyMesh_.Get(), true);
+    UpdatePaintMid(StaticBodyMesh_.Get(), true);
+    UpdatePaintMid(StockWingMesh, false);
+    for (UStaticMeshComponent* Part : Parts) UpdatePaintMid(Part, false);
 
     for (UMaterialInstanceDynamic* Mid : PaintMaterials_)
     {
@@ -442,21 +511,34 @@ void UOpenGridCustomizationComponent::ApplyMaterialParameters()
     else if (AeroLower == TEXT("matte")) { AeroRoughness = 0.65f; AeroFlat = 1.0f; }
     else if (AeroLower == TEXT("body"))  { AeroColor = BaseColor; AeroRoughness = Finish.Roughness; AeroMetallic = Finish.Metallic; AeroFlat = 1.0f; }
 
-    UStaticMeshComponent* AeroParts[] = {
-        WingPartMesh_.Get(), SplitterPartMesh_.Get(), DiffuserPartMesh_.Get(),
-        SkirtLeftPartMesh_.Get(), SkirtRightPartMesh_.Get()
-    };
-    for (UStaticMeshComponent* Part : AeroParts)
+    // one of our masters on every slot of that name; a slot of another name keeps what it was imported with
+    auto Named = [&](UStaticMeshComponent* Mesh, const TCHAR* SlotName, const TCHAR* Master, TArray<TObjectPtr<UMaterialInstanceDynamic>>& Into)
     {
-        if (!Part || !Part->IsVisible()) continue;
-        if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(Part, 0))
+        if (!Mesh || !Mesh->IsVisible()) return;
+        const int32 i = Mesh->GetMaterialIndex(SlotName);
+        if (i == INDEX_NONE) return;
+        if (!Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(i)))
         {
-            Mid->SetVectorParameterValue(TEXT("BaseColor"), AeroColor);
-            Mid->SetScalarParameterValue(TEXT("Roughness"), AeroRoughness);
-            Mid->SetScalarParameterValue(TEXT("Metallic"), AeroMetallic);
-            Mid->SetScalarParameterValue(TEXT("AeroFlat"), AeroFlat);
-            AeroMaterials_.Add(Mid);
+            if (UMaterialInterface* Parent = OpenGridCarFiles::LoadMaterial(Master)) Mesh->SetMaterial(i, Parent);
         }
+        if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(Mesh, i)) Into.Add(Mid);
+    };
+    for (UStaticMeshComponent* Part : Parts) Named(Part, TEXT("og_aero"), TEXT("M_OG_CarAero"), AeroMaterials_);
+    for (UMaterialInstanceDynamic* Mid : AeroMaterials_)
+    {
+        Mid->SetVectorParameterValue(TEXT("BaseColor"), AeroColor);
+        Mid->SetScalarParameterValue(TEXT("Roughness"), AeroRoughness);
+        Mid->SetScalarParameterValue(TEXT("Metallic"), AeroMetallic);
+        Mid->SetScalarParameterValue(TEXT("AeroFlat"), AeroFlat);
+    }
+    TArray<TObjectPtr<UMaterialInstanceDynamic>> Tips;
+    Named(TipPartMesh_, TEXT("og_exhaust"), TEXT("M_OG_CarMetal"), Tips);
+    for (UMaterialInstanceDynamic* Mid : Tips)
+    {
+        const bool bBlack = CurrentLook.ExhaustFinish == TEXT("black"), bTitanium = CurrentLook.ExhaustFinish == TEXT("titanium");
+        Mid->SetVectorParameterValue(TEXT("BaseColor"), bBlack ? FLinearColor(0.01f, 0.01f, 0.011f) : bTitanium ? FLinearColor(0.30f, 0.24f, 0.34f) : FLinearColor(0.81f, 0.82f, 0.86f));
+        Mid->SetScalarParameterValue(TEXT("Metallic"), 1.0f);
+        Mid->SetScalarParameterValue(TEXT("Roughness"), bBlack ? 0.30f : bTitanium ? 0.22f : 0.05f);
     }
 
     // Rim colour & finish
@@ -465,19 +547,13 @@ void UOpenGridCustomizationComponent::ApplyMaterialParameters()
     float RimRoughness = 0.05f;
     ResolveRimFinish(CurrentLook.RimFinish, RimMetallic, RimRoughness);
 
-    auto UpdateRimComp = [&](UStaticMeshComponent* RimComp)
+    for (UStaticMeshComponent* Rim : RimPartMeshes_) Named(Rim, TEXT("og_rim"), TEXT("M_OG_CarMetal"), RimMaterials_);
+    for (UMaterialInstanceDynamic* Mid : RimMaterials_)
     {
-        if (!RimComp || !RimComp->IsVisible()) return;
-        if (UMaterialInstanceDynamic* Mid = GetOrCreateDynamicMaterial(RimComp, 0))
-        {
-            Mid->SetVectorParameterValue(TEXT("BaseColor"), RimColor);
-            Mid->SetScalarParameterValue(TEXT("Metallic"), RimMetallic);
-            Mid->SetScalarParameterValue(TEXT("Roughness"), RimRoughness);
-            RimMaterials_.Add(Mid);
-        }
-    };
-    for (TObjectPtr<UStaticMeshComponent>& RimComp : RimPartMeshes_) UpdateRimComp(RimComp.Get());
-    for (const TWeakObjectPtr<UStaticMeshComponent>& WheelComp : WheelMeshes_) UpdateRimComp(WheelComp.Get());
+        Mid->SetVectorParameterValue(TEXT("BaseColor"), RimColor);
+        Mid->SetScalarParameterValue(TEXT("Metallic"), RimMetallic);
+        Mid->SetScalarParameterValue(TEXT("Roughness"), RimRoughness);
+    }
 
     // Brake caliper colour
     const FLinearColor CaliperColor = ParseHexColor(CurrentLook.CaliperHex, FLinearColor(0.53f, 0.01f, 0.01f, 1.0f));
@@ -510,13 +586,27 @@ void UOpenGridCustomizationComponent::ApplyLook(const FOpenGridCarLook& Look)
     }
 
     ApplySocketPart(WingPartMesh_, TEXT("CustomWingMesh"), kSocketWing, CurrentLook.WingId);
-    ApplySocketPart(SplitterPartMesh_, TEXT("CustomSplitterMesh"), kSocketSplitter, CurrentLook.SplitterId);
-    ApplySocketPart(DiffuserPartMesh_, TEXT("CustomDiffuserMesh"), kSocketDiffuser, CurrentLook.DiffuserId);
-    ApplySocketPart(SkirtLeftPartMesh_, TEXT("CustomSkirtLeftMesh"), kSocketSkirtL, CurrentLook.SkirtId, TEXT("_L"));
-    ApplySocketPart(SkirtRightPartMesh_, TEXT("CustomSkirtRightMesh"), kSocketSkirtR, CurrentLook.SkirtId, TEXT("_R"));
-    ApplySocketPart(HoodPartMesh_, TEXT("CustomHoodMesh"), kSocketHood, CurrentLook.HoodId);
+    LoadFit();
+    if (!HiddenMaterial_) HiddenMaterial_ = OpenGridCarFiles::LoadMaterial(TEXT("M_OG_CarHidden"));
+    HiddenPanels_.Reset();
+    ApplyPanelPart(SplitterPartMesh_, TEXT("CustomSplitterMesh"), TEXT("splitter"), CurrentLook.SplitterId);
+    ApplyPanelPart(DiffuserPartMesh_, TEXT("CustomDiffuserMesh"), nullptr, CurrentLook.DiffuserId);
+    ApplyPanelPart(SkirtLeftPartMesh_, TEXT("CustomSkirtMesh"), TEXT("skirt"), CurrentLook.SkirtId);      // one mesh for both sides
+    ApplyPanelPart(FrontPartMesh_, TEXT("CustomFrontMesh"), TEXT("front"), CurrentLook.FrontBumperId);
+    ApplyPanelPart(RearPartMesh_, TEXT("CustomRearMesh"), TEXT("rear"), CurrentLook.RearBumperId);
+    ApplyPanelPart(HoodPartMesh_, TEXT("CustomHoodMesh"), TEXT("hood"), CurrentLook.HoodId);
+    ApplyPanelPart(TrunkPartMesh_, TEXT("CustomTrunkMesh"), TEXT("trunk"), CurrentLook.TrunkId);
+    ApplyPanelPart(RoofPartMesh_, TEXT("CustomRoofMesh"), TEXT("roof"), CurrentLook.RoofId);
+    ApplyPanelPart(DoorLeftPartMesh_, TEXT("CustomDoorLeftMesh"), TEXT("doorL"), CurrentLook.DoorsId, TEXT("_L"));
+    ApplyPanelPart(DoorRightPartMesh_, TEXT("CustomDoorRightMesh"), TEXT("doorR"), CurrentLook.DoorsId, TEXT("_R"));
+    ApplyPanelPart(CanardPartMesh_, TEXT("CustomCanardMesh"), nullptr, CurrentLook.CanardsId);
+    ApplyPanelPart(TipPartMesh_, TEXT("CustomTipMesh"), TEXT("exhaust"), CurrentLook.TipsId);
+    const UOpenGridCabinComponent* Cabin = GetOwner() ? GetOwner()->FindComponentByClass<UOpenGridCabinComponent>() : nullptr;
+    if (Cabin && Cabin->HasBuiltCabin()) HiddenPanels_.Add(TEXT("liner"));       // our door cards take the place of the body's
+    HidePanels(DeformableBodyMesh_.Get());
+    HidePanels(StaticBodyMesh_.Get());
 
-    ApplyRimParts(CurrentLook.RimsId);
+    ApplyRimParts();
     ApplyWidebodyMorphs(CurrentLook.FendersId);
     ApplyMaterialParameters();
 
@@ -581,6 +671,20 @@ bool UOpenGridCustomizationComponent::ApplyLookFromJson(const FString& JsonStrin
         Parsed.WindowTint = FMath::Clamp(IntVal, 0, 2);
     }
     ReadStr(TEXT("exhaust"), TEXT("ExhaustFinish"), Parsed.ExhaustFinish);
+    ReadStr(TEXT("rimsR"), TEXT("RearRimsId"), Parsed.RearRimsId);
+    ReadStr(TEXT("tyres"), TEXT("TyresId"), Parsed.TyresId);
+    ReadStr(TEXT("tips"), TEXT("TipsId"), Parsed.TipsId);
+    ReadStr(TEXT("doors"), TEXT("DoorsId"), Parsed.DoorsId);
+    ReadStr(TEXT("hinge"), TEXT("HingeId"), Parsed.HingeId);
+    ReadStr(TEXT("trunk"), TEXT("TrunkId"), Parsed.TrunkId);
+    ReadStr(TEXT("roof"), TEXT("RoofId"), Parsed.RoofId);
+    ReadStr(TEXT("canards"), TEXT("CanardsId"), Parsed.CanardsId);
+    const TSharedPtr<FJsonObject>* CabinObject = nullptr;
+    if (Obj->TryGetObjectField(TEXT("cabin"), CabinObject))
+    {
+        // the cabin first: whether it is ours decides which of the body's door cards are shown
+        if (UOpenGridCabinComponent* Cabin = GetOwner() ? GetOwner()->FindComponentByClass<UOpenGridCabinComponent>() : nullptr) Cabin->ApplyCabinFromJson(*CabinObject);
+    }
 
     ApplyLook(Parsed);
     return true;
@@ -611,6 +715,18 @@ FString UOpenGridCustomizationComponent::SerializeLookToJson() const
     Obj->SetStringField(TEXT("underglow"), CurrentLook.UnderglowHex);
     Obj->SetNumberField(TEXT("tint"), FMath::Clamp(CurrentLook.WindowTint, 0, 2));
     Obj->SetStringField(TEXT("exhaust"), CurrentLook.ExhaustFinish);
+    Obj->SetStringField(TEXT("rimsR"), CurrentLook.RearRimsId);
+    Obj->SetStringField(TEXT("tyres"), CurrentLook.TyresId);
+    Obj->SetStringField(TEXT("tips"), CurrentLook.TipsId);
+    Obj->SetStringField(TEXT("doors"), CurrentLook.DoorsId);
+    Obj->SetStringField(TEXT("hinge"), CurrentLook.HingeId);
+    Obj->SetStringField(TEXT("trunk"), CurrentLook.TrunkId);
+    Obj->SetStringField(TEXT("roof"), CurrentLook.RoofId);
+    Obj->SetStringField(TEXT("canards"), CurrentLook.CanardsId);
+    if (const UOpenGridCabinComponent* Cabin = GetOwner() ? GetOwner()->FindComponentByClass<UOpenGridCabinComponent>() : nullptr)
+    {
+        if (const TSharedPtr<FJsonObject> CabinObject = Cabin->CabinToJson()) Obj->SetObjectField(TEXT("cabin"), CabinObject);
+    }
 
     FString OutJson;
     const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =

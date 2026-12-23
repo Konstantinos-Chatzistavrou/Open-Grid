@@ -7,6 +7,7 @@
 #include "OpenGridCustomizationComponent.generated.h"
 
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UMeshComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
@@ -109,6 +110,17 @@ struct OPENGRID_API FOpenGridCarLook
     /** Exhaust tip finish: chrome | black | titanium. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look")
     FString ExhaustFinish = TEXT("chrome");
+
+    /** Rear rims: "same" as the front, "stock" or a rim id. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString RearRimsId = TEXT("same");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString TyresId = TEXT("stock");
+    /** Exhaust tips: their shape and where they come out. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString TipsId = TEXT("stock");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString DoorsId = TEXT("stock");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString HingeId = TEXT("stock");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString TrunkId = TEXT("stock");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString RoofId = TEXT("stock");
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Look") FString CanardsId = TEXT("stock");
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOpenGridLookApplied, const FOpenGridCarLook&, AppliedLook);
@@ -130,7 +142,14 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Customization")
     FOpenGridCarLook CurrentLook;
 
+    /** The car's id in data/cars, e.g. "kestrel_gt". Empty = taken from the vehicle component beside it. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpenGrid|Customization")
+    FString CarId;
+
     /**
+     * Only for parts of your own: every part tools/ue5/export_cars_for_ue.mjs wrote is found by its name in
+     * /Game/OpenGrid/Cars/<car>/Parts and /Game/OpenGrid/CarsShared/Rims.
+     *
      * Asset registry mapping modular part IDs (e.g. "wing_gt", "splitter_race", "diffuser_gt",
      * "skirt_aero_L", "skirt_aero_R", "rim_te37") to imported StaticMesh assets.
      */
@@ -206,7 +225,12 @@ private:
     UStaticMeshComponent* GetOrCreatePartComponent(TObjectPtr<UStaticMeshComponent>& Slot, FName ComponentName);
     void ApplySocketPart(TObjectPtr<UStaticMeshComponent>& Slot, FName ComponentName, FName SocketName,
                          const FString& PartId, const TCHAR* Suffix = nullptr);
-    void ApplyRimParts(const FString& RimsId);
+    void ApplyRimParts();
+    /** A part that brings its own geometry in the body's frame; hides the body's panel ("__<Panel>" slots) it stands in for. */
+    void ApplyPanelPart(TObjectPtr<UStaticMeshComponent>& Slot, FName ComponentName, const TCHAR* Panel, const FString& PartId, const TCHAR* Suffix = nullptr);
+    void HidePanels(UMeshComponent* Mesh) const;
+    void HideSlots(UMeshComponent* Mesh, const TArray<FString>& Names, bool bHide) const;
+    void LoadFit();
     void ApplyWidebodyMorphs(const FString& FendersId);
     void ApplyMaterialParameters();
     UMaterialInstanceDynamic* GetOrCreateDynamicMaterial(UMeshComponent* Mesh, int32 SlotIndex);
@@ -234,8 +258,28 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UStaticMeshComponent> HoodPartMesh_;
 
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> FrontPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> RearPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> TrunkPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> RoofPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> DoorLeftPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> DoorRightPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> CanardPartMesh_;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> TipPartMesh_;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> TyrePartMeshes_;
+
     UPROPERTY(Transient)
     TArray<TObjectPtr<UStaticMeshComponent>> RimPartMeshes_;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> HiddenMaterial_;
+
+    /** from fit/<car>.json: how the shared rims (built 48 cm across, 24 cm wide) are sized to this car, and which slots of its own wheels they replace */
+    struct FRimFit { double OffsetCm = 0.0; FVector Scale = FVector::OneVector; };
+    TArray<FRimFit> RimFit_;
+    TArray<FString> StockRimSlots_, StockTyreSlots_;
+    TSet<FString> HiddenPanels_;
+    FString FitCar_;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMaterialInstanceDynamic>> PaintMaterials_;

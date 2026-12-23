@@ -58,6 +58,7 @@ const RIM: Record<RimFinish, [number, number]> = { chrome: [1, 0.05], gloss: [0.
 const HEAD: Record<HeadTint, number> = { white: 0xfff3e0, ice: 0xd8e8ff, yellow: 0xffd98a };
 const ONE = new THREE.Vector3(1, 1, 1);
 
+const NOT_RIM = /tyre|tire|dis[ck]|rotor|brake|frein|caliper|radiator|mechanical/i;
 export class CarCustomizer {
   private rim: Std[] = [];
   private caliper: Std[] = [];
@@ -86,6 +87,8 @@ export class CarCustomizer {
   private skins: { doorL: THREE.Mesh[]; doorR: THREE.Mesh[]; trunk: THREE.Mesh[]; roof: THREE.Mesh[] } = { doorL: [], doorR: [], trunk: [], roof: [] };
   private tyreSets: Record<string, THREE.Object3D[]> = {};
   private stockTyres: THREE.Mesh[] | null = null;
+  /** the room a rim has on each wheel, in metres of the wheel's own space (the Unreal export scales its shared rims to it) */
+  readonly rimDims: { R: number; W: number; x: number; k: number }[] = [];
   private wheelDims: { R: number; r: number; W: number; x: number; k: number; side: 1 | -1 }[] = [];
   private tipSets: Record<string, { node: THREE.Object3D; nozzles: Nozzle[] }> = {};
   private tipMat!: Std;
@@ -229,9 +232,14 @@ export class CarCustomizer {
     // a rim is also anything under a node called *rim* inside a wheel (models that do not name the material)
     for (const wn of this.wheelNodes) wn.traverse((o) => {
       const mm = o as THREE.Mesh;
-      if (!mm.isMesh || this.rimMeshes.includes(mm)) return;
+      if (!mm.isMesh || this.rimMeshes.includes(mm) || NOT_RIM.test((Array.isArray(mm.material) ? mm.material[0] : mm.material).name ?? '')) return;   // the node may hold the whole wheel (aether_solis)
       for (let q: THREE.Object3D | null = mm; q && q !== wn; q = q.parent) if (/rim/i.test(q.name)) { this.rimMeshes.push(mm); break; }
     });
+    // and where nothing says rim (hayate), it is what the wheel has besides its tyre and brakes
+    for (const wn of this.wheelNodes) {
+      const ms: THREE.Mesh[] = [], nm = (m: THREE.Mesh) => (Array.isArray(m.material) ? m.material[0] : m.material).name ?? ''; wn.traverse((o) => { if ((o as THREE.Mesh).isMesh && !/blur|shadow|contact/.test(o.name)) ms.push(o as THREE.Mesh); });
+      if (!ms.some((m) => this.rimMeshes.includes(m)) && ms.some((m) => /tyre|tire/i.test(nm(m)))) for (const m of ms) if (!NOT_RIM.test(nm(m) + m.name)) this.rimMeshes.push(m);
+    }
     const fitWheels: FitWheel[] = this.wheelNodes.map((wn) => {
       const wbx = exactBox(wn, inv, (mm) => /blur|shadow/.test(mm.name));
       const c = wbx.getCenter(new THREE.Vector3());
@@ -388,6 +396,7 @@ export class CarCustomizer {
       rimR.push(rb.isEmpty() ? (fw.r * 0.7) / sc : Math.min(fw.r * 0.8 / sc, (rb.max.y - rb.min.y) / 2));
       rimW.push(rb.isEmpty() ? (fw.w * 0.92) / sc : Math.min(fw.w / sc, rb.max.x - rb.min.x));
       rimX.push(rb.isEmpty() ? 0 : (rb.max.x + rb.min.x) / 2);
+      this.rimDims.push({ R: rimR[i], W: rimW[i], x: rimX[i], k: 1 / sc });
       const isTyre = (mm: THREE.Mesh) => /tyre|tire/i.test((Array.isArray(mm.material) ? mm.material[0] : mm.material).name ?? '');
       const tb = exactBox(wn, new THREE.Matrix4().copy(wn.matrixWorld).invert(), (mm) => !isTyre(mm));
       this.wheelDims.push(tb.isEmpty() ? { R: fw.r / sc, r: rimR[i], W: (fw.w * 0.92) / sc, x: rimX[i], k: 1 / sc, side: fw.x > 0 ? 1 : -1 }
