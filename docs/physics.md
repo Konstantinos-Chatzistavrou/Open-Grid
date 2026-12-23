@@ -17,11 +17,11 @@ Do not call it "the most advanced" or "better than" any other engine: that has n
 | Engine, clutch, gearbox, diffs, ABS / TC / ESC | present; only one measured engine curve (Toyota 7A-FE) and EPA axle ratios exist as references |
 | Crash damage, brake thermals, wet grip | present; wet braking fitted to Continental's published stops, the rest plausibility-checked |
 | Real car pace | **only the Tornado GT3 is calibrated** (2026-11-25), to GT3-class public figures and two real qualifying laps: its quasi-steady lap at 100 % of its limits is +4.3 % (Spa) and +1.1 % (Brands Hatch GP) of those laps. The aero and grip numbers are low-confidence. The other 24 cars are de-branded originals with no named real counterpart, so nothing to calibrate them against (`data/physics/gt3-lap-references.json`) |
-| Force feedback | the signal is checked (`web/tools/ffb_signal_check.mjs`); **never run on a wheel** (`docs/ffb_test_plan.md`) |
+| Force feedback | the signal is checked; **never run on a wheel** (`docs/ffb_test_plan.md`) |
 
 ### Which models are on: the tests and the game differ
 
-The browser game (`web/wasm/bridge.cpp`) and the Unreal plugin (`OpenGridVehicleComponent.cpp`) switch optional models on; the core's
+The browser game (`core/wasm/bridge.cpp`) and the Unreal plugin (`OpenGridVehicleComponent.cpp`) switch optional models on; the core's
 defaults, and therefore **every reference test, run with default settings, leave most of them off**:
 
 | model | core default (tests) | game / Unreal |
@@ -295,7 +295,7 @@ In Godot (`--autotest`): ABS full pedal from 100 km/h = 33.6 m (fixed 0.78 pedal
   pursuit; a slide (sideslip over 3 deg, full at 8 deg) is steered into with the throttle lifted; the corner speeds are scaled by a grip estimate
   that drops 5 % (floor 70 %) when the car slides or runs 2.5 m off the line and recovers at 0.4 % per second. Pure pursuit stays for streets and
   whenever racecraft or a neighbour moved the line. All 125 laps of 25 cars on 5 real circuits stay on the track (`reference_data_real_tracks_ai`,
-  `RS_ALL_CARS=1`); before it, 4-5 of 10 did. The browser game's AI is separate (`web/src/ai.ts`) and was not changed.
+  `RS_ALL_CARS=1`); before it, 4-5 of 10 did. The browser game's AI is separate and was not changed.
 - Recovery: stuck 2 s with throttle -> 1.6 s reverse. Race rule (core RaceTracker): upside down
   3 s or < 1 km/h for 10 s -> respawn 15 m back on the route, damage kept.
 

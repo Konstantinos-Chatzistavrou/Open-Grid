@@ -630,49 +630,5 @@ RS_TEST(ue5_upgrade) {
                     morph.crush_rear >= 0.0f && morph.crush_rear <= 1.0f &&
                     morph.crush_right >= 0.0f && morph.crush_right <= 1.0f);
 
-        // Verify UE 5.8 C++ headers declare all required UPROPERTY fields and helpers
-        auto read_file_text = [](const std::string& path) {
-            std::ifstream f(path);
-            std::ostringstream ss;
-            ss << f.rdbuf();
-            return ss.str();
-        };
-        const std::string comp_h = read_file_text(
-            std::string(RS_DATA_DIR) + "/../ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Public/OpenGridVehicleComponent.h");
-        const std::string pawn_h = read_file_text(
-            std::string(RS_DATA_DIR) + "/../ue5/Source/OpenGrid/OpenGridCarPawn.h");
-        test::check("OpenGridVehicleComponent.h declares FOpenGridWheelState & new telemetry/event UPROPERTY fields",
-                    comp_h.find("struct OPENGRIDPHYSICS_API FOpenGridWheelState") != std::string::npos &&
-                    comp_h.find("ToeAngleDeg") != std::string::npos &&
-                    comp_h.find("CasterAngleDeg") != std::string::npos &&
-                    comp_h.find("KpiAngleDeg") != std::string::npos &&
-                    comp_h.find("ScrubRadiusCm") != std::string::npos &&
-                    comp_h.find("MotionRatio") != std::string::npos &&
-                    comp_h.find("InnerAirTempC") != std::string::npos &&
-                    comp_h.find("FlashTempC") != std::string::npos &&
-                    comp_h.find("FlatSpotDepthMm") != std::string::npos &&
-                    comp_h.find("CavityRingGain") != std::string::npos &&
-                    comp_h.find("RollCentreFrontCm") != std::string::npos &&
-                    comp_h.find("RollCentreRearCm") != std::string::npos &&
-                    comp_h.find("ClutchTempC") != std::string::npos &&
-                    comp_h.find("ClutchHealth") != std::string::npos &&
-                    comp_h.find("GearboxHealth") != std::string::npos &&
-                    comp_h.find("MissedShifts") != std::string::npos &&
-                    comp_h.find("bMissedShiftEvent") != std::string::npos &&
-                    comp_h.find("ExhaustPrimaryHz") != std::string::npos &&
-                    comp_h.find("GearWhineHz") != std::string::npos &&
-                    comp_h.find("OnMissedShiftCount") != std::string::npos &&
-                    comp_h.find("LastMissedShiftTime") != std::string::npos &&
-                    comp_h.find("bBackfireActive") != std::string::npos &&
-                    comp_h.find("bScrapeActive") != std::string::npos);
-        test::check("OpenGridCarPawn.h declares modular visual mod meshes, ApplyVisualMods, DeformableBodyMesh & GetCrushMorphWeights",
-                    pawn_h.find("WidebodyMesh") != std::string::npos &&
-                    pawn_h.find("WingMesh") != std::string::npos &&
-                    pawn_h.find("SplitterMesh") != std::string::npos &&
-                    pawn_h.find("DiffuserMesh") != std::string::npos &&
-                    pawn_h.find("SkirtsMesh") != std::string::npos &&
-                    pawn_h.find("ApplyVisualMods") != std::string::npos &&
-                    pawn_h.find("DeformableBodyMesh") != std::string::npos &&
-                    pawn_h.find("GetCrushMorphWeights") != std::string::npos);
     }
 }

@@ -111,7 +111,7 @@ export interface StepOutput {
 export declare class Car {
   readonly id: number;
   readonly info: CarInfo;
-  /** Raw shared buffer (layout: web/wasm/bridge.cpp). */
+  /** Raw shared buffer (layout: core/wasm/bridge.cpp). */
   readonly buf: Float64Array;
   /** state: pos xyz, quat xyzw, vel xyz, angvel xyz (world). Returns 4 x [from xyz, to xyz] (FL, FR, RL, RR). */
   rays(state: ArrayLike<number>): Float64Array;

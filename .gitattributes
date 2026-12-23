@@ -1,9 +1,1 @@
-# Never use Git LFS in this public repository: GitHub bills public LFS download bandwidth to the repository owner's
-# monthly quota whenever anyone clones or fetches. Large master / binary files live on GitHub Releases instead
-# (unlimited free download bandwidth; see docs/kit.md and tools/assets/masters.mjs), or are generated locally.
-
-# Never try to merge or diff binary Unreal files as text, wherever they appear
-*.uasset binary
-*.umap binary
-*.ubulk binary
-*.uexp binary
+# No Git LFS in this public repository: GitHub bills its downloads to the owner.

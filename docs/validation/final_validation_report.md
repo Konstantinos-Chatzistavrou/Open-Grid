@@ -40,7 +40,7 @@
 
 ## 3. Clean-Room Apache-2.0 License & Provenance Ledger
 
-Every line of physics code added across `PR-P0` through `PR-P7` in `core/`, `web/wasm/`, `ue5_plugin/`, and `tools/validation/` is authored clean-room under **Apache-2.0** from public-domain standards, textbooks, and permissive reference data — with **zero GPL/LGPL, AGPL, or closed-source code**:
+Every line of physics code added across `PR-P0` through `PR-P7` in `core/`, `core/wasm/`, `ue5_plugin/`, and `tools/validation/` is authored clean-room under **Apache-2.0** from public-domain standards, textbooks, and permissive reference data — with **zero GPL/LGPL, AGPL, or closed-source code**:
 
 | Subsystem / Dataset | Clean-Room Basis / License |
 |---|---|

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Compiles ../core (C++20, no engine deps) + bridge.cpp to WebAssembly -> src/physics/rs_core.{js,wasm}
+# Compiles .. (C++20, no engine deps) + bridge.cpp to WebAssembly -> core/wasm/rs_core.{js,wasm}
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-core="$here/../../core"
-out="$here/../src/physics"
+core="$here/.."
+out="$here"
 source "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1
 
 # The physics core's sources (CMake target rs_core); engine_audio.cpp is the separate engine-sim audio library.

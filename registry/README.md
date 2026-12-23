@@ -1,7 +1,7 @@
 # Open Grid tyre registry
 
 A collection of Pacejka Magic Formula tyre files (`.tir`, MF 5.2 / 6.1 / 6.2) that says **where each one came from**, **what licence it is under** and **what the solver finds in it**. Browse it at `/registry/` of the web build
-(`web/public/registry/index.html`, generated), or read `web/public/registry/index.json`.
+(`registry/site/index.html`, generated), or read `registry/site/index.json`.
 
 **Status, read first.** On 2026-11-27 it has 20 entries and **none is a measurement we can vouch for**: they are model parameters published by Project Chrono, example files from MFeval whose data origin is not stated, and two synthetic test tyres.
 Measured open tyre data is scarce. The registry exists to collect it, with credit and with the measurement described, so that someone who needs a tyre for a simulation can see what they are getting.
@@ -28,7 +28,7 @@ a claim shown to be false gets the entry corrected or removed. **Facts are not c
 
 ## Add a tyre
 
-1. Make the file. From your own measurements: the [Tyre Lab](../web/public/lab/index.html) or `rs_tirfit` (`docs/own_tyre_data.md`). If the fit started from a template, keep the template's licence notice in the file (`rs_tirfit --notice`).
+1. Make the file. From your own measurements: the [Tyre Lab](https://open-grid.racing/lab/index.html) or `rs_tirfit` (`docs/own_tyre_data.md`). If the fit started from a template, keep the template's licence notice in the file (`rs_tirfit --notice`).
 2. Add `registry/tyres/<id>/entry.json` and the `.tir`. Open licences only; no data you do not have the right to share.
 3. `node tools/registry/build.mjs --check` (needs `cmake --build core/build --target rs_conformance`). It refuses a missing provenance or measurement description, an unknown licence, a missing notice, an unloadable file, a file with fewer than half of the conformance cases finite, and a tyre with no usable grip.
 4. `node tools/registry/build.mjs` regenerates the page, `index.json` and the downloadable files; commit them with the entry.

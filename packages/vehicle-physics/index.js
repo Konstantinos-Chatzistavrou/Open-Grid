@@ -12,7 +12,7 @@
 //     const out = car.step(contacts, input, dt);      // contacts: 4 x [hit, px, py, pz, nx, ny, nz, surface]
 //     body.addForce(out.force); body.addTorque(out.torque);   // world frame, at the CG; you add gravity
 //
-// The buffer layout mirrors web/wasm/bridge.cpp, the same bridge the Open Grid game uses.
+// The buffer layout mirrors core/wasm/bridge.cpp, the same bridge the Open Grid game uses.
 
 let modulePromise = null;
 let mod = null;
@@ -92,7 +92,7 @@ export class Car {
     return best >= 0 ? best : r.length - 1;
   }
 
-  /** Raw view over the shared buffer (layout: web/wasm/bridge.cpp). Re-wrapped if WASM memory grows. */
+  /** Raw view over the shared buffer (layout: core/wasm/bridge.cpp). Re-wrapped if WASM memory grows. */
   get buf() {
     if (!this._buf || this._buf.buffer !== mod.HEAPF64.buffer) this._buf = view(this.id, this._ptr);
     return this._buf;
@@ -154,7 +154,7 @@ function makeOutput() {
     wheels };
 }
 
-// Offsets: web/wasm/bridge.cpp rs_step (same as web/src/physics/core.ts OUT)
+// Offsets: core/wasm/bridge.cpp rs_step (same as web/src/physics/core.ts OUT)
 function readOutput(b, o) {
   o.force[0] = b[96]; o.force[1] = b[97]; o.force[2] = b[98];
   o.torque[0] = b[99]; o.torque[1] = b[100]; o.torque[2] = b[101];

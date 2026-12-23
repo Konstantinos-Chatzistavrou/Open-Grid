@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tyre registry builder and checker (registry/README.md). Reads registry/tyres/<id>/entry.json, checks every entry, asks the reference solver for the facts about each tyre file (geometry, peak grip,
-// cornering stiffness, finite conformance cases: rs_conformance tyre-summary) and writes the public page: web/public/registry/{index.html,index.json,tyres/<id>.tir}.
+// cornering stiffness, finite conformance cases: rs_conformance tyre-summary) and writes the public page: registry/site/{index.html,index.json,tyres/<id>.tir}.
 //
 //   node tools/registry/build.mjs [--check] [--adapter core/build/rs_conformance] [--dir registry/tyres]
 // --check validates only (exit 1 on any error, nothing written): what CI runs. Without it the page is regenerated.
@@ -83,7 +83,7 @@ console.log(`registry: ${entries.length} entries OK` + (warnings.length ? `, ${w
 if (checkOnly) process.exit(0);
 
 // ---------------------------------------------------------------------------------------------- output
-const out = path.join(root, 'web/public/registry');
+const out = path.join(root, 'registry/site');
 fs.rmSync(path.join(out, 'tyres'), { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'tyres'), { recursive: true });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

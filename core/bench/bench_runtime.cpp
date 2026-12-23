@@ -1,5 +1,5 @@
 // CPU cost benchmark for the 1 kHz / 360 Hz / 240 Hz vehicle runtime: 16 cars, full feature set on
-// (matching web/wasm/bridge.cpp rs_create and ue5_plugin OpenGridVehicleComponent), 3-ray contact patch per wheel.
+// (matching core/wasm/bridge.cpp rs_create and ue5_plugin OpenGridVehicleComponent), 3-ray contact patch per wheel.
 // Reports us/step/car, ms per simulated second per car, and total ms per simulated second for 16 cars.
 //   core/build/rs_bench_runtime data/cars/vela_gt.json
 #include <array>

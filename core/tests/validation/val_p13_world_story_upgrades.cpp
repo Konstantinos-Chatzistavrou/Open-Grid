@@ -45,59 +45,17 @@ RS_VAL_TEST(validation_p13_3d_cities_and_circuits) {
     const Track3D bathurst = Track3D::load(data_path("tracks_3d/mount_panorama.track3d.json"));
     const Track3D corkscrew = Track3D::load(data_path("tracks_3d/laguna_corkscrew.track3d.json"));
     const Track3D hakone = Track3D::load(data_path("tracks_3d/hakone_touge.track3d.json"));
-    const Track3D sf = Track3D::load(data_path("tracks_3d/city_sanfrancisco.track3d.json"));
 
-    std::printf("  [world3d] loaded=%d tracks (%d with >2m elevation relief) | Bathurst=%.1fm, Corkscrew=%.1fm, Hakone=%.1fm, SF=%.1fm\n",
+    std::printf("  [world3d] loaded=%d tracks (%d with >2m elevation relief) | Bathurst=%.1fm, Corkscrew=%.1fm, Hakone=%.1fm\n",
                 loaded, with_relief,
                 bathurst.max_z() - bathurst.min_z(),
                 corkscrew.max_z() - corkscrew.min_z(),
-                hakone.max_z() - hakone.min_z(),
-                sf.max_z() - sf.min_z());
+                hakone.max_z() - hakone.min_z());
 
-    check("all 27 3D tracks load cleanly (5 GP + 3 elevation + 19 cities)", loaded >= 27);
+    check("all 8 3D circuits load cleanly", loaded >= 8);
     check_range("Mount Panorama vertical relief", bathurst.max_z() - bathurst.min_z(), 150.0, 200.0, "m");
     check_range("Laguna Corkscrew vertical relief", corkscrew.max_z() - corkscrew.min_z(), 45.0, 75.0, "m");
     check_range("Hakone Touge vertical relief", hakone.max_z() - hakone.min_z(), 120.0, 175.0, "m");
-    check("San Francisco city 3D preserves real DEM hill relief (> 15 m)", (sf.max_z() - sf.min_z()) > 15.0);
-    check("UE 5.8 tracks_catalog_dt.csv exported", fs::exists(fs::path(RS_DATA_DIR) / "ue5" / "tracks_catalog_dt.csv"));
-}
-
-RS_VAL_TEST(validation_p13_story_campaign_and_save) {
-    const CampaignDefinition def = CampaignDefinition::load(data_path("story/campaign_main.json"));
-    check("story campaign has 25 chapters", def.chapters.size() == 25);
-    check("story campaign has 12 rival bosses", def.bosses.size() == 12);
-    check("story campaign has >= 5 sponsors", def.sponsors.size() >= 5);
-
-    CampaignEngine eng(def);
-    check("select Act 1 sponsor", eng.select_sponsor("sp_kuro_tuning"));
-    check("Chapter 1 unlocked at start", eng.is_chapter_unlocked("ch01_shuto_spark"));
-    check("Chapter 3 locked before Chapter 2", !eng.is_chapter_unlocked("ch03_boss_kuro"));
-
-    // Play through Act 1 (chapters 1..5 -> defeat Kuro & Vex -> unlock Act 2 + 2 pink-slip cars!)
-    const char* act1_ids[5] = {
-        "ch01_shuto_spark", "ch02_wangan_run", "ch03_boss_kuro", "ch04_nyc_heat", "ch05_boss_vex"
-    };
-    ChapterOutcome last{};
-    for (const char* cid : act1_ids) {
-        check(std::string("chapter unlocked: ") + cid, eng.is_chapter_unlocked(cid));
-        last = eng.record_event_result(cid, 1, 0, true);
-        check(std::string("chapter completed: ") + cid, last.completed);
-    }
-
-    check("Act 1 finale unlocked Act 2", last.act_unlocked && eng.state().current_act == 2);
-    check("Boss Kuro & Vex defeated", eng.is_boss_defeated("boss_kuro") && eng.is_boss_defeated("boss_vex"));
-    check("Pink-slip reward cars added to garage", eng.state().owned_cars.size() >= 3);
-    check("Sponsor clean-win bonuses accrued", last.sponsor_bonus_cr > 0);
-    check_range("Campaign completion after Act 1", eng.completion_percent(), 19.5, 20.5, "%");
-
-    // Deterministic JSON save/load round-trip for UE 5.8 USaveGame
-    const std::string saved = eng.state().to_json();
-    const CampaignSaveState loaded = CampaignSaveState::from_json(saved);
-    check("CampaignSaveState JSON round-trip exact",
-          loaded.current_act == eng.state().current_act &&
-          loaded.credits == eng.state().credits &&
-          loaded.reputation == eng.state().reputation &&
-          loaded.defeated_bosses.size() == eng.state().defeated_bosses.size());
 }
 
 RS_VAL_TEST(validation_p13_physics_upgrade_shop) {
@@ -183,18 +141,6 @@ RS_VAL_TEST(validation_p13_crew_chief_and_districts) {
     ci.sim_time_s = 20.0;
     const CrewCallout c_fuel = cc.evaluate(ci);
     check("Race engineer fires FuelCritical with 1.1 laps remaining", c_fuel.kind == CalloutKind::FuelCritical);
-
-    // 4. Verify all 19 world city districts & UE5 DataTables exist and parse cleanly
-    std::ifstream f(data_path("world/city_districts.json"));
-    check("city_districts.json exists", f.good());
-    const auto j = nlohmann::json::parse(f);
-    check("city_districts.json defines all 19 world cities", j["cities"].is_array() && j["cities"].size() == 19);
-    check("UE5 DataTable campaign_chapters_dt.csv exists",
-          std::filesystem::exists(data_path("ue5/campaign_chapters_dt.csv")));
-    check("UE5 DataTable rival_bosses_dt.csv exists",
-          std::filesystem::exists(data_path("ue5/rival_bosses_dt.csv")));
-    check("UE5 DataTable upgrades_shop_dt.csv exists",
-          std::filesystem::exists(data_path("ue5/upgrades_shop_dt.csv")));
 }
 
 }  // namespace

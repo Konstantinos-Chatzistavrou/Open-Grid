@@ -12,7 +12,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '../..');
 const nativeExe = process.argv[2] || resolve(repoRoot, 'core/build/rs_validation');
 const carJsonPath = resolve(repoRoot, 'data/cars/vela_gt.json');
-const wasmModulePath = resolve(repoRoot, 'web/src/physics/rs_core.js');
+const wasmModulePath = resolve(repoRoot, 'core/wasm/rs_core.js');
 
 function runNativeParity() {
   const out = execFileSync(nativeExe, ['validation_p7_wasm_parity_hash'], { encoding: 'utf8' });

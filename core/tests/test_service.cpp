@@ -1,4 +1,4 @@
-// Fuel use and engine wear are on in both builds (web/wasm/bridge.cpp, UOpenGridVehicleComponent). An empty tank cuts
+// Fuel use and engine wear are on in both builds (core/wasm/bridge.cpp, UOpenGridVehicleComponent). An empty tank cuts
 // the throttle, so the repair key must also refuel: Vehicle::service().
 #include <cmath>
 #include <memory>

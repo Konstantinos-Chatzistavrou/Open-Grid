@@ -2,6 +2,12 @@
 
 All notable changes to **Open Grid** are documented in this file.
 
+## December 2026: physics only
+
+- The game (cars, cities, sounds, website, online service, Unreal project) was removed from this repository. The physics core, its tests, its validation data and the JavaScript package stay.
+- The WebAssembly bridge and build moved from `web/wasm/` to `core/wasm/`.
+- Patreon was removed.
+
 ## [0.2.0] - 2026-12-19
 
 ### AAA WebGPU Graphics & World Overhaul

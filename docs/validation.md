@@ -131,7 +131,7 @@ turns in quickest, gains grip with speed (aero) and has the lowest top speed (wi
   | Nissan Patrol | 0.62 / **0.80** / 0.18 deg/g | 0.49 (49%) / **0.74 (73%)** / 1.01 deg/g | -0.60 / **-0.63** / -0.67° | 0.854 / **0.844 (92%)** / 0.922 g |
 
   `layer2_chrono_iso4138_player_physics` runs in CI with the exact player feature stack (`enable_game_models()`,
-  matching `web/wasm/bridge.cpp` and `UOpenGridVehicleComponent::ApplyFeatureFlags()`): `series_tire_compliance_enabled`
+  matching `core/wasm/bridge.cpp` and `UOpenGridVehicleComponent::ApplyFeatureFlags()`): `series_tire_compliance_enabled`
   closes body roll from **60% → 92%** (Audi), **49% → 73%** (Patrol), and **41% → 46%** (HMMWV), and moves sideslip
   `β@0.5g` closer to Chrono on both Audi and Patrol. The `+0.18–0.27 deg/g` rise in `K_us` is physical roll-camber
   understeer from the larger body roll angle. FED-Alpha is additionally verified in `validation_oracle_chrono`.

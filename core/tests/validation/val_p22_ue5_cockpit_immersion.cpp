@@ -114,20 +114,6 @@ RS_VAL_TEST(validation_p22_ue5_cockpit_immersion) {
     check("Windshield rain-smear airflow & MetaSound audio gains scale with rain & speed",
           flow_fast > flow_slow * 3.0 && rg_dry < 0.01f && rg_rain > 0.5f && wg_rain > 0.5f);
 
-    // Verify UE 5.8 HLSL shaders & 20-asset CC0 Poly Haven Rally Forest kit manifest
-    const std::filesystem::path repo = std::filesystem::path(RS_DATA_DIR).parent_path();
-    const auto sh_rain = repo / "ue5_plugin/OpenGridPhysics/Shaders/OpenGridWindshieldRain.ush";
-    const auto sh_pud  = repo / "ue5_plugin/OpenGridPhysics/Shaders/OpenGridWetRoadPuddles.ush";
-    const auto kit_js  = repo / "data/materials/polyhaven_rally_forest_kit.json";
-    check("UE 5.8 HLSL shaders (OpenGridWindshieldRain.ush & OpenGridWetRoadPuddles.ush) exist",
-          std::filesystem::exists(sh_rain) && std::filesystem::exists(sh_pud));
-    check("Poly Haven CC0 Rally Forest kit manifest exists and catalogs >= 20 CC0 assets", [&]() {
-        if (!std::filesystem::exists(kit_js)) return false;
-        std::ifstream f(kit_js);
-        const auto j = nlohmann::json::parse(f);
-        return j.at("models").size() + j.at("textures").size() >= 20 &&
-               j.at("license").get<std::string>().find("CC0") != std::string::npos;
-    }());
 }
 
 }  // namespace
