@@ -198,7 +198,9 @@ def _verify_facades(city, x, y):
                     bad.append(name)
                 placed += len(rows)
                 arr = np.asarray(rows)
-                if not name.startswith("room_") and ((arr[:, [4, 6]] < 0.85) | (arr[:, [4, 6]] > 1.17)).any() and not name.startswith(("belt", "coping", "slab_edge", "cornice", "mullion", "quoins")):
+                if name.startswith("sign_word") and (np.ptp(arr[:, 4:7], axis=1) > 1e-3).any():
+                    bad.append(f"{name}: letters out of proportion")
+                if not name.startswith(("room_", "sign_word")) and ((arr[:, [4, 6]] < 0.85) | (arr[:, [4, 6]] > 1.17)).any():
                     bad.append(f"{name} stretched")
                 if (arr[:, 8:11] < 0).any() or (arr[:, 8:11] > 1.001).any():
                     bad.append(f"{name} colour")

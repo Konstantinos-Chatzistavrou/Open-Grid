@@ -78,15 +78,13 @@ function writeGlb(file, name, meshes, origin) {
 }
 
 // ---- pieces -----------------------------------------------------------------------------------------------------------------------
-/** profiles that run along the wall: built once at this width and stretched; mullions along the height */
-const RUN_W = { belt: 2, coping: 2, slab_edge: 2, cornice_simple: 2, cornice_classical: 2.2 }, RUN_H = { mullion: 3, quoins: 3, quoins_r: 3 };
 const fixed = new Set(['ac_unit', 'hoist', 'terrace']);
 /** sizes in steps of 15 %: a piece is never stretched by more than 8 % */
 const snap = (v) => Math.round(1.15 ** Math.round(Math.log(v) / Math.log(1.15)) * 100) / 100;
 const pieces = {}, rooms = new Set();
 function sized(model, w, h) {
   if (fixed.has(model) || (w === 0 && h === 0)) { pieces[model] = { model, w: 1, h: 1 }; return [model, 1, 1]; }
-  const W = RUN_W[model] ?? snap(Math.max(0.2, w)), H = RUN_H[model] ?? snap(Math.max(0.05, h || 1));
+  const W = snap(Math.max(0.2, w)), H = snap(Math.max(0.05, h || 1));
   const name = `${model}_${Math.round(W * 100)}x${Math.round(H * 100)}`;
   pieces[name] = { model, w: W, h: H };
   return [name, w > 0 ? w / W : 1, h > 0 ? h / H : 1];
@@ -106,7 +104,7 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
   }
   fs.mkdirSync(out, { recursive: true });
   for (const f of fs.readdirSync(out)) if (/^(walls|place)_.*\.(glb|json)$/.test(f) || /_\d+x\d+\.glb$/.test(f)) fs.unlinkSync(path.join(out, f));   // an earlier export of this folder
-  const c = FACADES.cities[city], style = c.casement ? 'window_casement' : 'window_sash', done = [], total = { walls: 0, pieces: 0, openings: 0, shops: 0, triangles: 0 };
+  const words = SHOPS.signs[SHOPS.language[city] ?? 'en'], c = FACADES.cities[city], style = c.casement ? 'window_casement' : 'window_sash', done = [], total = { walls: 0, pieces: 0, openings: 0, shops: 0, triangles: 0 };
   for (const f of fs.readdirSync(tiles).filter((q) => q.endsWith('.bld.glb')).sort()) {
     const key = f.slice(0, -8), [ix, iy] = key.split('_').map(Number);
     if (Math.hypot((ix + 0.5) * TILE - sp[0], (iy + 0.5) * TILE - sp[1]) > radius + TILE * 0.71) continue;
@@ -161,7 +159,11 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
           put(`room_${kind}`, (2 * bay - 0.1) / R.width, ceil / R.height, x + dz * 0.35, Y, z - dx * 0.35, dx, dz, r, vary % 1, Math.min(1, Math.max(0.3, (d - 0.6) / R.depth)));
           return;
         }
-        if (model === 'shop_sign') { const [n, a, b] = sized('shop_sign', w, h); put(n, a, b, x, Y, z, dx, dz, r, vary); return; }
+        if (model === 'shop_sign') { const [n, a, b] = sized('shop_sign', w, h); put(n, a, b, x, Y, z, dx, dz, r, vary);
+          const kind = Math.floor(vary + 0.001), text = words[kind], k = h / 0.64, W = snap(w / k), name = `sign_word_${kind}_${Math.round(W * 100)}`;     // the word in raised letters, as high as the browser's
+          if (text) { pieces[name] = { model: 'sign_word', w: W, h: 0.64, text }; put(name, k, k, x, Y, z, dx, dz, r, vary, k); }
+          return;
+        }
         const [n, a, b] = sized(model === 'house_door_wall' ? 'house_door' : model, model.startsWith('house_door') ? 1.5 : w, model.startsWith('house_door') ? 3 : h);
         put(n, a, b, x, Y, z, dx, dz, r, vary);
       }, ground);
@@ -194,8 +196,7 @@ export function exportCity(city, { radius = Infinity, at = null, to = null } = {
     done.push(key);
   }
   fs.writeFileSync(path.join(out, 'pieces.json'), JSON.stringify({ pieces: Object.fromEntries(Object.entries(pieces).sort()), rooms: [...rooms].sort() }, null, 1));
-  const lang = SHOPS.language[city] ?? 'en';
-  fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ city, units: 'cm', axes: 'Unreal: X east, Y south, Z up', data: ['vary', 'r', 'g', 'b'], signs: SHOPS.signs[lang], tiles: done, total }, null, 1));
+  fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ city, units: 'cm', axes: 'Unreal: X east, Y south, Z up', data: ['vary', 'r', 'g', 'b'], tiles: done, total }, null, 1));
   return { tiles: done.length, pieces: Object.keys(pieces).length, rooms: rooms.size, ...total };
 }
 

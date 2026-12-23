@@ -369,6 +369,7 @@ def _import_city_facades(cities_root: str, city_id: str, force_reimport: bool) -
         did, meshes[name] = _import_glb_mesh(src, f"{dest}/Pieces", name, enable_nanite=True, force_reimport=force_reimport)
         if did:
             _set_slot_materials(meshes[name], ("wall",), piece_mat)
+            _set_slot_materials(meshes[name], ("clear",), f"{CONTENT_ROOT}/Materials/M_OG_Glass_Laminated")
     for kind in need["rooms"]:
         src = os.path.join(cities_root, "_shared", "rooms", f"{kind}.glb")
         if not os.path.isfile(src):
@@ -1847,9 +1848,9 @@ def main() -> None:
     lut_asset_path = step_import_lut(repo_root, force_reimport)
     dt_stats = step_import_datatables(repo_root, force_reimport)
     ppv_ok = step_configure_postprocess(repo_root, lut_asset_path)
+    mat_stats = step_generate_materials(repo_root, only_cars, force_reimport)      # before the cities: shop windows use its glass
     city_stats = step_import_cities(repo_root, only_cities, force_reimport)
     audio_stats = step_import_audio(repo_root, force_reimport)
-    mat_stats = step_generate_materials(repo_root, only_cars, force_reimport)
     bp_stats = step_generate_car_blueprints(repo_root, only_cars, force_reimport)
     step_save_all(save_level=ppv_ok)
 

@@ -608,6 +608,7 @@
   "wicker": {"rough": 0.8, "metal": 0, "col": [0.30, 0.17, 0.07]},
   "white": {"rough": 0.5, "metal": 0, "col": [0.55, 0.55, 0.53]},
   "pane": {"rough": 0.08, "metal": 0.2, "col": [0.02, 0.026, 0.034], "glow": 1},
-  "glass": {"rough": 0.05, "metal": 0.2, "col": [0.02, 0.026, 0.034]}
+  "glass": {"rough": 0.05, "metal": 0.2, "col": [0.02, 0.026, 0.034]},
+  "clear": {"rough": 0.03, "metal": 0.0, "col": [0.6, 0.65, 0.65], "alpha": 0.14}
  }
 }

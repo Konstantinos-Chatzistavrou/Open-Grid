@@ -574,12 +574,27 @@ def shop_glazing(p):
     for y in (0, h - .75, h - .06):
         p.box(-a, a, y, y + .06, d - .05, d + .035, "shop", r=.008)
     p.box(a - p.w / n + .9 * p.w / n - .06, a - p.w / n + .9 * p.w / n - .03, .9, 1.3, d + .04, d + .10, "metal", back=True, r=.01)
-    p.face([(-a, 0, d - .02), (a, 0, d - .02), (a, h, d - .02), (-a, h, d - .02)], "glass")
+    p.face([(-a, 0, d - .02), (a, 0, d - .02), (a, h, d - .02), (-a, h, d - .02)], "clear")
+
+
+def sign_word(p):
+    """The shop's kind in raised letters on its board (Unreal; the browser paints it). Blender's own font has every script we need."""
+    c = bpy.data.curves.new("word", "FONT")
+    c.body, c.align_x, c.align_y, c.size, c.extrude, c.bevel_depth, c.resolution_u = p.text, "CENTER", "CENTER", .46, .008, .0015, 3
+    o = bpy.data.objects.new("word", c)
+    bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.update()
+    m = o.to_mesh()
+    k = min(1, (p.w - .3) / max(.01, max(v.co.x for v in m.vertices) - min(v.co.x for v in m.vertices)))
+    for f in m.polygons:
+        p.face([(m.vertices[i].co.x * k, p.h / 2 + m.vertices[i].co.y * k, .066 + m.vertices[i].co.z) for i in f.vertices], "white")
+    o.to_mesh_clear()
+    bpy.data.objects.remove(o)
 
 
 WEB = [surround_moulded, surround_hood, surround_lintel, surround_stucco, surround_slim, surround_timber, shutters_open, shutters_closed, balcony_iron, balcony_long, balcony_slab, balcony_glass,
        cornice_classical, cornice_simple, coping, belt, slab_edge, mullion, quoins, quoins_r, shop_timber, shop_modern, shop_pane, shop_sign, shop_shutter, house_door, house_door_wall, terrace, awning, bay_window, dormer, hoist, ac_unit]
-UE = [window_casement, window_sash, window_fixed, shop_glazing]
+UE = [window_casement, window_sash, window_fixed, shop_glazing, sign_word]
 KIT = {f.__name__: f for f in WEB + UE}
 
 
@@ -631,6 +646,7 @@ def material(city, role):
     b.inputs["Base Color"].default_value = (*col, 1)
     b.inputs["Roughness"].default_value = r["rough"]
     b.inputs["Metallic"].default_value = r["metal"]
+    b.inputs["Alpha"].default_value = r.get("alpha", 1)
     return m
 
 
@@ -640,6 +656,7 @@ def ue(city):
     for name, d in sorted(json.load(open(os.path.join(folder, "pieces.json"), encoding="utf-8"))["pieces"].items()):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         p = Piece(d["w"], d["h"], True)
+        p.text = d.get("text", "")
         KIT[d["model"]](p)
         o = p.mesh(name)
         for i, m in enumerate(o.data.materials):
