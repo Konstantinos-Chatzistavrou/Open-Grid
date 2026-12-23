@@ -153,6 +153,7 @@ export class NycStreamer {
   private props: NycPropsLike | null = null;
   private atm: NycAtmosphere | null = null;
   private readyP: Promise<void>;
+  private primed = false;
   private spawn!: NycSpawn;
   private queue: { tile: Tile; kind: 'near' | 'far' | 'col'; gen: number; cost: number; run: () => void }[] = [];
   /** this device's usual frame time (s), so a hitch can be told from a slow device */
@@ -247,7 +248,7 @@ export class NycStreamer {
     const isWebGPU = !!(renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
     const useMeshlets = isWebGPU && q?.get('meshlets') !== '0';
     if (!q || q.get('batchcity') !== '0') this.batcher = new CityBatcher(scene, useMeshlets);
-    this.readyP = this.init();
+    this.readyP = this.init().then(() => { this.primed = true; });
   }
 
   /** Resolves when the index, the materials, the spawn tile's colliders and the first ring are loaded and in the scene. */
@@ -940,7 +941,8 @@ export class NycStreamer {
     carVel?: THREE.Vector3,
     onImpact?: (impulse: number, kind?: 'pole' | 'shop' | 'wall', wx?: number, wz?: number) => void,
   ) {
-    if (!this.index || !this.spawn || this.disposed) return;
+    // the first ring is loaded around the spawn: a car that still stands elsewhere would drop those tiles again, without end
+    if (!this.index || !this.spawn || !this.primed || this.disposed) return;
     const t0 = performance.now();
     // heading / speed of the car from its motion (horizontal)
     if (this.haveLast && dt > 0) {

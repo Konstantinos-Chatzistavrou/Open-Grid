@@ -9,7 +9,7 @@ html body #hud-radio .hr-station { color: var(--paint); }
 html body #toast { font-family: var(--text); text-shadow: 0 1px 6px #000; } html body #toast b { font: 700 28px/1.1 var(--place); font-stretch: 116%; letter-spacing: -.01em; }
 html body #countdown { font-family: var(--place); font-stretch: 118%; font-style: normal; }
 /* nothing of it shows through the pause page */
-body.overlay-menu :is(#hud-top-right, #laps, #board, #sim-telemetry, #hud-radio, #world-clock, #radio-comms, #wager-hud, #perf, #heat, #nos-bar) { visibility: hidden; }
+body.overlay-menu :is(#hud-top-left, #dash, #minimap, #hud-top-right, #laps, #board, #sim-telemetry, #hud-radio, #world-clock, #radio-comms, #wager-hud, #perf, #heat, #nos-bar) { visibility: hidden; }
 
 /* phone: speed, map, position and lap, steering, pedals, camera and pause. The rest is on the pause page. */
 @media (max-height: 520px) and (pointer: coarse) {

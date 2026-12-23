@@ -344,6 +344,7 @@ div.step { display: grid; gap: calc(12 * var(--u)); } .qr-row { display: flex; g
   .scr-garage > .g-dock { width: calc(50% - var(--r-edge)); } .g-dock .tabs.tabs.main { gap: 6px; justify-content: space-between; margin-right: 0; padding-right: 0; } #menu .g-dock .tabs.main button { font-size: 15px; font-stretch: 104%; }
   .scr-garage > .scr-head { width: calc(48% - var(--l)); }
   body.typing :is(.scr-head, .tabs, .scr-foot) { display: none; } body.typing .scr { display: block; overflow: auto; }
+  .scr-pause .scr-body { padding: 4px; margin: -4px; } #menu .tabs.side button.on { box-shadow: inset 0 0 0 1px #f1efea40; } #menu .tabs.side button { padding: 0 14px; min-height: 44px; border-radius: var(--r-full); } .tabs.side { gap: 2px; }
   /* rounded pieces at phone size */
   .opts:not([data-scroll]) .opt, .opt { padding: 4px 12px 4px 18px; } #menu .seg button { min-height: 44px; padding-inline: 13px; } .seg { padding: 2px; } #menu .opt .seg { max-width: 66vw; overflow-x: auto; scrollbar-width: none; } #menu .toggle { height: 40px; min-height: 40px; width: 68px; } #menu .toggle i { width: 32px; height: 32px; } #menu .toggle.on i { transform: translateX(28px); } .toggle::after { content: ""; position: absolute; inset: -6px; } #menu .toggle { position: relative; }
   #menu .tabs button { min-height: 44px; padding: 0 14px; } .tabs { gap: 2px; } #menu .back-btn { margin-left: -12px; }
