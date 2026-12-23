@@ -42,7 +42,7 @@ export function viewPanel(v: CockpitView): string {
   const on = (k: keyof CockpitView, label: string, a: string, b: string) => line(label, '', choices('cv', [{ v: 'true', label: a, on: !!v[k] }, { v: 'false', label: b, on: !v[k] }], k));
   const cm = (x: number) => `${x > 0 ? '+' : ''}${Math.round(x * 100)} cm`, pc = (x: number) => `${Math.round(x * 100)} %`;
   return g(L('Seat'), r('seatZ', L('Forward and back'), 0.01, cm(v.seatZ)) + r('seatY', L('Height'), 0.01, cm(v.seatY)) + r('seatX', L('Sideways'), 0.01, cm(v.seatX)) + r('tilt', L('Look up and down'), 1, `${v.tilt}°`))
-    + g(L('View'), r('fov', L('Field of view'), 1, `${v.fov}°`) + r('look', L('Look into corners'), 0.05, pc(v.look)) + r('motion', L('Head movement'), 0.05, pc(v.motion)) + r('horizon', L('Hold the horizon'), 0.05, pc(v.horizon)))
+    + g(L('View'), r('fov', L('Field of view'), 1, `${v.fov}°`) + r('look', L('Look into corners'), 0.05, pc(v.look)) + r('sway', L('Head movement'), 0.05, pc(v.sway)) + r('level', L('Hold the horizon'), 0.05, pc(v.level)))
     + g(L('Your steering wheel'), on('wheel', L('Wheel in the car'), L('Shown'), L('Hidden')) + on('arms', L('Arms'), L('Shown'), L('Hidden')) + line(L('Turns with'), '', choices('cv', ([[0, L('My wheel')], [360, '360°'], [540, '540°'], [900, '900°']] as const).map(([d, label]) => ({ v: d, label, on: v.wheelRange === d })), 'wheelRange')))
     + g(L('Display'), on('hud', L('Dials on the screen'), L('Shown'), L('Only in the car')) + on('mph', L('Speed in'), 'mph', 'km/h') + btn(L('Standard position'), 'cv-reset'));
 }
