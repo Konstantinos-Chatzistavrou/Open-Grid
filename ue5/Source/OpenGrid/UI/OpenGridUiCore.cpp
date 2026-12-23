@@ -325,6 +325,7 @@ void Ui::loading(const std::string& cityId, float progress)
 void Ui::results(const RaceResult& result)
 {
     m_result = result;
+    if (m_result.rows.size() < 2) m_result.credits = 0;     // a race driven alone pays experience only
     finishedRace();
     open(Screen::Results);
 }

@@ -179,7 +179,7 @@ def shots(new):
         return m, m.settle()
 
     yield "pause", pause
-    yield "results", lambda: results({"seconds": 309.204, "bestLap": 101.82, "xp": 660, "credits": 10560, "rows": [{"name": "Mika", "seconds": 309.204, "you": True}]})
+    yield "results", lambda: results({"seconds": 309.204, "bestLap": 101.82, "xp": 660, "credits": 0, "rows": [{"name": "Mika", "seconds": 309.204, "you": True}]})
     yield "results_places", lambda: results({"place": 2, "seconds": 316.0, "xp": 420, "credits": 0, "rows": [{"name": "Noor", "seconds": 311.3}, {"name": "Mika", "seconds": 316.0, "you": True}, {"name": "Sascha", "seconds": 0, "finished": False}]})
     yield "loading", loading
 

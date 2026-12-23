@@ -53,3 +53,4 @@ Rivals and police in races, time of day, traffic, driving line and braking aid, 
 upgrades and suspension, interior and driver's clothes, friends, party codes, official races and other players' cars, photo mode and replays.
 A city, car body or part that has not been imported is marked or left out. Parts change the look only. Weather in a race changes the
 weather subsystem; rain is not drawn. Races and credits stay on this computer.
+A race driven alone pays experience only, no credits; as there are no rivals yet, new cars come with the level.

@@ -806,7 +806,7 @@ void UOpenGridMenuSubsystem::HandleRaceFinished(FName RacerId, int32 FinalPositi
             Result.rows.push_back({OpenGridMenu::FromUnreal(R.DisplayName), R.FinishTimeSec, R.BestLapTimeSec, R.bFinished, bMe});
         }
         Result.xp = Race->ComputeRaceReward(OpenGridMenu::PlayerId, false, Off, !Help.automatic, false).TotalXp;
-        Result.credits = Result.xp * 16;            // web/src/career.ts: what a race without other players pays
+        Result.credits = Result.rows.size() > 1 ? Result.xp * 16 : 0;      // web/src/career.ts; alone on the road: experience only
         StopRace();
         bInGame = false;
         Ui->results(Result);

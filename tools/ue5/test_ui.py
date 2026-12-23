@@ -70,6 +70,16 @@ check("back leads from the cities to the first screen", m.screen == "home", m.sc
 m.ingame(True, False); m.open("pause"); m.settle(); said(m); m.press("back"); m.settle()
 check("back in the pause goes on driving", "resume" in said(m))
 
+saves = []
+for rows in ([{"name": "A", "you": True}], [{"name": "A", "you": True}, {"name": "B"}]):
+    m = ui_core.Menu(preview_ui.measure, saved={"credits": 1000, "xp": 100})
+    m.open("home"); m.settle()
+    m.send("results", {"seconds": 90.0, "xp": 50, "credits": 800, "rows": rows}); m.settle()
+    saves.append((m.saved().get("credits"), m.saved().get("xp"), any("Cr" in d["t"] for d in m.frame()["list"] if d["op"] == 2 and "XP" in d["t"])))
+check("a race driven alone pays experience and no credits, and says no credits", saves[0] == (1000, 150, False), saves)
+check("a race against others pays both", saves[1] == (1800, 150, True), saves)
+
+m = ui_core.Menu(preview_ui.measure)
 m.open("home"); m.frame()
 for size in ((1280, 720), (1024, 768), (3440, 1440), (640, 360)):
     m.size = size
