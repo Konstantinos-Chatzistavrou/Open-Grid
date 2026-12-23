@@ -177,6 +177,38 @@ def build_city_level(repo_root: str, city_id: str) -> bool:
         )
         prop_count += len(group["instances"])
 
+    # 3c. Buildings: one wall mesh per tile, one instanced mesh per tile and piece (tile by tile, so far ones can be culled)
+    wall_count = piece_count = 0
+    facades = pcg.get("facades") or {}
+    for tile, wall_path in sorted((facades.get("walls") or {}).items()):
+        place = _load_json(os.path.join(facades["folder"], f"place_{tile}.json"))
+        wall_mesh = unreal.EditorAssetLibrary.load_asset(wall_path or "")
+        if not place or not wall_mesh:
+            continue
+        origin = unreal.Vector(*place["origin"])
+        walls = _spawn(unreal.StaticMeshActor, origin, label=f"OG_Walls_{tile}")
+        if not walls:
+            continue
+        walls.static_mesh_component.set_static_mesh(wall_mesh)
+        wall_count += 1
+        holder = _spawn(unreal.Actor, origin, label=f"OG_Facades_{tile}")
+        for name, rows in place["pieces"].items():
+            mesh = unreal.EditorAssetLibrary.load_asset(facades["meshes"].get(name) or "") if name in facades["meshes"] else None
+            if not mesh or not holder:
+                continue
+            comp = holder.add_component_by_class(unreal.HierarchicalInstancedStaticMeshComponent, False, unreal.Transform(), False)
+            comp.set_static_mesh(mesh)
+            comp.set_editor_property("num_custom_data_floats", 4)          # 0 = variation, 1..3 = colour of the wall
+            comp.add_instances(
+                [unreal.Transform(origin + unreal.Vector(r[0], r[1], r[2]), unreal.Rotator(roll=0.0, pitch=0.0, yaw=r[3]), unreal.Vector(r[4], r[5], r[6])) for r in rows],
+                False,
+                True,
+            )
+            for i, r in enumerate(rows):
+                for k in range(4):
+                    comp.set_custom_data_value(i, k, float(r[7 + k]), False)
+            piece_count += len(rows)
+
     # 4. PlayerStart at exact exported spawnUe coordinates
     spawn_ue = pcg.get("spawnUe") or {}
     sx = float(spawn_ue.get("x_cm", 0.0))
@@ -187,7 +219,7 @@ def build_city_level(repo_root: str, city_id: str) -> bool:
 
     level_sub.save_current_level()
     _log(
-        f"Built & saved {level_path} | Route points={len(samples)} | StreetLamps={lamp_count} | Props={prop_count} | "
+        f"Built & saved {level_path} | Route points={len(samples)} | StreetLamps={lamp_count} | Props={prop_count} | WallTiles={wall_count} | FacadePieces={piece_count} | "
         f"PlayerStart=({sx:.0f}, {sy:.0f}, {sz:.0f}) cm"
     )
     return True

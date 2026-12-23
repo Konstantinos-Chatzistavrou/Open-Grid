@@ -307,6 +307,79 @@ def _import_state(did_import: bool, asset_path: str) -> str:
     return "exists" if _asset_exists(asset_path) else "MISSING: import failed"
 
 
+def _facade_master(name: str, per_instance: bool) -> Optional[str]:
+    """Wall colour of a building: the vertex colour on the walls, the instance's custom data 1..3 on the pieces that stand on them."""
+
+    def build(mat: Any) -> None:
+        mel = unreal.MaterialEditingLibrary
+        if per_instance:
+            col = mel.create_material_expression(mat, unreal.MaterialExpressionPerInstanceCustomData3Vector, -420, -120)
+            _set_prop_any(col, ("data_index",), 1)
+            _set_prop_any(col, ("const_default_value",), unreal.LinearColor(0.5, 0.45, 0.38, 1.0))
+            mat.set_editor_property("used_with_instanced_static_meshes", True)
+        else:
+            col = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -420, -120)
+        mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        rough = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, 80)
+        rough.set_editor_property("parameter_name", "Roughness")
+        rough.set_editor_property("default_value", 0.82)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    return _create_master_material(f"{CONTENT_ROOT}/Materials", name, build, False)
+
+
+def _set_slot_materials(mesh_path: str, slots: Tuple[str, ...], mat_path: Optional[str]) -> None:
+    """Give the named material slots of a static mesh the material; Interchange keeps the glTF names, sometimes with a prefix."""
+    mesh = unreal.EditorAssetLibrary.load_asset(mesh_path)
+    mat = unreal.EditorAssetLibrary.load_asset(mat_path) if mat_path else None
+    if not mesh or not mat:
+        return
+    for i, sm in enumerate(mesh.get_editor_property("static_materials")):
+        slot = str(sm.get_editor_property("material_slot_name")).lower()
+        if any(slot == s or slot.endswith("_" + s) for s in slots):
+            mesh.set_material(i, mat)
+    unreal.EditorAssetLibrary.save_asset(mesh_path)
+
+
+def _import_city_facades(cities_root: str, city_id: str, force_reimport: bool) -> Optional[Dict[str, Any]]:
+    """Buildings (tools/ue5/export_facades_for_ue.mjs): walls with real openings, the pieces on them, the furnished rooms behind."""
+    folder = os.path.join(cities_root, city_id, "facades")
+    index_path = os.path.join(folder, "index.json")
+    if not os.path.isfile(index_path):
+        return None
+    with open(index_path, "r", encoding="utf-8") as f:
+        index = json.load(f)
+    with open(os.path.join(folder, "pieces.json"), "r", encoding="utf-8") as f:
+        need = json.load(f)
+    wall_mat, piece_mat = _facade_master("M_OG_Facade_Wall", False), _facade_master("M_OG_Facade_Piece", True)
+    dest = f"{CITIES_CONTENT_ROOT}/{city_id}/Facades"
+    walls: Dict[str, str] = {}
+    meshes: Dict[str, str] = {}
+    missing: List[str] = []
+    for tile in index["tiles"]:
+        src = os.path.join(folder, f"walls_{tile}.glb")
+        did, walls[tile] = _import_glb_mesh(src, f"{dest}/Walls", f"walls_{tile}", enable_nanite=True, force_reimport=force_reimport)
+        if did:
+            _set_slot_materials(walls[tile], ("wall", "monument", "roof"), wall_mat)
+    for name in need["pieces"]:
+        src = os.path.join(folder, f"{name}.glb")
+        if not os.path.isfile(src):
+            missing.append(name)
+            continue
+        did, meshes[name] = _import_glb_mesh(src, f"{dest}/Pieces", name, enable_nanite=True, force_reimport=force_reimport)
+        if did:
+            _set_slot_materials(meshes[name], ("wall",), piece_mat)
+    for kind in need["rooms"]:
+        src = os.path.join(cities_root, "_shared", "rooms", f"{kind}.glb")
+        if not os.path.isfile(src):
+            missing.append(f"room_{kind}")
+            continue
+        _, meshes[f"room_{kind}"] = _import_glb_mesh(src, f"{CITIES_CONTENT_ROOT}/_shared/Rooms", f"room_{kind}", enable_nanite=True, force_reimport=force_reimport)
+    if missing:
+        _warn(f"  [{city_id}] {len(missing)} facade meshes are not built yet ({', '.join(missing[:4])} ...): run facade_kit.py -- ue {city_id} and shop_rooms.py -- ue")
+    return {"folder": folder, "walls": walls, "meshes": meshes}
+
+
 def _import_glb_mesh(
     source_file: str,
     dest_path: str,
@@ -1338,6 +1411,7 @@ def step_import_cities(
                     os.path.join(furniture_dir, fname), f"{CITIES_CONTENT_ROOT}/{city_id}/Furniture", shape, enable_nanite=True, force_reimport=force_reimport
                 )
         props_json = os.path.join(city_dir, files.get("pcg_props_json", "pcg_props.json"))
+        facades = _import_city_facades(cities_root, city_id, force_reimport)
 
         # Count spline/landmark records for clear diagnostic logging
         road_count = 0
@@ -1375,6 +1449,7 @@ def step_import_cities(
                 "landmarksJson": landmarks_json if os.path.isfile(landmarks_json) else None,
                 "propsJson": props_json if os.path.isfile(props_json) else None,
                 "furniture": furniture_assets,
+                "facades": facades,
                 "roadSplineCount": road_count,
                 "landmarkCount": landmark_count,
                 "spawnUe": spawn,
