@@ -51,13 +51,13 @@
       "sha256": "352c491d68bb094480d0aa350edc614e6bdbad1a7485e18de0e65dd52eb04e78"
     },
     {
-      "path": "/home/kochas23/Downloads/Racing Game/data/validation/.cache/epa-2015.csv",
+      "path": "data/validation/.cache/epa-2015.csv",
       "url": "https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy",
       "licence": "public domain (US Government, 17 USC 105)",
       "sha256": "4c574e42dead48c03688454228ded4418f321402e606b54aada5f8180086f8b3"
     },
     {
-      "path": "/home/kochas23/Downloads/Racing Game/data/validation/.cache/epa-2016.csv",
+      "path": "data/validation/.cache/epa-2016.csv",
       "url": "https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy",
       "licence": "public domain (US Government, 17 USC 105)",
       "sha256": "fcce2c57fb4a520c152b12e4627c86a3cf99bda8edb7bc1f68cb36ee053abce1"

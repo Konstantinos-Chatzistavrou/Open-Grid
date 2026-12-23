@@ -8,7 +8,7 @@
 //      verifies Undercut, Overcut, Rain-Crossover exact-lap pit call, and Fuel-Save Lift-and-Coast!
 //   4. Adaptive Player-Habit Profiler & Nemesis Counter-Tactics (PlayerHabitProfiler + AIDriver):
 //      verifies rival bosses dynamically defend earlier against serial divebombers and widen clearance!
-//   5. UE 5.8 + WASM Parity Verification (OpenGridApexAiSubsystem.h/.cpp + web/wasm/bridge.cpp exports)
+//   5. WebAssembly exports (core/wasm/bridge.cpp)
 #include "validation_harness.hpp"
 
 #include "rs/ai.hpp"
@@ -219,18 +219,13 @@ RS_VAL_TEST(validation_p26_apex_steward_strategy) {
               plan.side_clearance_bonus_m > 0.20 && plan.wet_push_bonus > 0.01);
     }
 
-    // --- 5. UE 5.8 & WASM Cross-Platform Wiring Parity ---
+    // --- 5. WebAssembly exports ---
     {
         const std::filesystem::path root = std::filesystem::path(RS_DATA_DIR).parent_path();
-        const bool ue_h = std::filesystem::exists(root / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Public/OpenGridApexAiSubsystem.h");
-        const bool ue_cpp = std::filesystem::exists(root / "ue5_plugin/OpenGridPhysics/Source/OpenGridPhysics/Private/OpenGridApexAiSubsystem.cpp");
-        const bool wasm_ok = file_contains((root / "web/wasm/bridge.cpp").string(), "rs_apex_ai_infer") &&
-                             file_contains((root / "web/wasm/bridge.cpp").string(), "rs_steward_eval_contact") &&
-                             file_contains((root / "web/wasm/bridge.cpp").string(), "rs_strategy_eval");
-        const bool web_brains = std::filesystem::exists(root / "web/public/assets/ai/apex_street.json") &&
-                                std::filesystem::exists(root / "web/public/assets/ai/apex_gt3.json");
-        check("UE 5.8 UOpenGridApexAiSubsystem, Web WASM exports, and shipped Web ApexAi brains are all wired",
-              ue_h && ue_cpp && wasm_ok && web_brains);
+        const bool wasm_ok = file_contains((root / "core/wasm/bridge.cpp").string(), "rs_apex_ai_infer") &&
+                             file_contains((root / "core/wasm/bridge.cpp").string(), "rs_steward_eval_contact") &&
+                             file_contains((root / "core/wasm/bridge.cpp").string(), "rs_strategy_eval");
+        check("the WebAssembly bridge exports the driver AI, the steward and the pit strategy", wasm_ok);
     }
 }
 

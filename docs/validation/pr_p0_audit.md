@@ -8,7 +8,7 @@ This document records the `PR-P0` audit of `core/` against the Open-Grid V3/V4/V
 
 | Guardrail | Implementation | Baseline Measurement |
 | :--- | :--- | :--- |
-| **FMA contraction lock** | Added `-ffp-contract=off` (GCC/Clang/Emscripten) and `/fp:precise` (MSVC) in `core/CMakeLists.txt` and `web/wasm/build.sh`. | Verified cleanly with zero warnings under `-Wall -Wextra -Wpedantic -Wshadow`. |
+| **FMA contraction lock** | Added `-ffp-contract=off` (GCC/Clang/Emscripten) and `/fp:precise` (MSVC) in `core/CMakeLists.txt` and `core/wasm/build.sh`. | Verified cleanly with zero warnings under `-Wall -Wextra -Wpedantic -Wshadow`. |
 | **Deterministic hot-loop math** | Added `core/include/rs/det_math.hpp` (`rs::det::sin/cos/tan/atan/atan2/asin/exp/tanh`) using 3-part exact hexfloat Cody-Waite range reduction and Horner polynomials; replaced 124 hot-loop `std::` calls across `tire.cpp`, `vehicle.cpp`, `drivetrain.cpp`, `pinnacle.cpp`, and `math.hpp`. | Max error vs `libm`: `sin/cos = 1.11e-16`, `atan/tanh/exp = 2.22e-16`, `asin/atan2 = 4.44e-16`, `tan = 1.78e-15`. |
 | **Bit-exact 8-car 400 Hz repeatability** | `rs_validation validation_determinism` runs 8 distinct vehicles at 400 Hz (`dt = 0.0025 s`) twice and checks 64-bit IEEE-754 FNV-1a state hashes. | Default: `0x5d98b2f04182d700` (exact match). Full game models: `0x28ce15d95f06913a` (exact match). |
 | **Zero hot-loop heap allocations** | `rs_validation validation_zero_alloc` instruments global `operator new`/`new[]` across 8 active vehicles x 400 ticks (3,200 vehicle ticks). | **0 allocations** in both default (`206.2 us/tick`, `25.8 us/car/tick`) and full game-models (`207.5 us/tick`, `25.9 us/car/tick`) modes. |

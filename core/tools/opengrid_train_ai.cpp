@@ -11,7 +11,7 @@
 //     real rs::Vehicle physics, maximizing:
 //       R = +progress_m + 0.25 * avg_speed_ms - 8.0 * offtrack_sec - 40.0 * impact_count - 0.15 * steer_jerk
 //     Exports the trained weights to data/ai/neural_driver.json and copies to
-//     web/public/assets/ai/neural_driver.json.
+//     core/build/ai/neural_driver.json.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -535,12 +535,12 @@ int main(int argc, char** argv) {
         const auto t_start_all = std::chrono::steady_clock::now();
 
         std::string data_dir = "data";
-        std::string web_out_path = "web/public/assets/ai/neural_driver.json";
+        std::string web_out_path = "core/build/ai/neural_driver.json";
         if (argc > 1) data_dir = argv[1];
         if (!std::filesystem::exists(data_dir + "/cars/vela_gt.json") &&
             std::filesystem::exists("../data/cars/vela_gt.json")) {
             data_dir = "../data";
-            web_out_path = "../web/public/assets/ai/neural_driver.json";
+            web_out_path = "../core/build/ai/neural_driver.json";
         }
 
         const unsigned hw_threads = std::max(1u, std::thread::hardware_concurrency());
@@ -813,7 +813,7 @@ int main(int argc, char** argv) {
         final_w.meta.rl_fitness = verified.fitness;
         final_policy.set_weights(final_w);
 
-        // Save weights to data/ai/neural_driver.json AND copy to web/public/assets/ai/neural_driver.json
+        // Save weights to data/ai/neural_driver.json AND copy to core/build/ai/neural_driver.json
         const std::filesystem::path data_out = std::filesystem::path(data_dir) / "ai" / "neural_driver.json";
         std::filesystem::create_directories(data_out.parent_path());
         if (!final_policy.save_file(data_out.string())) {

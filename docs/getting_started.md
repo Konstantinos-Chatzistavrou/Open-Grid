@@ -24,7 +24,7 @@ core/build/rs_tirfit tyre_data.csv --template data/tires/hmmwv_pac2002.tir --out
 ```
 
 `--notice` writes the template's licence text into the file: the Chrono tyres are BSD-3 and their `.tir` files carry no notice themselves. **No install at all:** the same fit runs in the browser at `/lab/` of the game's web build
-(`web/public/lab/`, the solver compiled to WebAssembly; `?demo=1&autofit=1` opens it with synthetic data already fitted).
+(https://open-grid.racing/lab/index.html, the solver compiled to WebAssembly; `?demo=1&autofit=1` opens it with synthetic data already fitted).
 
 Read the report: rms error per stage, coefficients on a bound, coefficients the data barely determines, and what the data did not cover (those coefficients keep the template's values). Details and limits: `docs/own_tyre_data.md`.
 

@@ -54,7 +54,7 @@ struct CarWorld {
 
     CarWorld(const rs::CarConfig& c, int rate_hz) : cfg(c), dt(1.0 / rate_hz) {
         vehicle = std::make_unique<rs::Vehicle>(cfg);
-        // the web build's feature set (web/wasm/bridge.cpp rs_create)
+        // the web build's feature set (core/wasm/bridge.cpp rs_create)
         vehicle->unsprung_dynamics_enabled = true;
         vehicle->tire_zones_enabled = true;
         vehicle->aero_wake().yaw_aero_enabled = true;

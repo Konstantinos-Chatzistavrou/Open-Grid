@@ -6,7 +6,7 @@ This repository holds two kinds of work, under two licences.
 |---|---|---|
 | **Software**: all source code, shaders, build and processing scripts, HTML / CSS, configuration, JSON schemas | **Apache License 2.0** (SPDX `Apache-2.0`) | [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) |
 | **The conformance suite and tyre-validation material**: `conformance/README.md`, `conformance/SPEC.md`, `docs/verify.md`, `docs/paper/conformance_method.md`, `registry/README.md` and the registry's `entry.json` metadata (every tyre file keeps the licence its entry states), `data/validation/mf62/` (the case list and the two synthetic tyres; the recorded MFeval output in `golden/` keeps MFeval's BSD notice and we add no restriction) | **Creative Commons Attribution 4.0 International** (SPDX `CC-BY-4.0`): commercial use allowed, credit required | [`LICENSES/CC-BY-4.0.txt`](LICENSES/CC-BY-4.0.txt), https://creativecommons.org/licenses/by/4.0/ |
-| **Everything else we made**: 3D models, textures, materials, car and track data, rival / prop data, documentation, images, text | **Creative Commons Attribution-NonCommercial 4.0 International** (SPDX `CC-BY-NC-4.0`) | [`LICENSES/CC-BY-NC-4.0.txt`](LICENSES/CC-BY-NC-4.0.txt), https://creativecommons.org/licenses/by-nc/4.0/ |
+| **Everything else we made**: car and track data, documentation, text | **Creative Commons Attribution-NonCommercial 4.0 International** (SPDX `CC-BY-NC-4.0`) | [`LICENSES/CC-BY-NC-4.0.txt`](LICENSES/CC-BY-NC-4.0.txt), https://creativecommons.org/licenses/by-nc/4.0/ |
 
 Copyright © 2026 Konstantinos Chatzistavrou and the Open Grid contributors. The names "Open Grid" / "OpenGrid", the logo and the "OpenGrid Conformant" mark are not licensed by any of the above: [`TRADEMARKS.md`](TRADEMARKS.md).
 
@@ -29,18 +29,11 @@ these files.
 ## Which files are which
 
 **Apache-2.0 (software)**
-- `core/` (C++ physics), `web/src/`, `web/wasm/`, `web/tools/`, `web/index.html`, `web/*.json`, `web/*.ts`
-- `cloud/` (online service), `server/`, `tools/`, `assets_source/scripts/`, `godot_ext/` (our code; `godot-cpp` keeps its MIT licence),
-  `game/` scripts and scenes, `archive/` code
-- `data/schema/`, `vercel.json`, `.gitignore`
+- `core/`, `packages/` (files marked CC0 stay CC0), `tools/`, `conformance/*.mjs`, `data/schema/`, `.github/`
 
-**CC BY-NC 4.0 (assets, data, documentation)**
-- `web/public/assets/cars/`, `web/public/assets/city/`, `web/public/assets/garage/`, `assets_source/models/`,
-  `assets_source/textures/`, `assets_source/cars/` (the car build settings)
-- `data/cars/`, `data/tracks/city.json`, `data/tracks/city_route.json`, `data/rivals.json`, `data/city_props.json`,
-  `web/public/data/`
-- `docs/`, `README.md`, `CREDITS.md`, `PLAN.md`, `PORTING.md`, this file
-- the "Open Grid" logo and title artwork (as artwork only: see **Name and logo** below)
+**CC BY-NC 4.0 (data, documentation)**
+- `data/cars/`, `data/ai/`, `data/tracks/city_route.json`, `data/tracks_3d/`, `data/rivals.json`
+- `docs/` (except the CC BY 4.0 files named above), `README.md`, `CREDITS.md`, this file
 
 **Third-party material keeps its own licence** (details and attributions in [`CREDITS.md`](CREDITS.md)):
 - **Physics reference data**: `data/powertrain/` (Project Chrono BSD-3; EPA final drives public domain) and
@@ -50,15 +43,7 @@ these files.
 - **Validation track geometry**: `data/validation/racetrack-database/` and `data/validation/tracks-extra/` are TUMFTM/racetrack-database under
   **LGPL-3.0** (licence text in that folder). It is third-party data, not covered by either licence above; keep its
   notice with it and do not present it as CC BY-NC 4.0 or as Apache-2.0.
-- **Map data**: `web/public/assets/nyc/`, `web/public/assets/cities/`, `data/tracks/{nyc,london,paris,tokyo,losangeles}_route.json`
-  are built from OpenStreetMap, © OpenStreetMap contributors, **Open Database Licence 1.0** (ODbL: the derived database
-  stays ODbL, the attribution "© OpenStreetMap contributors" must be shown), plus NYC Open Data (public domain) for New York.
-- **Car models adapted from CC BY 4.0 originals** (Vela GT, K-Concept, Kestrel GT, Harrier GT, Hayate, Basilisk V12,
-  Strix GT7): our changes are CC BY-NC 4.0; the original authors' credit lines in `CREDITS.md` must be kept, and the
-  unmodified originals remain available from their authors under CC BY 4.0.
-- **City and garage models and textures adapted from CC0 originals** (Poly Haven, ambientCG): our processed versions are
-  CC BY-NC 4.0; the originals remain CC0 at their sources.
-- **Fonts** (Archivo, Barlow, Roboto): SIL Open Font License 1.1 (`web/public/fonts/LICENSE-*-OFL.txt`).
+- **Map data**: `data/tracks/nyc_route.json` is built from OpenStreetMap, © OpenStreetMap contributors, **Open Database Licence 1.0**.
 - **Project Chrono vehicle data** (`data/reference/chrono-vehicles/`, 546 verbatim files: the numeric JSON and `.tir` of its `data/vehicle`):
   **BSD-3-Clause** (`LICENSE-projectchrono.txt`). Meshes, textures and the OpenCRG roads are not imported (docs/chrono-data.md).
 - **Fitted tyre file** `data/tires/audi_245_40R18_pac2002.tir`: Project Chrono, **BSD-3-Clause**
@@ -72,8 +57,7 @@ these files.
 - **`core/src/mf62.cpp` / `core/include/rs/mf62.hpp`** (our MF 5.2 / 6.1 / 6.2 evaluator) are Apache-2.0 code **written against MFeval's source**, so MFeval's BSD notice applies to them as well (below). Its
   first cross-reference, MFeval.jl (**MIT**, Copyright (c) 2026 MFeval.jl contributors, https://github.com/matheusft/MFeval_julia), asks to be cited as "MFeval.jl - High-Performance Pacejka Magic Formula Tyre
   Model Implementation": done here and in `CREDITS.md`.
-- **Basis Universal transcoder**, `web/public/libs/basis/`: Apache-2.0.
-- Libraries loaded at run time (three.js MIT, Rapier Apache-2.0, meshoptimizer MIT, PeerJS MIT) keep their licences.
+- `core/third_party/`: engine-sim and its libraries, and JSON for Modern C++, all **MIT** (notices in their folders).
 
 ## Name and logo
 
@@ -100,6 +84,8 @@ You cannot, without written permission:
 Pick your own name and your own logo; the code is yours to build on.
 
 ## History
+
+Until December 2026 this repository also held the game: models, textures, cities, sounds, website and online service. They were removed from the current version. Copies of older versions keep the licences those versions came with.
 
 Until 2026-11-16 the code was AGPL-3.0-or-later; from this version on it is Apache-2.0. The assets, data and docs have
 been CC BY-NC 4.0 throughout.

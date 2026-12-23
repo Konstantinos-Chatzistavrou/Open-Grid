@@ -293,58 +293,46 @@ def verify_external_zenodo_and_lgpl_isolation() -> None:
     else:
         fail("Zenodo External Datasets (CC BY 4.0)", "missing both MANIFEST.json and fetch-data.mjs")
 
-    # Verify LGPL-3.0 TUMFTM tracks exist for validation AND are NEVER staged by tools/ue5/stage_ue5_data.mjs
+    # LGPL-3.0 TUMFTM tracks: used for validation only
     tracks = list((ROOT / "data/validation/racetrack-database").glob("*.csv")) + list((ROOT / "data/validation/tracks-extra").glob("*.csv"))
-    stage_txt = (ROOT / "tools/ue5/stage_ue5_data.mjs").read_text(encoding="utf-8")
-    if "'validation'" in stage_txt or '"validation"' in stage_txt or "'reference'" in stage_txt or '"reference"' in stage_txt:
-        # Ensure they only appear in comments, not RUNTIME_PATHS array
-        m_block = stage_txt.split("const RUNTIME_PATHS")[1].split("];")[0] if "const RUNTIME_PATHS" in stage_txt else ""
-        if "validation" in m_block or "reference" in m_block:
-            fail("LGPL-3.0 Track Isolation (UE 5.8)", "validation/ or reference/ leaked into RUNTIME_PATHS!")
-            return
     if len(tracks) < 5:
         fail("TUMFTM Racetrack Database", f"only {len(tracks)} track CSVs found")
     else:
-        ok("TUMFTM Racetrack DB (Validation-Only)", f"{len(tracks)} circuit CSVs; strictly excluded from UE5 staging", "LGPL-3.0 (val-only)", len(tracks))
+        ok("TUMFTM Racetrack DB (Validation-Only)", f"{len(tracks)} circuit CSVs; validation only", "LGPL-3.0 (val-only)", len(tracks))
 
     # Verify PR-P20 external validation-only benchmarks (DrivAerML, Loughborough WT, NREL/Argonne D3, Stanford/VeMo)
-    # and confirm data/validation/ is NEVER inside tools/ue5/stage_ue5_data.mjs ALLOWLIST.
     ext_dir = ROOT / "data/validation/external_benchmarks"
-    allow_block = stage_txt.split("const ALLOWLIST")[1].split("];")[0] if "const ALLOWLIST" in stage_txt else ""
-    if "validation" in allow_block or "reference" in allow_block:
-        fail("UE 5.8 Staging Allowlist Isolation", "validation/ or reference/ leaked into ALLOWLIST!")
+    ml_p = ext_dir / "drivaerml_500_aero.json"
+    lb_p = ext_dir / "loughborough_drivaer_wind_tunnel.json"
+    nf_p = ext_dir / "nrel_fastsim_dyno_powertrains.json"
+    hs_p = ext_dir / "highspeed_telemetry_manifest.json"
+    if not all(p.exists() for p in (ml_p, lb_p, nf_p, hs_p)):
+        fail("PR-P20 External Validation Benchmarks", "missing one or more benchmark JSONs in data/validation/external_benchmarks/")
     else:
-        ml_p = ext_dir / "drivaerml_500_aero.json"
-        lb_p = ext_dir / "loughborough_drivaer_wind_tunnel.json"
-        nf_p = ext_dir / "nrel_fastsim_dyno_powertrains.json"
-        hs_p = ext_dir / "highspeed_telemetry_manifest.json"
-        if not all(p.exists() for p in (ml_p, lb_p, nf_p, hs_p)):
-            fail("PR-P20 External Validation Benchmarks", "missing one or more benchmark JSONs in data/validation/external_benchmarks/")
-        else:
-            ml_n = json.loads(ml_p.read_text(encoding="utf-8")).get("count", 0)
-            lb_n = json.loads(lb_p.read_text(encoding="utf-8")).get("total_runs", 0)
-            nf_n = json.loads(nf_p.read_text(encoding="utf-8")).get("count", 0)
-            ok("DrivAerML 484 RANS-LES CFD Aero", f"{ml_n} CFD runs; strictly excluded from UE5 staging", "CC BY-SA 4.0 (val-only)", ml_n)
-            ok("Loughborough DrivAer Wind Tunnel", f"{lb_n} 25%-scale balance runs; strictly excluded from UE5 staging", "CC BY-NC 4.0 (val-only)", lb_n)
-            ok("US DOE NREL FASTSim / Argonne D3", f"{nf_n} ICE & EV dyno efficiency models", "Apache-2.0", nf_n)
-            ok("Stanford Corvette GS + VeMo Telemetry", "PBIR 1.14g track trace + 250 km/h VeMo data-only extract; excluded from UE5", "Validation-only (data only)", 2)
+        ml_n = json.loads(ml_p.read_text(encoding="utf-8")).get("count", 0)
+        lb_n = json.loads(lb_p.read_text(encoding="utf-8")).get("total_runs", 0)
+        nf_n = json.loads(nf_p.read_text(encoding="utf-8")).get("count", 0)
+        ok("DrivAerML 484 RANS-LES CFD Aero", f"{ml_n} CFD runs; validation only", "CC BY-SA 4.0 (val-only)", ml_n)
+        ok("Loughborough DrivAer Wind Tunnel", f"{lb_n} 25%-scale balance runs; validation only", "CC BY-NC 4.0 (val-only)", lb_n)
+        ok("US DOE NREL FASTSim / Argonne D3", f"{nf_n} ICE & EV dyno efficiency models", "Apache-2.0", nf_n)
+        ok("Stanford Corvette GS + VeMo Telemetry", "PBIR 1.14g track trace + 250 km/h VeMo data-only extract; validation only", "Validation-only (data only)", 2)
 
-        # PR-P21 benchmarks: Zenodo 17232645, TUM CommonRoad 3.0.2, TUMFTM TAM, ETH AMZ Correvit optical sideslip
-        z8608_p = ext_dir / "zenodo_17232645_iso8608_suspension.json"
-        cr_p = ext_dir / "commonroad_tum_vehicles.json"
-        tam_p = ext_dir / "tumftm_tam_racecar.json"
-        amz_p = ext_dir / "amz_correvit_optical_sideslip.json"
-        if not all(p.exists() for p in (z8608_p, cr_p, tam_p, amz_p)):
-            fail("PR-P21 Experimental Suspension/K&C/Correvit Benchmarks", "missing one or more PR-P21 JSONs in data/validation/external_benchmarks/")
-        else:
-            z_cls = len(json.loads(z8608_p.read_text(encoding="utf-8")).get("classes", {}))
-            cr_n = json.loads(cr_p.read_text(encoding="utf-8")).get("count", 0)
-            tam_n = json.loads(tam_p.read_text(encoding="utf-8")).get("count", 0)
-            amz_rows = json.loads(amz_p.read_text(encoding="utf-8")).get("exported_20hz_rows", 0)
-            ok("Zenodo 17232645 ISO 8608 Suspension", f"{z_cls} ISO classes (A-E) + 200 m profiles; excluded from UE5", "CC BY 4.0", z_cls)
-            ok("TUM CommonRoad Vehicle Models 3.0.2", f"{cr_n} multi-body road cars (Escort, BMW 320i, Vanagon)", "BSD-3-Clause", cr_n)
-            ok("TUMFTM TAM__long_acc_control", f"{tam_n} Indy Autonomous / A2RL racecar configs", "Apache-2.0", tam_n)
-            ok("ETH AMZ Kistler Correvit Optical Beta", f"{amz_rows} 20 Hz optical sideslip + IMU rows (data only); excluded from UE5", "Validation-only (data only)", amz_rows)
+    # PR-P21 benchmarks: Zenodo 17232645, TUM CommonRoad 3.0.2, TUMFTM TAM, ETH AMZ Correvit optical sideslip
+    z8608_p = ext_dir / "zenodo_17232645_iso8608_suspension.json"
+    cr_p = ext_dir / "commonroad_tum_vehicles.json"
+    tam_p = ext_dir / "tumftm_tam_racecar.json"
+    amz_p = ext_dir / "amz_correvit_optical_sideslip.json"
+    if not all(p.exists() for p in (z8608_p, cr_p, tam_p, amz_p)):
+        fail("PR-P21 Experimental Suspension/K&C/Correvit Benchmarks", "missing one or more PR-P21 JSONs in data/validation/external_benchmarks/")
+    else:
+        z_cls = len(json.loads(z8608_p.read_text(encoding="utf-8")).get("classes", {}))
+        cr_n = json.loads(cr_p.read_text(encoding="utf-8")).get("count", 0)
+        tam_n = json.loads(tam_p.read_text(encoding="utf-8")).get("count", 0)
+        amz_rows = json.loads(amz_p.read_text(encoding="utf-8")).get("exported_20hz_rows", 0)
+        ok("Zenodo 17232645 ISO 8608 Suspension", f"{z_cls} ISO classes (A-E) + 200 m profiles; validation only", "CC BY 4.0", z_cls)
+        ok("TUM CommonRoad Vehicle Models 3.0.2", f"{cr_n} multi-body road cars (Escort, BMW 320i, Vanagon)", "BSD-3-Clause", cr_n)
+        ok("TUMFTM TAM__long_acc_control", f"{tam_n} Indy Autonomous / A2RL racecar configs", "Apache-2.0", tam_n)
+        ok("ETH AMZ Kistler Correvit Optical Beta", f"{amz_rows} 20 Hz optical sideslip + IMU rows (data only); validation only", "Validation-only (data only)", amz_rows)
 
     # GT3 lap references + NACA airfoils
     gt3_p = ROOT / "data/physics/gt3-lap-references.json"
@@ -378,7 +366,6 @@ def main() -> int:
         ("NHTSA / VRTC Inertia & CG Check", ["node", "tools/physics/inertia_reference.mjs"], "US Gov Public Domain", True),
         ("Zenodo 7A-FE Engine Curve Check", ["node", "tools/physics/torque_reference.mjs"], "CC BY 4.0", True),
         ("25-Car Mod Anti-Cheat Validator", ["node", "tools/validate_mod.mjs", "--dir", "data/cars"], "Open-Grid CC BY-NC", True),
-        ("Repository Asset License Ledgers", ["node", "tools/assets/check_licences.mjs"], "CC0 / CC BY / CC BY-NC", False),
     ]
     for name, cmd, lic, win_ok in node_checks:
         if os.name == "nt" and not win_ok:

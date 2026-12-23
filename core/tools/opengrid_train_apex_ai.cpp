@@ -2,7 +2,7 @@
 // Pure C++20, zero Python/PyTorch dependencies. Runs directly inside 400 Hz rs::Simulation:
 //   Phase 1: Curriculum Behavior Cloning (dry solo + wet rain + 3-car overtaking pack) with exact L/R mirror symmetry
 //   Phase 2: Multi-threaded Antithetic Evolution Strategies (OpenAI ES) optimizing speed, track discipline & clean overtaking
-// Exports trained class brains to data/ai/apex_ai_<class>.json and web/public/assets/ai/apex_ai_<class>.json.
+// Exports trained class brains to data/ai/apex_ai_<class>.json and core/build/ai/apex_ai_<class>.json.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -329,7 +329,7 @@ void train_class_brain(const std::string& label,
 
 int main(int argc, char** argv) {
     const std::string data_dir = (argc > 1) ? argv[1] : "data";
-    const std::string web_dir = (argc > 2) ? argv[2] : "web/public/assets/ai";
+    const std::string web_dir = (argc > 2) ? argv[2] : "core/build/ai";
     const int gens = (argc > 3) ? std::max(1, std::atoi(argv[3])) : 6;
     const int pop = (argc > 4) ? std::max(4, std::atoi(argv[4])) : 12;
 

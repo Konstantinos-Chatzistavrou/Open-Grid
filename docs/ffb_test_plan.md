@@ -1,5 +1,7 @@
 # Force feedback: what is checked, and the session to run with a borrowed wheel
 
+Paths starting with `web/` belong to the browser game, which is no longer in this repository.
+
 Nobody on this project owns a steering wheel, so force feedback (FFB) has never run on hardware. Two layers are checked
 without one; the third needs a wheel in the hands.
 

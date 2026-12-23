@@ -73,7 +73,7 @@ RS_TEST(layer2_chrono_iso4138) {
 
 RS_TEST(layer2_chrono_iso4138_player_physics) {
     // Runs the exact ISO 4138 constant-radius circle against Project Chrono 10 with the full player physics
-    // stack switched ON (matching web/wasm/bridge.cpp and UE 5.8 OpenGridVehicleComponent::ApplyFeatureFlags).
+    // stack switched ON (matching core/wasm/bridge.cpp and UE 5.8 OpenGridVehicleComponent::ApplyFeatureFlags).
     std::ifstream f(test::data_path("reference/chrono-layer2/iso4138_circle.json"));
     if (!f) throw std::runtime_error("missing data file reference/chrono-layer2/iso4138_circle.json");
     const nlohmann::json ref = nlohmann::json::parse(f);

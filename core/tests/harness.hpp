@@ -43,7 +43,7 @@ inline void check(const char* what, bool ok) {
 inline std::string data_path(const std::string& rel) { return std::string(RS_DATA_DIR) + "/" + rel; }
 inline rs::CarConfig car() { return rs::load_car_config(data_path("cars/vela_gt.json")); }
 
-// The browser game (web/wasm/bridge.cpp rs_create) and the Unreal plugin (OpenGridVehicleComponent.cpp) switch these optional models on;
+// The browser game (core/wasm/bridge.cpp rs_create) and the Unreal plugin (OpenGridVehicleComponent.cpp) switch these optional models on;
 // the core's defaults leave most of them off, and so do the tests unless RS_GAME_MODELS=1 is set. Same list as bridge.cpp.
 inline void enable_game_models(rs::Vehicle& v) {
     // RS_GAME_MODELS_OFF=name,name leaves those out (to find which model a difference comes from): unsprung, zones, yaw_aero, flex,

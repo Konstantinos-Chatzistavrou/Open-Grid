@@ -1,7 +1,7 @@
 // Apache-2.0 — PR-P18 Published-Spec Mazda MX-5 ND2 (2019-2024 2.0L 181 hp 6MT) 3-Way Benchmark:
 //   Built strictly from published Mazda OEM specs + US EPA MY 2019-2024 Test Car List data
 //   (data/reference/mx5_nd_benchmark.json), evaluated with the FULL player physics stack ON
-//   (matching UE 5.8 OpenGridVehicleComponent & web/wasm/bridge.cpp) across the 3 core track tests:
+//   (matching UE 5.8 OpenGridVehicleComponent & core/wasm/bridge.cpp) across the 3 core track tests:
 //     1. Steady-state circle (300 ft skidpad + ISO 4138 K_us & body roll gradient)
 //     2. Quick steering input (ISO 7401 80 km/h step-steer yaw rise time & overshoot)
 //     3. Hard braking (60-0 mph full-pedal ABS stop)

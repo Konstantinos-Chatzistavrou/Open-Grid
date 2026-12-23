@@ -114,8 +114,8 @@ npm run bot-race          # the example bot, 3 laps
 npx serve .               # then open http://localhost:3000/examples/three-rapier/
 ```
 
-The `.wasm` is built from `core/` and `web/wasm/bridge.cpp` with `bash web/wasm/build.sh` (Emscripten); a prebuilt
-copy is committed in `web/src/physics/`, so you only need Emscripten if you change the C++.
+The `.wasm` is built from `core/` and `core/wasm/bridge.cpp` with `bash core/wasm/build.sh` (Emscripten); a prebuilt
+copy is committed in `core/wasm/`, so you only need Emscripten if you change the C++.
 
 ## Licences
 
