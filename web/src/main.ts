@@ -421,7 +421,14 @@ async function main() {
     const cr = document.getElementById('credits');
     if (cr) cr.innerHTML = cr.innerHTML.replace(/OpenStreetMap contributors<\/a> \(ODbL\)( &amp; NYC Open Data)?/, `OpenStreetMap contributors</a> (ODbL)${cityInfo.id === 'nyc' ? ' &amp; NYC Open Data' : ''}`);
   };
+  const updateHudMapBtn = () => {
+    const btn = document.getElementById('hud-map');
+    if (!btn) return;
+    btn.hidden = !useNyc || !!party;
+    btn.textContent = `Map · ${cityInfo.name}`;
+  };
   updateCreditsLine();
+  updateHudMapBtn();
   const [catalog, defaultCfg, initRoute] = await Promise.all([
     catalogP,
     fetchVisualCfg(DEFAULT_VISUAL),
@@ -909,6 +916,7 @@ async function main() {
     } else if (overlayOpen) {
       audio.muted = true;
     }
+    updateHudMapBtn();
     if ((!inDriving || overlayOpen) && input.touch) {
       input.touch.state.steer = 0;
       input.touch.state.throttle = 0;
@@ -1209,7 +1217,7 @@ async function main() {
     const id = cityInfo.id;
     try {
       const m = await fetch(cityInfo.base + 'map.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (!m || cityInfo.id !== id) return;
+      if (!m || cityInfo.id !== id || cityTraffic) return;
       const graph = new RoadGraph(m);
       const maxPeds = Math.max(TIERS.max.pedestrians, num('people', 0));
       if (maxPeds > 0) {
@@ -3198,6 +3206,11 @@ async function main() {
     if (state === 'race') { pausedFrom = state; setState('paused'); audio.muted = true; menu.show('pause'); }
     else if (state === 'paused') resume();
   };
+  document.getElementById('hud-map')?.addEventListener('click', () => {
+    if (!useNyc || party) return;
+    if (state === 'race') { pausedFrom = state; setState('paused'); audio.muted = true; menu.openCities('none'); }
+    else if (state === 'paused') menu.openCities('pause');
+  });
   document.getElementById('hud-pause')?.addEventListener('click', togglePause);
   input.onPause = togglePause;   // Start / Options / Menu on a pad, the mapped button on a wheel
   document.getElementById('hud-reset')?.addEventListener('click', () => input.onReset());
@@ -3268,7 +3281,12 @@ async function main() {
   async function switchCity(nextId: string) {
     if (citySwitching || !useNyc) return;
     const nextCity = CITIES.find((c) => c.id === nextId);
-    if (!nextCity || nextCity.id === cityInfo.id) return;
+    const wasInSession = state === 'paused' || state === 'race';
+    if (!nextCity) return;
+    if (nextCity.id === cityInfo.id) {
+      if (wasInSession) resume();
+      return;
+    }
     citySwitching = true;
     const wasInGarage = inGarage;
     try {
@@ -3280,6 +3298,7 @@ async function main() {
         setSignCity(cityInfo.id);
         setTreeCity(cityInfo.id);
         updateCreditsLine();
+        updateHudMapBtn();
         minimap.setLandmarks(cityInfo.landmarks);
         minimap.setTileBase(cityInfo.base);
         const newRoute = await fetch(cityInfo.route).then((r) => r.json());
@@ -3308,6 +3327,12 @@ async function main() {
       cops.breakOff();
       wagers.cancel();
       waypointBeacon.visible = false;
+      cityTraffic?.dispose(scene);
+      cityTraffic = null;
+      cityPeople?.dispose(scene);
+      cityPeople = null;
+      trafficLoading = false;
+      Object.assign(g.__game, { cityTraffic: null, cityPeople: null });
       obstacles?.dispose();
       obstacles = null;
       nyc?.dispose();
@@ -3325,6 +3350,7 @@ async function main() {
       setSignCity(cityInfo.id);
       setTreeCity(cityInfo.id);
       updateCreditsLine();
+      updateHudMapBtn();
       minimap.setLandmarks(cityInfo.landmarks);
       minimap.setTileBase(cityInfo.base);
 
@@ -3399,7 +3425,8 @@ async function main() {
         },
         sendNet: (msg) => party?.sendZoneScore(msg),
       });
-      zones.setVisible(false);
+      const showFreeNodes = wasInSession && sel.mode === 'free';
+      zones.setVisible(showFreeNodes);
       raceNodes = new RaceNodes(scene, cityInfo.id, route.samples, cityInfo.mandatoryCops, {
         onLaunchRace: (node) => {
           sel.laps = node.laps;
@@ -3408,7 +3435,8 @@ async function main() {
           void startSession('race');
         },
       });
-      raceNodes.setVisible(false);
+      raceNodes.setVisible(showFreeNodes);
+      telemetry.reset(sel.name, catalog.find((c) => c.id === sel.car)?.name ?? sel.car, cityInfo.name);
 
       // Index new road colliders and place the car cleanly on the new city's spawn
       pw.world.step();
@@ -3421,6 +3449,10 @@ async function main() {
       nextStreamer.endWarm();
 
       // Re-capture city environment reflection map without leaving fullscreen
+      if (kitSky) {
+        await kitSky.ensureCity(cityInfo.id);
+        kitSky.setTimeOfDay(worldClock.hour, cityInfo.id);
+      }
       if (!potato) {
         const oldEnv = scene.environment;
         const envPos = new THREE.Vector3(s0.x, s0.z + 2, -s0.y);
@@ -3434,7 +3466,34 @@ async function main() {
 
       Object.assign(g.__game, { nyc, streetProps, obstacles, zones, raceNodes, routeSamples: route.samples });
       party?.updateMe(meForParty());
-      menu.render();
+      if (trafficOn) void startCityTraffic();
+      if (wasInSession && sel.mode === 'race' && !party) {
+        citySwitching = false;
+        await beginRace();
+        hud.toast(`🌍 ${cityInfo.name.toUpperCase()}`, `${cityInfo.district} · 1:1 Open World`);
+        return;
+      }
+      if (wasInSession) {
+        readBody(physPos, physQuat);
+        prevPos.copy(physPos); prevQuat.copy(physQuat);
+        pos.copy(physPos); quat.copy(physQuat);
+        if (physWorker) {
+          physWorker.resetPose(physPos, physQuat, car.body.linvel(), car.body.angvel(), 0, 2, false, car.sampleGroundPlanes());
+        }
+        visual.update(pos, quat, car.out);
+        rig.snap();
+        rig.update(1, pos, quat, new THREE.Vector3(), car.out);
+        cityLights.update(1, camera);
+        city.update(camera, true);
+        menu.show('none', '', { keepLoader: true });
+        setState('race');
+        hud.resetFps();
+        input.syncPads();
+        audio.muted = false;
+        prev = performance.now(); acc = 0; lastRenderAt = 0;
+      } else {
+        menu.render();
+      }
       loader.text(`Welcome to ${cityInfo.name}!`, 96);
       citySwitching = false;
       await steadyFrames(3, 68, 2200);

@@ -445,7 +445,7 @@ body.noreset #hud-reset, body.noreset [data-c="reset"] { display: none; }
 #spectate b { font-weight: 800; min-width: 120px; }
 #spectate button { font: inherit; font-weight: 700; color: var(--fg); background: #ffffff10; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 11px; cursor: pointer; }
 #spectate button:hover { background: #ffffff22; }
-body.spectating #dash, body.spectating #warn, body.spectating #laps, body.spectating #help, body.spectating #hud-reset, body.spectating #hud-cam { display: none; }
+body.spectating #dash, body.spectating #warn, body.spectating #laps, body.spectating #help, body.spectating #hud-map, body.spectating #hud-reset, body.spectating #hud-cam { display: none; }
 body.spectating #board { top: 12px; }
 body.touch.spectating #board { top: calc(54px + env(safe-area-inset-top)); }
 #menu .source-link { font-size: 11px; color: var(--dim); text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }

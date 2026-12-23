@@ -147,6 +147,7 @@ html, body { font-family: var(--text); font-size: 15px; background: var(--ink); 
 /* ---- photorealistic static city backdrop for ALL non-3D menu screens (0% GPU overhead, 60+ FPS!) ---------------- */
 #menu[data-screen="title"],
 #menu[data-screen="modes"],
+#menu[data-screen="cities"],
 #menu[data-screen="lobby"],
 #menu[data-screen="shop"],
 #menu[data-screen="settings"],
@@ -691,6 +692,28 @@ body.touch #mirror { top: 6px; width: min(30vw, 300px); }
 #menu .city-chip b { font: italic 800 18px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
 #menu .city-chip small { font: 600 11px var(--display); letter-spacing: .14em; opacity: .6; }
 #menu .city-blurb { flex-basis: 100%; font-size: 14px; }
+
+/* ---- dedicated map / city picker (Main Menu, Pause, In-Game HUD) ---- */
+body.overlay-menu #menu[data-screen="cities"] { background: #05070cc8 !important; }
+#menu .cities-card { width: min(980px, 100%); }
+#menu .city-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+#menu .city-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 13px 15px; text-align: left;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r);
+  transition: border-color .14s, background .14s, transform .1s;
+}
+#menu .city-card:hover:not(:disabled), #menu .city-card.nav-focus {
+  border-color: var(--hot); background: rgba(255, 17, 17, 0.1);
+}
+#menu .city-card.on {
+  border-color: var(--hot); background: rgba(255, 17, 17, 0.16);
+  box-shadow: inset 3px 0 0 var(--hot);
+}
+#menu .city-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#menu .city-card-top b { font: italic 800 20px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; color: #fff; }
+#menu .city-card-meta { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+#menu .city-card-dist { font-size: 12px; font-weight: 600; color: #cbd5e1; }
+#menu .city-card-blurb { font-size: 11.5px; line-height: 1.38; }
 
 #heat[hidden] { display: none !important; }
 
