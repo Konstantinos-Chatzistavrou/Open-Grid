@@ -307,5 +307,6 @@
 "Lap {0} of {1}": "Runde {0} von {1}",
 "Last lap": "Letzte Runde",
 "Go": "Los",
-"Mixed": "Gemischt"
+"Mixed": "Gemischt",
+"The race is over: the car stood still or lay on its roof for too long.": "Das Rennen ist vorbei: Das Auto stand zu lange still oder lag zu lange auf dem Dach."
 }

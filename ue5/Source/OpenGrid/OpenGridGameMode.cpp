@@ -8,8 +8,13 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/PlayerStart.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "OpenGridCarPawn.h"
+#include "UI/OpenGridMenuSubsystem.h"
 
 AOpenGridGameMode::AOpenGridGameMode()
 {
@@ -54,4 +59,11 @@ void AOpenGridGameMode::StartPlay()
         }
     }
     Super::StartPlay();
+
+    const UGameInstance* Game = GetGameInstance();
+    if (UOpenGridMenuSubsystem* Menu = Game ? Game->GetSubsystem<UOpenGridMenuSubsystem>() : nullptr)
+    {
+        const bool bWithMenu = bStartInMenu && !UGameplayStatics::HasOption(OptionsString, TEXT("nomenu")) && !FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
+        Menu->LevelReady(World, bWithMenu);
+    }
 }

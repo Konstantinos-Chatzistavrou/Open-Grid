@@ -23,5 +23,9 @@ public class OpenGrid : ModuleRules
             "Niagara",
             "OpenGridPhysics"
         });
+
+        // the menu (UI/, docs/ue5_ui.md)
+        PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "ImageCore", "Slate", "SlateCore" });
+        PrivateIncludePaths.Add(ModuleDirectory);
     }
 }

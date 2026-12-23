@@ -190,6 +190,14 @@ public:
     UFUNCTION(BlueprintCallable, Category="OpenGrid")
     void Recover();
 
+    /** Put the repaired car at this place, standing still. */
+    UFUNCTION(BlueprintCallable, Category="OpenGrid")
+    void PlaceAt(const FVector& Location, float YawDegrees);
+
+    /** The menu is open or a race counts down: no input reaches the car and its brakes are on. */
+    UPROPERTY(Transient, BlueprintReadWrite, Category="OpenGrid")
+    bool bHeld = false;
+
 protected:
     virtual void BeginPlay() override;
 
@@ -206,6 +214,7 @@ private:
     void OnShiftUp();
     void OnShiftDown();
     void OnRecover();
+    void OnMenu();
     void PlaceCamera();
 
     UPROPERTY(Transient)
@@ -223,6 +232,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UInputAction> ShiftDownAction;
     UPROPERTY(Transient) TObjectPtr<UInputAction> RecoverAction;
     UPROPERTY(Transient) TObjectPtr<UInputAction> CameraAction;
+    UPROPERTY(Transient) TObjectPtr<UInputAction> MenuAction;
 
     UPROPERTY(Transient)
     TObjectPtr<UEnhancedInputComponent> BoundInput;

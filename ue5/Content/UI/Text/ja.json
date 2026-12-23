@@ -307,5 +307,6 @@
 "Lap {0} of {1}": "ラップ {0} / {1}",
 "Last lap": "前のラップ",
 "Go": "スタート",
-"Mixed": "混合"
+"Mixed": "混合",
+"The race is over: the car stood still or lay on its roof for too long.": "レース終了：車が長く止まったままか、ひっくり返ったままでした。"
 }

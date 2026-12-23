@@ -27,6 +27,8 @@
 #include "OpenGridEngineSynthComponent.h"
 #include "OpenGridVehicleComponent.h"
 #include "OpenGridVfxComponent.h"
+#include "Engine/GameInstance.h"
+#include "UI/OpenGridMenuSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOpenGridPawn, Log, All);
@@ -268,6 +270,7 @@ void AOpenGridCarPawn::BuildInput()
     ShiftDownAction = MakeAction(TEXT("ShiftDown"), false);
     RecoverAction = MakeAction(TEXT("Recover"), false);
     CameraAction = MakeAction(TEXT("Camera"), false);
+    MenuAction = MakeAction(TEXT("Menu"), false);
 
     // The core's steering convention is +1 = left, so right-hand inputs are negated.
     MapKey(KbSteer, EKeys::A);
@@ -291,6 +294,9 @@ void AOpenGridCarPawn::BuildInput()
     MapKey(RecoverAction, EKeys::Gamepad_FaceButton_Right);
     MapKey(CameraAction, EKeys::C);
     MapKey(CameraAction, EKeys::Gamepad_RightThumbstick);
+    MapKey(MenuAction, EKeys::Escape);      // in the editor Escape ends Play: P does the same
+    MapKey(MenuAction, EKeys::P);
+    MapKey(MenuAction, EKeys::Gamepad_Special_Right);
 }
 
 void AOpenGridCarPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -313,6 +319,7 @@ void AOpenGridCarPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
     EIC->BindAction(ShiftDownAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::OnShiftDown);
     EIC->BindAction(RecoverAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::OnRecover);
     EIC->BindAction(CameraAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::ToggleCockpitCamera);
+    EIC->BindAction(MenuAction, ETriggerEvent::Started, this, &AOpenGridCarPawn::OnMenu);
 }
 
 void AOpenGridCarPawn::PawnClientRestart()
@@ -336,7 +343,12 @@ float AOpenGridCarPawn::ActionValue(const UInputAction* Action) const
 
 void AOpenGridCarPawn::OnShiftUp() { Vehicle->ShiftUp(); }
 void AOpenGridCarPawn::OnShiftDown() { Vehicle->ShiftDown(); }
-void AOpenGridCarPawn::OnRecover() { Recover(); }
+void AOpenGridCarPawn::OnRecover() { if (!bHeld) Recover(); }
+void AOpenGridCarPawn::OnMenu()
+{
+    const UGameInstance* Game = GetGameInstance();
+    if (UOpenGridMenuSubsystem* Menu = Game ? Game->GetSubsystem<UOpenGridMenuSubsystem>() : nullptr) Menu->TogglePause();
+}
 
 void AOpenGridCarPawn::SetCameraPerspective(EOpenGridCameraPerspective NewPerspective)
 {
@@ -372,13 +384,17 @@ void AOpenGridCarPawn::PlaceCamera()
 
 void AOpenGridCarPawn::Recover()
 {
+    PlaceAt(GetActorLocation() + FVector(0.0f, 0.0f, 100.0f), static_cast<float>(GetActorRotation().Yaw));
+}
+
+void AOpenGridCarPawn::PlaceAt(const FVector& Location, float YawDegrees)
+{
     Vehicle->RepairAndService();   // as the web build's R: fix damage, refuel, restore the engine
     // The vehicle only queues that repair for its physics thread, so the damage component waits for the vehicle to report
     // the damage gone before it reattaches the parts (repairing at once would re-detach them from the stale damage).
     if (Damage) Damage->BeginRepairAfterVehicleService();
     if (VehicleVfx) VehicleVfx->ResetThermalState();
-    const FRotator Yaw(0.0f, GetActorRotation().Yaw, 0.0f);
-    Chassis->SetWorldLocationAndRotation(GetActorLocation() + FVector(0.0f, 0.0f, 100.0f), Yaw, false, nullptr, ETeleportType::TeleportPhysics);
+    Chassis->SetWorldLocationAndRotation(Location, FRotator(0.0f, YawDegrees, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
     Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
     Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 }
@@ -400,6 +416,14 @@ void AOpenGridCarPawn::Tick(float DeltaSeconds)
     Vehicle->ThrottleInput = bPad ? PadThrottleV : FMath::Clamp(ActionValue(KbThrottle), 0.0f, 1.0f);
     Vehicle->BrakeInput = bPad ? PadBrakeV : FMath::Clamp(ActionValue(KbBrake), 0.0f, 1.0f);
     Vehicle->HandbrakeInput = FMath::Clamp(ActionValue(Handbrake), 0.0f, 1.0f);
+    if (bHeld)
+    {
+        const bool bMoving = FMath::Abs(Vehicle->SpeedKmh) > 3.0f;      // the handbrake alone would spin a fast car
+        Vehicle->SteerInput = 0.0f;
+        Vehicle->ThrottleInput = 0.0f;
+        Vehicle->BrakeInput = bMoving ? 1.0f : 0.0f;
+        Vehicle->HandbrakeInput = bMoving ? 0.0f : 1.0f;
+    }
 
     PlaceWheels();
     UpdateAcousticEnvironmentProbes(DeltaSeconds);
@@ -408,7 +432,7 @@ void AOpenGridCarPawn::Tick(float DeltaSeconds)
     {
         UpdateCrushMorphTargets();
     }
-    if (bShowDebugHud) DrawHud();
+    if (bShowDebugHud || !Vehicle->bCarLoaded) DrawHud();       // a car that did not load says why
 }
 
 void AOpenGridCarPawn::UpdateAcousticEnvironmentProbes(float DeltaSeconds)

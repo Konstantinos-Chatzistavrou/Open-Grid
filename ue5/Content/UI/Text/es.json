@@ -307,5 +307,6 @@
 "Lap {0} of {1}": "Vuelta {0} de {1}",
 "Last lap": "Última vuelta",
 "Go": "Ya",
-"Mixed": "Mixta"
+"Mixed": "Mixta",
+"The race is over: the car stood still or lay on its roof for too long.": "La carrera ha terminado: el coche estuvo parado o volcado demasiado tiempo."
 }
