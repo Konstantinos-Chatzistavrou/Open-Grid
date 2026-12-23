@@ -25,6 +25,7 @@ from tilelib import Mesh
 import s3d
 import landmarks3d
 import landmark_models
+import landmark_halls
 
 TRI_BUDGET = 60000
 FLOOR_H = [3.4, 3.6, 4.0, 4.1, 4.2, 4.0, 4.0]     # metres per floor by kind (facade.ts uses the same table); 6 = monument
@@ -464,6 +465,8 @@ def build_building(A, poly, d, idx, lm, detail, far=False):
     F, R = A["facade"], A["roof"]
     if d.get("_site"):                                # a landmark / attraction at its mapped position (landmark_models.SITES)
         return landmark_models.build(A, d["_site"], far)
+    if d.get("name") in landmark_halls.DRESS.get(tl.CITY_ID, {}):
+        return landmark_halls.dress(A, poly, d["name"], tl.CITY_ID, far)
     if landmarks3d.match(d, poly) is not None:    # modelled from its real dimensions (a footprint cannot describe it)
         return landmarks3d.build(A, poly, d, far)
     bc = s3d.colour(d.get("bc"))
@@ -979,13 +982,15 @@ def build_tile(ix, iy, outdir, compress=True):
     name = tl.tile_name(ix, iy)
     res = {}
     for detail in (2, 1, 0):
+        own = 0
         A = {"facade": Acc("facade"), "roof": Acc("roof")}
         for k, (it, p, j) in enumerate(bl):
             marks = (len(A["facade"].p), len(A["roof"].p))
-            build_building(A, p, it, k, lms.get(k), detail)
+            t = build_building(A, p, it, k, lms.get(k), detail)
+            if it.get("name") in landmark_halls.DRESS.get(tl.CITY_ID, {}): own += t      # a palace does not take the details of its neighbours
             _seat(A, marks, bases[k])
         tris = A["facade"].tris + A["roof"].tris
-        if tris <= TRI_BUDGET:
+        if tris - own <= TRI_BUDGET:
             break
     bld_path = os.path.join(outdir, f"{name}.bld.glb")
     res["bld_bytes"] = tl.write_glb(bld_path, [m for m in (A["facade"].mesh(True), A["roof"].mesh(False)) if m], (ix, iy), name)

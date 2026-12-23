@@ -557,15 +557,6 @@ def s109(k):                         # Shibuya 109: the silver cylinder over the
     x, y = k.site.get("corner", (0, 0)); k.cyl([(8.5, 0), (8.5, 45)], (.55, .57, .60), METAL, 28, x, y); k.hit(x - 7, x + 7, y - 7, y + 7); k.cyl([(8.7, 32), (8.7, 42)], (.66, .67, .69), METAL, 28, x, y)
     for i in range(12): a = 2 * PI * i / 12; k.box(x + 8.4 * math.cos(a) - .5, x + 8.4 * math.cos(a) + .5, y + 8.4 * math.sin(a) - .5, y + 8.4 * math.sin(a) + .5, 35, 40, (.75, .05, .12), LIT)
 
-def disney(k):                       # Walt Disney Concert Hall: stainless steel sails up to 36 m over a limestone base
-    k.stone(-k.hl * .96, k.hl * .96, -k.hw * .92, k.hw * .92, 0, 7, SAND); k.hit(-k.hl * .96, k.hl * .96, -k.hw * .92, k.hw * .92); k.box(-30, 30, -20, 20, 7, 24, STEEL, METAL)
-    S = ((-52, -20, 26, 24, .5), (-34, -34, 30, 30, .2), (-12, -38, 32, 36, -.1), (12, -36, 30, 35, .15), (34, -30, 28, 29, -.3), (52, -14, 24, 23, -.7), (54, 12, 24, 20, -1.2), (36, 30, 28, 26, 3.5), (10, 36, 32, 31, 3.0), (-16, 34, 30, 28, 3.3), (-42, 26, 28, 24, 2.7), (-56, 4, 24, 20, 1.6), (-8, -8, 34, 36.5, .4), (16, 6, 30, 34, 2.6))
-    for i, (x, y, w, h, a) in enumerate(S):
-        n = 8; ca, sa = math.cos(a), math.sin(a)
-        def p(u, v): lx = w / 2 * (2 * u - 1); ly = -5 * math.sin(PI * u) - 7 * v * v * (1 - .5 * u); return (x + lx * ca - ly * sa, y + lx * sa + ly * ca, 5 + (h * (1 - .28 * (u if i % 2 else 1 - u)) - 5) * v)
-        for j in range(n):
-            for v in range(4): k.quad(p(j / n, v / 4), p((j + 1) / n, v / 4), p((j + 1) / n, (v + 1) / 4), p(j / n, (v + 1) / 4), STEEL, METAL, True)
-
 def angels(k):                       # Angels Flight: the orange and black funicular, 91 m of track up Bunker Hill, two cars, the station arch
     o = (.62, .16, .02); L = k.hl; H = 29; z = lambda x: 1 + H * (x + L) / (2 * L)
     for y in (-1.6, 1.6):
@@ -738,12 +729,6 @@ def exhibition(k):                   # Royal Exhibition Building: 1880, cream st
     for s in (-1, 1): k.quad((-17 * s, -40, 16), (-17 * s, 40, 16), (0, 40, 23), (0, -40, 23), (.28, .30, .31), SLATE, True); k.tri((-17, s * 40, 16), (17, s * 40, 16), (0, s * 40, 23), c, ROCK, True); [k.stone(x - 3, x + 3, s * 40 - 3, s * 40 + 3, 0, 26, c) or k.dome(x, s * 40, 26, 2.8, 4, (.30, .33, .34), SLATE, 10, 1.5) for x in (-15, 15)]; [k.stone(s * 73 - 4, s * 73 + 4, y - 4, y + 4, 0, 20, c) or k.dome(s * 73, y, 20, 3.6, 5, (.30, .33, .34), SLATE, 10, 1.5) for y in (-13, 13)]
     k.cyl([(10.6, 20), (10.6, 36)], c, n=8, bld=bld_vec(6, 36)); k.cyl([(11.4, 36), (11.4, 37.2)], c, n=8); k.dome(0, 0, 37.2, 9.6, 21, (.34, .36, .37), SLATE, 8, 9, 8, 8); k.beam((0, 0, 66), (0, 0, 71), .2, GOLD, METAL)
 
-def library(k):                      # State Library Victoria: columned portico on Swanston Street and the 35 m octagonal La Trobe reading room dome
-    k.dome(0, 0, 30, 18.5, 9, (.36, .40, .41), COPPER, 8, 3, 8); k.cyl([(19.5, 14), (19.5, 30)], (.46, .43, .37), n=8, bld=bld_vec(6, 30)); x = k.site.get("portico", 0)
-    if x:
-        k.stone(x, x + math.copysign(9, x), -14, 14, 0, 3.2, LIME); [k.cyl([(1.0, 3.2), (.85, 13), (1.3, 14)], LIME, n=12, x=x + math.copysign(7.4, x), y=y) for y in np.linspace(-12.6, 12.6, 8)]; k.stone(x, x + math.copysign(9, x), -14, 14, 14, 16.4, LIME); k.hit(x, x + math.copysign(9, x), -14, 14)
-        e = x + math.copysign(9, x); k.tri((e, -14, 16.4), (e, 14, 16.4), (e, 0, 21), LIME, ROCK, True); [k.quad((e, s * 14, 16.4), (e, 0, 21), (x, 0, 21), (x, s * 14, 16.4), LIME, SLATE, True) for s in (-1, 1)]
-
 def spire(k):                        # Arts Centre spire: 162 m, the wrapped steel web skirt rising from the theatres roof into a lattice mast
     w = (.62, .63, .64); n = 12; prof = [(26, 12), (15, 20), (8.5, 32), (5.2, 50), (3.4, 75), (2.2, 105), (1.0, 140)]
     for i in range(0, n):
@@ -834,7 +819,7 @@ SITES = {      # (bb_towers, the Brooklyn Bridge, waits for a NYC tile that reac
     "london": {"wellington": S(wellington, drop=True), "victoria": S(victoria, yaw=-52, drop=True), "eros": S(eros, drop=True), "monument_7": S(monument_fire, drop=True)},
     "paris": {"obelisk": S(obelisk, drop=True, inside=1), "vendome": S(vendome, drop=True, inside=1), "st_denis": S(st_denis, drop=True, inside=1), "st_martin_3": S(st_martin, drop=True, inside=1), "louvre": S(louvre, drop=True, inside=1), "grand_palais": S(grand_palais, drop=True), "madeleine": S(madeleine, drop=True), "fleuves": S(concorde), "mers": S(concorde), "alex3": S(alex3)},
     "tokyo": {"hachiko": S(hachiko, (2, 2), 60), "torii": S(torii, drop=True), "cocoon": S(cocoon, drop=True, inside=1), "godzilla": S(godzilla, yaw=40), "love": S(love, (4, 2), 0), "gym": S(yoyogi, drop=True), "s109": S(s109), "kabuki_gate": S(kabuki_gate, (12, 1.2), -16)},
-    "losangeles": {"disney": S(disney, drop=True, inside=0), "angels": S(angels), "chinatown": S(la_dragons), "watchtower": S(yagura, drop=True)},
+    "losangeles": {"angels": S(angels), "chinatown": S(la_dragons), "watchtower": S(yagura, drop=True)},
     "chicago": {"bean": S(bean, drop=True), "buckingham": S(buckingham), "pritzker": S(pritzker, yaw=180, drop=True), "picasso": S(picasso, drop=True), "flamingo": S(flamingo, (18, 8), 90), "marina1": S(marina, drop=True, inside=1), "marina2": S(marina, drop=True, inside=1), "crown1": S(crown, yaw=0, drop=True), "crown2": S(crown, yaw=180, drop=True), "lion_2": S(lions, yaw=180, drop=True), "lion_3": S(lions, yaw=180, drop=True)},
     "miami": {"torch": S(torch, (3, 3), 0)},
     "toronto": {"sign": S(sign, yaw=16, drop=True), "cityhall": S(tor_cityhall, drop=True, inside=0), "rogers": S(rogers, drop=True), "sharp": S(sharp, drop=True)},
@@ -843,7 +828,7 @@ SITES = {      # (bb_towers, the Brooklyn Bridge, waits for a NYC tile that reac
     "amsterdam": {"magere": S(magere), "monument": S(nat_monument, yaw=0, drop=True), "rembrandt_2": S(rembrandt, (3, 3), 0)},
     "singapore": {"merlion": S(merlion, (6, 6), 20), "supertrees": S(supertrees, (80, 80), 0), "helix": S(helix), "war": S(war_memorial, drop=True), "concert": S(durian, drop=True), "theatre": S(durian, drop=True), "flower": S(conservatory, drop=True, H=38, off=.18), "cloud": S(conservatory, drop=True, H=58, off=-.25),
                   "mbs1": S(mbs, drop=True), "mbs2": S(mbs, drop=True), "mbs3": S(mbs, drop=True), "skypark_2": S(skypark, drop=True), "raffles": S(raffles, (3, 3), 0)},
-    "melbourne": {"spire": S(spire, drop=False), "exhibition": S(exhibition, drop=True), "library": S(library), "flinders": S(flinders, drop=True)},
+    "melbourne": {"spire": S(spire, drop=False), "exhibition": S(exhibition, drop=True), "flinders": S(flinders, drop=True)},
     "madrid": {"alcala": S(alcala, drop=True, inside=1), "cibeles": S(cibeles, yaw=0, drop=True), "neptuno": S(neptuno, yaw=0), "oso": S(oso, drop=True), "colon": S(colon, (8, 8), 0), "caido": S(caido, (10, 10), 0), "felipe3": S(equestrian, drop=True), "alfonso": S(alfonso, yaw=106), "cervantes": S(cervantes, drop=True, yaw=125), "cristal": S(palacio_cristal, drop=True, inside=0)},
     "seoul": {"gangnam": S(fists, (9, 4), 23), "bongeunsa_80": S(hanok, drop=True), "bongeunsa_94": S(hanok, drop=True, wall=6.0), "bongeunsa_140": S(hanok, drop=True, wall=3.6), "bell": S(hanok, drop=True, wall=6.4)},
     "sanfrancisco": {"dewey": S(dewey, yaw=9, drop=True), "dragon": S(dragon_gate, (20, 2), 9), "ferry": S(ferry, drop=True), "stpeter": S(ssp_church, drop=True), "turn_powell": S(turntable, (11, 11), 81), "turn_hyde": S(turntable, (11, 11), 81), "turn_taylor": S(turntable, (11, 11), 81)},
@@ -851,6 +836,7 @@ SITES = {      # (bb_towers, the Brooklyn Bridge, waits for a NYC tile that reac
 }
 
 import landmark_towers; landmark_towers.add(SITES, S)      # New York's towers
+import landmark_halls; landmark_halls.add(SITES, S)        # classical stone fronts
 
 _SITES = None
 
