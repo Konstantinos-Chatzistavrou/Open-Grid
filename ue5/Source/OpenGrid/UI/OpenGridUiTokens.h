@@ -38,7 +38,7 @@ constexpr Color Go = hex(0x46C07A);          // done
 constexpr float Height = 1080.0f;            // design height of the window
 constexpr float MinWidth = 1500.0f;          // a narrower window makes everything smaller instead of cutting it off
 
-constexpr float SizeTitle = 72.0f, SizeSection = 40.0f, SizeMenu = 34.0f, SizeBody = 20.0f, SizeRow = 22.0f, SizeSmall = 16.0f;
+constexpr float SizeTitle = 72.0f, SizeSection = 40.0f, SizeMenu = 34.0f, SizeBody = 22.0f, SizeRow = 24.0f, SizeSmall = 18.0f;
 constexpr float SizeWordmark = 92.0f, SizePlace = 200.0f;
 
 constexpr float S1 = 8.0f, S2 = 16.0f, S3 = 24.0f, S4 = 40.0f, S5 = 64.0f, S6 = 104.0f;

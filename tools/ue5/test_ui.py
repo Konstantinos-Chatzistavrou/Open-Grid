@@ -34,6 +34,15 @@ def outside(menu):
     return ["nothing is drawn"] if not texts else [d["t"] for d in texts if d["r"][0] < -1 or d["r"][0] + d["r"][2] > wide + 1]
 
 
+def crossed(frame):
+    """pairs of texts that lie on each other, and texts under 18 px at 1080 lines"""
+    texts = [(d["t"], d["r"][0], d["r"][1] - d["s"] * 0.72, d["r"][0] + d["r"][2], d["r"][1] + d["s"] * 0.18) for d in frame["list"] if d["op"] == 2 and d["c"][3] > 0.05]
+    out = [f"small: {d['t']}" for d in frame["list"] if d["op"] == 2 and d["s"] < 18]
+    for i, a in enumerate(texts):
+        out += [f"{a[0][:40]} | {b[0][:40]}" for b in texts[i + 1:] if min(a[3], b[3]) - max(a[1], b[1]) > 1 and min(a[4], b[4]) - max(a[2], b[2]) > 1]
+    return out
+
+
 run = subprocess.run(["node", os.path.join(HERE, "generate_ui_data.mjs"), "--check"], capture_output=True, text=True)
 check("data/ue5/ui_menu.json is what the web game's modules say", run.returncode == 0, (run.stdout + run.stderr)[-300:])
 
@@ -70,6 +79,15 @@ for size in ((1280, 720), (1024, 768), (3440, 1440), (640, 360)):
             m.push(name)
         m.settle()
         check(f"{name} at {size[0]} x {size[1]}", not outside(m), outside(m))
+
+for lang in ["en", *ui_texts.LANGUAGES]:
+    for size in ((1920, 1080), (1280, 960)):
+        def new(saved=preview_ui.SAVED, world=None):
+            return ui_core.Menu(preview_ui.measure, ui_core.CONTENT, world, {**saved, "language": lang}, size)
+        for name, make in preview_ui.shots(new):
+            menu, frame = make()
+            wrong = crossed(frame) + outside(menu)
+            check(f"{lang} {size[0]} x {size[1]} {name}: large enough, no text on another", not wrong, wrong)
 
 print("everything is right" if not failed else f"{failed} checks went wrong")
 sys.exit(1 if failed else 0)

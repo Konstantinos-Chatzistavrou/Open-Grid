@@ -219,6 +219,8 @@ void Ui::screenRace()
     streets(map, at, drawn, 0.42f, false);
     gradient(at.left - 2.0f, 0.0f, 260.0f, m_h, tok::Road, tok::Road.alpha(0.0f), false);
     shade(0.0f, 0.0f, 0.85f, 0.9f);
+    box(at.left - 2.0f, 0.0f, m_w - at.left + 2.0f, 130.0f, tok::Road);        // no streets behind the name and the credits
+    gradient(at.left - 2.0f, 130.0f, m_w - at.left + 2.0f, 90.0f, tok::Road, tok::Road.alpha(0.0f), true);
     streets(map, at, drawn, 0.0f, true);       // the route on top of the darkening
     header(tr("Race"));
     moveRows(4);
@@ -357,7 +359,7 @@ void Ui::screenGarage()
             {
                 std::vector<std::string> names;
                 for (const GarageOption* o : s.options) names.push_back(tr(o->name));
-                strip(i, left, y, wide, names, pick, marked, Font::Medium, 22.0f);
+                strip(i, left, y, wide, names, pick, marked, Font::Medium, tok::SizeRow);
             }
             if (!focused || pick < 0 || pick >= static_cast<int>(s.options.size())) continue;
             const GarageOption& chosen = *s.options[static_cast<std::size_t>(pick)];
