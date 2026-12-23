@@ -470,7 +470,55 @@ def artscience(k):        # ArtScience Museum, 2011: ten white petals like an op
         k.beam((13.5 * ca, 13.5 * sa, .5), (9.5 * ca, 9.5 * sa, 9.2), 1.0, (.55, .55, .54)); k.beam((13.5 * ca, 13.5 * sa, .5), (13.5 * math.cos(a + .5), 13.5 * math.sin(a + .5), 10.5), .8, (.55, .55, .54))
 
 
+def gateway(k, cx, hx, hy, leg, spring, crown, top, rgb, z0=-1.5):
+    """stone block across the road (x along the road) with a wide arch through it: legs at |y| leg..hy, the block closed above the crown"""
+    for y in (-1, 1): k.stone(cx - hx, cx + hx, *sorted((y * leg, y * hy)), z0, top, rgb); k.hit(cx - hx, cx + hx, *sorted((y * leg, y * hy)))
+    n = 6 if k.far else 14; Y = [-leg * math.cos(t) for t in np.linspace(0, PI, n + 1)]; Z = [spring + (crown - spring) * math.sin(t) ** .8 for t in np.linspace(0, PI, n + 1)]
+    for g in (-1, 1):
+        s = Side(k, (cx + g * hx, -g * hy), (cx + g * hx, g * hy))
+        for (y0, z0), (y1, z1) in zip(zip(Y, Z), list(zip(Y, Z))[1:]): s.one([(y0 + hy, 0, z0), (y1 + hy, 0, z1), (y1 + hy, 0, top), (y0 + hy, 0, top)], rgb, (hy, 9, 0))
+    for (y0, z0), (y1, z1) in zip(zip(Y, Z), list(zip(Y, Z))[1:]): k.quad((cx - hx, y0, z0), (cx + hx, y0, z0), (cx + hx, y1, z1), (cx - hx, y1, z1), np.array(rgb) * .7, ROCK, True)
+
+
+def tower_bridge(k):      # Tower Bridge, 1894: heights above the road deck, which lies about 9 m over high water; towers 82 m apart, walkways 34 m up, side spans hung on chains
+    s0, d, blue, white, slate, gold = (.50, .48, .42), (.40, .38, .33), (.075, .26, .40), (.62, .66, .68), (.12, .13, .15), (.65, .42, .10); T, G = 41.3, 138.5
+    for g in (-1, 1):
+        c = g * T; k.loft([[(c + x, y, z) for x, y in ((-10.4, -14), (0, -22), (10.4, -14), (10.4, 14), (0, 22), (-10.4, 14))] for z in (-13, -1.2)], d, bld=bld_vec(PLAIN, 12))      # the pier with its cutwaters
+        gateway(k, c, 7.2, 9.4, 6.4, 5.6, 10.6, 12.4, s0)
+        C = [(c - 7.2, -9.4), (c + 7.2, -9.4), (c + 7.2, 9.4), (c - 7.2, 9.4)]
+        for i, (a, b) in enumerate(zip(C, C[1:] + C[:1])):                      # three storeys of windows, string courses, a steep gable on every side
+            n = 2 if i % 2 == 0 else 3; w = front(k, a, b, n, [(14.2, 18.6, 1.7, "flat"), (21.2, 26.6, 1.9, "arch"), (29.4, 34.6, 1.7, "arch")], 12.4, 38, s0, ends=2.6); m = w.L / 2
+            for z in (12.4, 20.0, 28.2, 36.4): w.bar(0, w.L, 0, .35, z, z + .6, d, 50)
+            w.one([(m - 3.6, .3, 38), (m + 3.6, .3, 38), (m + 1.2, .3, 44.6), (m - 1.2, .3, 44.6)], s0, (m, 9, 40)); w.one([(m - 1.2, .3, 44.6), (m + 1.2, .3, 44.6), (m, .3, 46.4)], s0, (m, 9, 40)); opening(w, m, 1.5, 39.4, 42.8, d, True, .3)
+            for q in (-1, 1): k.quad(w.P(m + q * 3.6, .3, 38), w.P(m + q * 1.2, .3, 44.6), w.P(m + q * 1.2, -4.5, 44.6), w.P(m + q * 3.6, -4.5, 38), slate, SLATE, True)
+        k.loft([[(c + x * f, y * f, z) for x, y in ((-6.6, -8.8), (6.6, -8.8), (6.6, 8.8), (-6.6, 8.8))] for f, z in ((1, 38), (.80, 43), (.22, 53))], slate, SLATE); k.beam((c, 0, 53), (c, 0, 57.5), .22, gold, METAL, .06)
+        for x in (-1, 1):
+            for y in (-1, 1):                                                   # corner turrets with stone spires and gilt finials
+                X, Y = c + x * 7.4, y * 9.6; k.cyl([(2.15, -1.5), (2.15, 12.4), (2.0, 12.6), (2.0, 38), (2.4, 38.4), (2.4, 41.6)], s0, n=8, x=X, y=Y, bld=bld_vec(PLAIN, 50), turn=PI / 8); k.cyl([(2.5, 41.6), (1.5, 45.4), (.15, 50.4)], s0, n=8, x=X, y=Y, turn=PI / 8); k.beam((X, Y, 50.2), (X, Y, 52.4), .2, gold, METAL)
+                if not k.far: [k.cyl([(2.3, z), (2.3, z + .6)], d, n=8, x=X, y=Y, turn=PI / 8) for z in (12.4, 20, 28.2, 36.4)]
+        e = g * G; q = 3.4 if g > 0 else .9; gateway(k, e, 4.2, 10.4, 6.4, 4.6 + q, 8.4 + q, 14.6 + q, s0); k.stone(e - 4.6, e + 4.6, -10.8, 10.8, 14.6 + q, 15.5 + q, d); k.loft([[(e + x * f, y * h, z + q) for x, y in ((-4, -10), (4, -10), (4, 10), (-4, 10))] for f, h, z in ((1, 1, 15.5), (.12, .62, 22))], slate, SLATE)      # q: the deck climbs to the banks
+        for x in (-1, 1):
+            for y in (-1, 1): X, Y = e + x * 4.2, y * 10.3; k.cyl([(1.35, -1.5), (1.35, 17 + q), (1.6, 17.3 + q), (1.6, 18.2 + q), (.1, 23 + q)], s0, n=8, x=X, y=Y, bld=bld_vec(PLAIN, 24))
+        for y in (-8.9, 8.9):                                                   # the chains: two bowed chords with a lattice, lowest two thirds of the way to the shore, hangers down to the deck
+            xs = np.linspace(T + 7.4, G - 4.2, 7 if k.far else 20); lo = 104.0; up = lambda x: q * max(0, (x - T - 7.4) / (G - 11.6 - T)) ** 1.6; z = lambda x: 2.2 + up(x) + (30.6 * ((lo - x) / (lo - T - 7.4)) ** 2 if x < lo else 11.6 * ((x - lo) / (G - 4.2 - lo)) ** 2); th = lambda x: .5 + 3.4 * abs(math.sin(PI * ((x - T - 7.4) / (lo - T - 7.4) if x < lo else (x - lo) / (G - 4.2 - lo))))
+            U, D = [(g * x, y, z(x) + th(x) * .55) for x in xs], [(g * x, y, z(x) - th(x) * .45) for x in xs]
+            for i in range(len(xs) - 1):
+                k.beam(U[i], U[i + 1], .75, blue, METAL); k.beam(D[i], D[i + 1], .75, blue, METAL)
+                if not k.far: k.beam(U[i], D[i + 1], .28, white, METAL); k.beam(D[i], U[i + 1], .28, white, METAL)
+            if not k.far:
+                for x in xs[1:-1]: k.beam((g * x, y, z(x) - th(x) * .45), (g * x, y, up(x) - .3), .2, white, METAL)
+            [k.beam((g * u, y, up(u) - .5), (g * v, y, up(v) - .5), 1.0, blue, METAL) for u, v in zip(xs[:-1], xs[1:])]
+    for y in (-1, 1):                                                           # the two high walkways
+        a, b = sorted((y * 5.0, y * 8.6)); k.box(-T + 7, T - 7, a + .3, b - .3, 32.6, 36.6, (.20, .27, .31), GLASS); k.box(-T + 7, T - 7, a, b, 32.0, 32.7, blue, METAL); k.box(-T + 7, T - 7, a - .2, b + .2, 36.5, 37.1, blue, METAL)
+        if k.far: continue
+        n = 14; X = np.linspace(-T + 7, T - 7, n + 1)
+        for Y in (a, b):
+            for u, v in zip(X[:-1], X[1:]): k.beam((u, Y, 32.7), (v, Y, 36.5), .24, white, METAL); k.beam((v, Y, 32.7), (u, Y, 36.5), .24, white, METAL); k.beam((u, Y, 32.7), (u, Y, 36.5), .3, blue, METAL)
+        k.beam((-T + 11, y * 9.2, -.7), (T - 11, y * 9.2, -.7), 1.2, blue, METAL)                                                   # edge girders of the bascules
+
+
 def add(sites, S):
+    sites["london"].update(tower_bridge=S(tower_bridge, (296, 38), 67.2, drop=True, inside=1, below=True))
     sites["singapore"].update(artscience=S(artscience, (60, 60), 0))
     sites["berlin"].update(reichstag=S(reichstag, yaw=90, drop=True, inside=0))
     sites["losangeles"].update(disney=S(disney, drop=True, inside=0))

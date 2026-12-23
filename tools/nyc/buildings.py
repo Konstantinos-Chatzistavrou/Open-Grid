@@ -941,14 +941,21 @@ def _base(polys):
     return float(np.min(terrain.H(pts[:, 0], pts[:, 1])))
 
 
-def _seat(A, marks, base):
-    """move what build_building just added (after `marks`) onto its base; the ground ring sinks SINK below it"""
+def _deck_base(p):
+    """the road deck at the middle of a landmark bridge"""
+    import terrain
+    return float(terrain.H(np.array([p.centroid.x]), np.array([p.centroid.y]))[0]) if terrain.active() else 0.0
+
+
+def _seat(A, marks, base, below=False):
+    """move what build_building just added (after `marks`) onto its base; the ground ring sinks SINK below it.
+    below: a bridge, whose piers really go down under its deck"""
     if base == 0.0:
         return
     for acc, m0 in zip((A["facade"], A["roof"]), marks):
         for j in range(m0, len(acc.p)):
             P = acc.p[j].copy()
-            low = P[:, 2] < 0.01
+            low = P[:, 2] < (-1e9 if below else 0.01)
             P[:, 2] += base
             P[low, 2] = base - SINK
             acc.p[j] = P
@@ -977,7 +984,7 @@ def build_tile(ix, iy, outdir, compress=True):
     t0 = time.time()
     bl = tile_buildings(ix, iy)
     walls = [_seat_box(w) for w in tile_walls(ix, iy)]
-    bases = [_base([p]) for it, p, j in bl]
+    bases = [_deck_base(p) if (it.get("_site") or {}).get("below") else _base([p]) for it, p, j in bl]
     if not bl:
         if not walls:
             return None
@@ -995,7 +1002,7 @@ def build_tile(ix, iy, outdir, compress=True):
             marks = (len(A["facade"].p), len(A["roof"].p))
             t = build_building(A, p, it, k, lms.get(k), detail)
             if it.get("name") in landmark_halls.OWN.get(tl.CITY_ID, ()): own += t      # a palace does not take the details of its neighbours
-            _seat(A, marks, bases[k])
+            _seat(A, marks, bases[k], bool((it.get("_site") or {}).get("below")))
         tris = A["facade"].tris + A["roof"].tris
         if tris - own <= TRI_BUDGET:
             break
@@ -1006,7 +1013,7 @@ def build_tile(ix, iy, outdir, compress=True):
     for k, (it, p, j) in enumerate(bl):
         marks = (len(Fa["facade"].p), len(Fa["roof"].p))
         build_building(Fa, p, it, k, lms.get(k), 0, far=True)
-        _seat(Fa, marks, bases[k])
+        _seat(Fa, marks, bases[k], bool((it.get("_site") or {}).get("below")))
     far_path = os.path.join(outdir, f"{name}.far.glb")
     far_meshes = [m for m in (Fa["facade"].mesh(True), Fa["roof"].mesh(False)) if m]
     if tl.CITY.get("rural"):
