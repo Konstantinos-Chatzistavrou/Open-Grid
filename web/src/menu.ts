@@ -109,7 +109,7 @@ const GARAGE_CAMS: { label: string; v: string }[] = [
 
 export type Gfx = 'auto' | 'max' | 'ultra' | 'high' | 'medium' | 'low' | 'potato';
 export type FpsCap = 'auto' | '30' | '60' | '120' | 'unlimited';
-export type Screen = 'none' | 'welcome' | 'title' | 'garage' | 'modes' | 'lobby' | 'pause' | 'results' | 'busy' | 'controls' | 'settings' | 'shop' | 'profile';
+export type Screen = 'none' | 'welcome' | 'title' | 'garage' | 'modes' | 'cities' | 'lobby' | 'pause' | 'results' | 'busy' | 'controls' | 'settings' | 'shop' | 'profile';
 /** One line of the race standings. fin: finish time (s) or -1; d: distance covered (m); dnf: out of the race. */
 export interface Standing { name: string; you: boolean; fin: number; d: number; best: number; ai: boolean; dnf?: boolean; why?: string }
 export interface ResultData {
@@ -150,7 +150,7 @@ export interface MenuHooks {
   mirror?(on: boolean): void;
   /** pick the real-scale city (cities.ts): main reloads into it */
   city?(id: string): void;
-  cities?(): { list: { id: string; name: string; district: string; country: string; blurb: string; mandatoryCops: boolean; patrolNote: string }[]; current: string };
+  cities?(): { list: { id: string; name: string; district: string; country: string; drive: 'left' | 'right'; blurb: string; mandatoryCops: boolean; patrolNote: string }[]; current: string };
   partyCreate(): void;
   partyJoin(code: string): void;
   partyLeave(): void;
@@ -390,6 +390,7 @@ export class Menu {
   mirror = true;
   assists!: AssistSettings;
   private settingsFrom: Screen = 'title';
+  private citiesFrom: Screen = 'title';
   /** the loading screen ('busy' shows it; main may hold it while the game warms up) */
   loader!: Loader;
   private shopNote = '';
@@ -543,6 +544,11 @@ export class Menu {
     this.hooks.screen(s);
   }
 
+  openCities(from: Screen = this.screen) {
+    this.citiesFrom = from === 'cities' ? this.citiesFrom : from;
+    this.show('cities');
+  }
+
   setTuning(on: boolean, note = '') {
     this.tuning = on;
     this.gfxNote = note;
@@ -581,7 +587,7 @@ export class Menu {
     // Persist BOTH scrollTop & scrollLeft across ALL scrollable menus/drawers until the menu itself is closed!
     const SCROLL_SELS = [
       '.g-stage-scroll', '.g-rail', '.g-rides-strip', '.g-rides-dock', '.g-pillars', '.g-rides-bar',
-      '.title', '.modes-screen', '.lobby-screen', '.lobby-card', '.settings-card', '.controls-card',
+      '.title', '.modes-screen', '.lobby-screen', '.lobby-card', '.settings-card', '.cities-card', '.controls-card',
       '.shop-card', '.pause-card', '.results-card', '.members', '.gtabs', '.city-row',
     ];
     for (const sel of SCROLL_SELS) {
@@ -589,7 +595,7 @@ export class Menu {
       if (el) this.scrollMem.set(sel, { top: el.scrollTop, left: el.scrollLeft });
     }
     const html = {
-      none: () => '', welcome: () => this.welcome(), title: () => this.title(), garage: () => this.garage(), modes: () => this.modes(), lobby: () => this.lobby(),
+      none: () => '', welcome: () => this.welcome(), title: () => this.title(), garage: () => this.garage(), modes: () => this.modes(), cities: () => this.citiesScreen(), lobby: () => this.lobby(),
       pause: () => this.pause(), controls: () => this.ctl?.html() ?? '', settings: () => this.settings(), shop: () => this.shop(), profile: () => this.profile(), results: () => (this.lastResults ? this.results(this.lastResults) : ''),
       busy: () => '',   // the loading screen (loading.ts) covers it
     }[this.screen]();
@@ -731,7 +737,7 @@ export class Menu {
 
           <section class="og-secondary-col" aria-label="Quick Configuration &amp; Links">
             <div class="og-config-grid">
-              ${cfgItem('play', IC.route, 'CITY & TRACK', `${esc(curCity?.name ?? 'NYC Midtown')}${curCity?.district ? ` · ${esc(curCity.district)}` : ''}`)}
+              ${cfgItem('cities-open', IC.route, 'CITY & TRACK', `${esc(curCity?.name ?? 'NYC Midtown')}${curCity?.district ? ` · ${esc(curCity.district)}` : ''}`)}
               ${cfgItem('garage-open', IC.car, 'CAR', `${esc(curCar.name)} · Class ${cls} (${Math.round(st.power)} kW)`)}
               ${cfgItem('settings-open', IC.sliders, 'AI & ASSISTS', `${esc(aiDiffLabel)} · ${esc(assistLabel)}`)}
               ${cfgItem('garage-open', IC.wrench, 'GARAGE', `Showroom · ${esc(engLbl)}`)}
@@ -1689,6 +1695,37 @@ export class Menu {
       <h3>Telemetry <small class="dim">(red marker = stock)</small></h3>${stats}`;
   }
 
+  private citiesScreen() {
+    const cs = this.hooks.cities?.();
+    const cur = cs?.list.find((c) => c.id === cs.current);
+    const inSession = this.citiesFrom === 'pause' || this.citiesFrom === 'none';
+    const list = cs?.list ?? [];
+    const cards = list.map((c) => {
+      const active = c.id === cs?.current;
+      return `<button class="city-card ${active ? 'on' : ''}" data-act="city" data-v="${esc(c.id)}" ${this.party ? 'disabled' : ''}>
+        <div class="city-card-top">
+          <b>${esc(c.name)}</b>
+          <span class="city-card-meta">${active ? '<span class="pill gold">ACTIVE</span>' : ''}<span class="pill">${esc(c.country)}</span></span>
+        </div>
+        <div class="city-card-dist">${esc(c.district)} · ${c.drive === 'left' ? 'Left-hand traffic' : 'Right-hand traffic'}</div>
+        <div class="dim city-card-blurb">${esc(c.blurb)}</div>
+      </button>`;
+    }).join('');
+    return `<div class="lobby-screen"><div class="card lobby-card cities-card">
+      <div class="lobby-head">
+        <button data-act="cities-back" class="back-btn">← ${this.citiesFrom === 'none' ? 'Resume' : 'Back'}</button>
+        <div><div class="kicker">WORLD MAP · ${list.length} REAL-SCALE 1:1 CITIES</div><h2>Choose Map</h2></div>
+        ${cur ? `<span class="pill gold" style="margin-left:auto">${esc(cur.name)} · ${esc(cur.country)}</span>` : ''}
+      </div>
+      ${this.party ? '<div class="pnote">You are in a multiplayer party — the party leader chooses the city in the Party Lobby.</div>' : ''}
+      <div class="city-grid">${cards}</div>
+      <div class="lobby-foot">
+        <span class="dim small-note">${inSession ? 'Pick any city to travel there immediately.' : 'Select any city — 1:1 roads &amp; landmarks load seamlessly.'}</span>
+        <div class="btns">${!inSession ? '<button data-act="start-free" class="small">Cruise Free Roam</button>' : ''}<button data-act="cities-back" class="primary">${this.citiesFrom === 'none' ? 'Resume Driving' : 'Done'}</button></div>
+      </div>
+    </div></div>`;
+  }
+
   private modes() {
     const sel = this.sel;
     const laps = [1, 3, 5, 10].map((n) => `<button class="chip ${sel.laps === n ? 'on' : ''}" data-act="laps" data-v="${n}">${n}</button>`).join('');
@@ -1969,6 +2006,7 @@ export class Menu {
          <button data-act="settings-open">${t('pause.settings')}</button>
          <button data-act="pleave">${p!.isHost ? 'Close Party' : 'Leave Party'}</button>`
       : `<button class="primary" data-act="resume">${t('pause.resume')}</button>
+         ${this.hooks.cities ? `<button data-act="cities-open">🌍 Change Map · ${esc(this.hooks.cities().list.find((c) => c.id === this.hooks.cities?.().current)?.name ?? 'City')}</button>` : ''}
          ${creator}
          <button data-act="restart">${t('pause.restart')} ${this.sel.mode === 'race' ? 'Race' : 'Session'}</button>
          <button data-act="settings-open">${t('pause.settings')}</button>
@@ -2085,6 +2123,8 @@ export class Menu {
     if (act === 'controls-open') { this.controlsFrom = this.screen; this.show('controls'); return; }
     if (act === 'settings-open') { this.settingsFrom = this.screen; this.show('settings'); return; }
     if (act === 'settings-back') { this.show(this.settingsFrom); return; }
+    if (act === 'cities-open') { this.citiesFrom = this.screen === 'cities' ? this.citiesFrom : this.screen; this.show('cities'); return; }
+    if (act === 'cities-back') { if (this.citiesFrom === 'none') this.hooks.resume(); else this.show(this.citiesFrom); return; }
     if (act.startsWith('as-')) { this.assistClick(act, v); return; }
     if (act === 'c-back') { this.ctl?.leave(); this.show(this.controlsFrom); return; }
     if (act.startsWith('c-') && this.ctl?.click(act, v)) return;
