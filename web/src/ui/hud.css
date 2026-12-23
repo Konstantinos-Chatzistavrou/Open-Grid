@@ -1,0 +1,23 @@
+/* The race display in the type and colours of the menus (docs/ui_design.md), and what a phone on its side leaves out.
+   Positions on a desktop are the ones of style.css / ui.css. */
+html body :is(#laps, #board, #world-clock, #hud-radio, #sim-telemetry, #radio-comms, #zone-board, #wager-hud .wager-pill, .drift-pill, #nos-bar, #heat, #speed-cam-hud) {
+  font-family: var(--text); font-variant-numeric: tabular-nums; letter-spacing: 0; background: #0e1012b8; border: 0; border-radius: 0; box-shadow: none; text-shadow: none; clip-path: none; backdrop-filter: none; }
+html body :is(#laps, #board, #world-clock, #hud-radio, #sim-telemetry, #radio-comms, #wager-hud, #nos-bar, #zone-board) :is(span, b, em, i, button, div):not([class*="eq"]) { font-family: var(--text); letter-spacing: 0; font-style: normal; text-shadow: none; }
+html body :is(#laps, #hud-top-right #laps) .row.big { font-family: var(--place); font-stretch: 112%; font-weight: 650; }
+html body #board .b.you { background: var(--paint); color: var(--road); border: 0; } html body #board .b.you span { color: var(--road); }
+html body #hud-radio .hr-station { color: var(--paint); }
+html body #toast { font-family: var(--text); text-shadow: 0 1px 6px #000; } html body #toast b { font: 700 28px/1.1 var(--place); font-stretch: 116%; letter-spacing: -.01em; }
+html body #countdown { font-family: var(--place); font-stretch: 118%; font-style: normal; }
+/* nothing of it shows through the pause page */
+body.overlay-menu :is(#hud-top-right, #laps, #board, #sim-telemetry, #hud-radio, #world-clock, #radio-comms, #wager-hud, #perf, #heat, #nos-bar) { visibility: hidden; }
+
+/* phone: speed, map, position and lap, steering, pedals, camera and pause. The rest is on the pause page. */
+@media (max-height: 520px) and (pointer: coarse) {
+  html body.touch :is(#perf, #world-clock, #hud-radio, #sim-telemetry, #credits, #radio-comms, #wager-hud .wager-pill.offer, #heat:not(:has(.on)), #cops:empty) { display: none; }
+  html body.touch #touch .top { top: max(10px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); gap: 8px; }
+  html body.touch #touch .top .small { width: 48px; height: 48px; min-width: 48px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background: #0e1012b8; color: var(--paint); box-shadow: none; } html body.touch #touch:not(.tilt) .tilt-only { display: none; }
+  html body.touch #touch.tilt .top .tilt-only { width: auto; padding: 0 12px; font: 500 14px var(--text); }
+  html body.touch #hud-top-right { top: max(66px, calc(env(safe-area-inset-top) + 56px)); right: max(14px, env(safe-area-inset-right)); }
+  html body.touch #hud-top-right #laps .row { font-size: 14px; } html body.touch #hud-top-right #laps .row.big { font-size: 17px; }
+  html body.touch #hud-top-right #board { font-size: 14px; } html body.touch #hud-top-right #board .b:not(.you, .you + .b, :has(+ .you)) { display: none; }
+}
