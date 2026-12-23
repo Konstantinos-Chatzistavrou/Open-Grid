@@ -25,10 +25,6 @@ import { cityBase, groundOf, readGlb } from './export_facades_for_ue.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), BASIS_DIR = path.join(ROOT, 'web/node_modules/three/examples/jsm/libs/basis');
 const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, r1 = (v) => Math.round(v * 10) / 10, r4 = (v) => Math.round(v * 1e4) / 1e4;
 
-/** never exported, whatever the browser's table says */
-const LEFT_OUT = {
-  landmark_empire_state: 'its mesh and material names (BuildingMesh-00000, BuildingMat-00041 ...) are those of a tool that captures Google Maps 3D: the CC BY label is not the author\'s to give. The tiles hold our own Empire State Building',
-};
 /** real companies' signs painted into a texture: areas filled with their own mean colour. [x0, y0, x1, y1] as shares of the picture */
 const SIGNS = {
   landmark_shinjuku_tower: [[0, 0.898, 0.094, 1], [0.082, 0.912, 0.258, 1], [0.29, 0.83, 0.396, 0.904], [0.308, 0.896, 0.628, 0.922], [0.484, 0.752, 0.752, 0.765], [0.668, 0.854, 0.81, 0.9]],
@@ -224,7 +220,6 @@ export async function exportLandmarks(only = [], to = path.join(ROOT, 'ue5/Impor
     const tiles = path.join(cityBase(city), 'tiles'), ground = groundOf(tiles, JSON.parse(fs.readFileSync(path.join(tiles, 'index.json')))), placed = [];
     for (const s of specs) {
       const ledger = path.join(ROOT, 'assets_source/masters/kit', s.id, 'source.json'); if (!fs.existsSync(ledger)) throw new Error(`${s.id}: no licence ledger`);
-      if (LEFT_OUT[s.id]) { console.warn(`[ue landmarks] ${s.id} is left out: ${LEFT_OUT[s.id]}`); fs.rmSync(path.join(shared, `${s.id}.glb`), { force: true }); delete list.landmarks[s.id]; continue; }
       const from = JSON.parse(fs.readFileSync(ledger)), web = path.join(ROOT, 'web/public/assets/kit/models', s.id, 'model.glb'), own = path.join(raw, s.id, 'raw.glb'), shown = readable(web);
       const hash = /raw glb sha256=([0-9a-f]+)/.exec(from.notes ?? '')?.[1], original = Boolean(hash) && fs.existsSync(own) && crypto.createHash('sha256').update(fs.readFileSync(own)).digest('hex').startsWith(hash);
       if (!original && !shown) { console.warn(`[ue landmarks] ${s.id}: no original at ${path.relative(ROOT, own)} and the browser's copy is damaged; skipped`); continue; }

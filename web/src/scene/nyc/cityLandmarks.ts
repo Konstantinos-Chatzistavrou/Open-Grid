@@ -1,6 +1,6 @@
 // 1:1 Real-World Iconic City Hero Landmarks (CC-BY 4.0 Meshopt+KTX2 GLBs).
 // Loads ONLY the landmark(s) belonging to the active city at their verified GPS coordinates from cities.ts.
-// Placed on Layer 0 so wet rain asphalt reflects iconic silhouettes (Eiffel Tower, Big Ben, Empire State, Shinjuku Tower).
+// Placed on Layer 0 so wet rain asphalt reflects iconic silhouettes (Eiffel Tower, Big Ben, Shinjuku Tower).
 import * as THREE from 'three/webgpu';
 import { loadGLTF } from '../loaders';
 import { pubUrl } from '../../assetBase';
@@ -22,9 +22,6 @@ const CITY_LANDMARKS: Record<string, LandmarkSpec[]> = {
   ],
   london: [
     { id: 'landmark_big_ben', name: 'Big Ben / Elizabeth Tower', x: 243, y: -813, heightM: 96, yaw: 0.12 },
-  ],
-  nyc: [
-    { id: 'landmark_empire_state', name: 'Empire State Building', x: -17, y: -1069, heightM: 381, yaw: (29 * Math.PI) / 180 },
   ],
   tokyo: [
     { id: 'landmark_shinjuku_tower', name: 'Shinjuku Park Tower', x: -796, y: 3351, heightM: 235, yaw: 0 },

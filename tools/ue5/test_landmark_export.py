@@ -25,7 +25,7 @@ import ue5_import_landmarks as L
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 IMPORT = os.path.join(ROOT, "ue5", "Import", "Cities")
-SPOTS = {"paris": (330.0, 215.0), "london": (0.0, 0.0), "nyc": (0.0, 0.0), "tokyo": (0.0, 0.0)}
+SPOTS = {"paris": (330.0, 215.0), "london": (0.0, 0.0), "tokyo": (0.0, 0.0)}
 Image.MAX_IMAGE_PIXELS = None
 
 
@@ -142,11 +142,11 @@ def landmarks(out):
     table = {m[0]: [float(eval(v.replace("Math.PI", "math.pi"))) for v in m[1:]] for m in re.findall(r"id: '(\w+)', name: [^\n]*?, x: ([-\d.]+), y: ([-\d.]+), heightM: (\d+), yaw: ([^}]+?) \}", src)}
     listed = load(os.path.join(out, "_shared/landmarks/index.json"))["landmarks"]
     seen = 0
-    for city in ("paris", "london", "nyc", "tokyo"):
+    for city in ("paris", "london", "tokyo"):
         data = load(os.path.join(out, city, "landmarks.json"))
         for m in data["landmarks"]:
             x, y, height, yaw = table[m["id"]]
-            index = load(os.path.join(ROOT, "web/public/assets", "nyc" if city == "nyc" else f"cities/{city}", "tiles/index.json"))
+            index = load(os.path.join(ROOT, "web/public/assets", f"cities/{city}", "tiles/index.json"))
             ground = 0.0
             if index.get("terrain"):
                 t = index["terrain"]
@@ -174,7 +174,7 @@ def landmarks(out):
             check(plain, f"{m['id']}: plain glTF, pictures {sizes}, by {listed[m['id']]['author']}, {listed[m['id']]['licence']}")
             seen += 1
         check([m["id"] for m in L.landmarks_to_place(data)] == [m["id"] for m in data["landmarks"] if m["in_browser"]], f"{city}: {len(data['landmarks'])} landmark(s), {len(L.landmarks_to_place(data))} placed by default")
-    check(seen == 3 and "landmark_empire_state" not in listed, "three landmarks exported; the captured map model is not among them")
+    check(seen == 3 and "landmark_empire_state" not in listed, "three landmarks exported, no captured map model among them")
 
 
 # ---- textures ---------------------------------------------------------------------------------------------------------------------
@@ -323,7 +323,7 @@ def calls(out):
             check(pins == [w[3] for w in wires if w[2] is e] and all(re.search(rf"\b{p}\b", e.props["code"]) for p in pins), f"shader node {e.props['description']}: inputs {', '.join(pins)} connected and used")
         data = {n.props["data_index"] for n in made if n.kind == "PerInstanceCustomData"}
         check(data == set(L.WINDOW_DATA.values()), f"window data read from places {sorted(data)}")
-        for city, n, all_ in (("paris", 1, 1), ("london", 0, 1), ("nyc", 0, 0), ("tokyo", 1, 1)):
+        for city, n, all_ in (("paris", 1, 1), ("london", 0, 1), ("tokyo", 1, 1)):
             marks = L.import_landmarks(os.path.join(out, "l"), city, False, tools)
             check((marks is None) == (all_ == 0) and L.place_landmarks(marks) == n and L.place_landmarks(marks, everything=True) == all_, f"{city}: {n} landmark actor(s), {all_} with everything=True")
     check(not warn, f"no warnings {warn[:2]}")
