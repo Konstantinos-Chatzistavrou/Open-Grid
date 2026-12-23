@@ -145,7 +145,7 @@ RS_VAL_TEST(validation_p12_neural_ai_and_exploit_audit) {
 #else
     const double max_us = 8.0;
 #endif
-    check_range("NeuralPolicy inference latency", us_per_infer, 0.01, max_us, "us");
+    check_timing("NeuralPolicy inference latency", us_per_infer, 0.01, max_us, "us");
 
     // Verify NeuralDriver closed-loop rollout on Spa (dry + wet 1.8 mm) produces zero exploits
     const CarConfig cfg = load_car_config(data_path("cars/tornado_gt3.json"));
@@ -294,7 +294,7 @@ RS_VAL_TEST(validation_p12_lobby50_netcode_rollback) {
 #else
     const double max_us_per_car = 180.0;  // 50 cars <= 9.0 ms single-thread even under 4-way parallel CI VM contention (< 16.67 ms 60 Hz tick)
 #endif
-    check_range("50-car server CPU cost per car-tick", rep.us_per_car_tick, 0.5, max_us_per_car, "us");
+    check_timing("50-car server CPU cost per car-tick", rep.us_per_car_tick, 0.5, max_us_per_car, "us");
 }
 
 }  // namespace
