@@ -365,6 +365,10 @@ CC0 1.0 (no credit required; listed with thanks):
   - **Shelby GT500 (2012) - engine and exhaust sound (YouTube Zc3gxBIXnXU).opus** by LUNI Classic Cars (YouTube) (https://commons.wikimedia.org/wiki/File:Shelby_GT500_(2012)_-_engine_and_exhaust_sound_(YouTube_Zc3gxBIXnXU).opus), CC BY 3.0.
 
 ## Fonts (SIL Open Font License 1.1)
+- **Fonts of the Unreal menu** (`ue5/Content/UI/Fonts/`, made by `tools/ue5/build_ui_fonts.py` from https://github.com/google/fonts, all
+  SIL Open Font License 1.1, licence texts next to the files): **Archivo** (Omnibus-Type; two fixed cuts of the variable font),
+  **Barlow** and **Barlow Condensed** (Jeremy Tribby; Barlow with its own tabular figures as the default ones) and
+  **M PLUS 1p** (M+ Fonts Project; only the letters of the Japanese menu).
 - **Barlow & Barlow Condensed** (`web/public/fonts/Barlow*.woff2`) by Jeremy Tribby, SIL OFL 1.1.
 - **JetBrains Mono** (`web/public/fonts/JetBrainsMono-*.woff2`, licence in `web/public/fonts/LICENSE-JetBrainsMono-OFL.txt`) by JetBrains s.r.o., https://github.com/JetBrains/JetBrainsMono, SIL OFL 1.1.
 - **Roboto** (`web/public/fonts/roboto-*.woff2`, licence in `web/public/fonts/LICENSE-Roboto-OFL.txt`) by Christian Robertson / Google, SIL OFL 1.1.

@@ -24,3 +24,10 @@ credited in `CREDITS.md`.
    applied, with full CC BY 4.0 credits in `CREDITS.md`. Note that CC BY 4.0 covers the 3D artist's copyright, not
    automaker design patents or trade dress; before any paid commercial Steam/UE 5.8 release, replace or heavily re-sculpt
    any silhouette that closely resembles a trademarked production car.
+
+## Fonts
+
+- **Fonts of the Unreal menu** (`ue5/Content/UI/Fonts/`, made by `tools/ue5/build_ui_fonts.py` from https://github.com/google/fonts, all
+  SIL Open Font License 1.1, licence texts next to the files): **Archivo** (Omnibus-Type; two fixed cuts of the variable font),
+  **Barlow** and **Barlow Condensed** (Jeremy Tribby; Barlow with its own tabular figures as the default ones) and
+  **M PLUS 1p** (M+ Fonts Project; only the letters of the Japanese menu).

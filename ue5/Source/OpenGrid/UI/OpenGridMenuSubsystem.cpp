@@ -862,7 +862,7 @@ void UOpenGridMenuSubsystem::DropOldPictures()
     {
         FString Oldest;
         double Since = FPlatformTime::Seconds() - 1.0;      // never one that is on the screen
-        for (const TPair<FString, FPicture>& Entry : Pictures)
+        for (const auto& Entry : Pictures)
         {
             if (Entry.Value.Brush.IsValid() && Entry.Value.LastUsed < Since) { Since = Entry.Value.LastUsed; Oldest = Entry.Key; }
         }
