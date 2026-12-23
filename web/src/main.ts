@@ -409,7 +409,7 @@ async function main() {
     const btn = document.getElementById('hud-map');
     if (!btn) return;
     btn.hidden = !useNyc || !!party;
-    btn.textContent = `Map · ${cityInfo.name}`;
+    btn.textContent = L('Map');
   };
   updateCreditsLine();
   updateHudMapBtn();
@@ -1025,6 +1025,11 @@ async function main() {
       tilt: () => input.settings.touchSteering === 'tilt',
     });
   };
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) { void document.exitFullscreen(); return; }
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => { /* not allowed here */ });
+  };
   const onTouch = () => { if (driving()) { enableTouch(); removeEventListener('touchstart', onTouch); } };
   // tilt steering chosen earlier: the motion permission (iOS) needs a tap, so ask on the first one
   const tiltAgain = () => { if (input.settings.touchSteering === 'tilt') void input.enableTilt(); removeEventListener('touchend', tiltAgain); };
@@ -1492,8 +1497,7 @@ async function main() {
     void applyGfx('potato');
     return true;
   };
-  const POTATO_NOTE = noWebGPU ? 'Potato mode on WebGL 2: this browser has no WebGPU, which every other preset needs.'
-    : 'Potato mode: lightest graphics, 60 FPS cap. Switch to any preset seamlessly without reloading.';
+  const POTATO_NOTE = noWebGPU ? L('This browser has no WebGPU, so only the simplest picture works here.') : L('The simplest picture is on: it runs smoothly on any phone.');
   const startScale = () => guessScale();
   /** `resize`: also move to the preset's own pixel budget (desktop; a render-target resize, so never while driving). */
   const syncCap = (p: PresetName) => {
@@ -1561,7 +1565,7 @@ async function main() {
   const finishTuning = () => {
     tuning = false;
     frameTimes.length = 0;
-    menu.setTuning(false, `Graphics tuned for this device: ${post.preset}, ${Math.round(scale * 100)} % resolution`);
+    menu.setTuning(false, L('The picture quality now fits this device'));
     setExtra();
   };
   let gfxBusy = false;
@@ -1624,7 +1628,7 @@ async function main() {
         setPreset(PRESET_ORDER.indexOf(g));
         applyScale(presetScale(g));
       }
-      menu.setTuning(false, g === 'potato' ? POTATO_NOTE : `Graphics fixed: ${g}`);
+      menu.setTuning(false, g === 'potato' ? POTATO_NOTE : L('Picture quality changed'));
       setExtra();
       if (dramatic) {
         loader.progress(86);
@@ -1783,7 +1787,7 @@ async function main() {
     benchResults(report, (p) => {
       menu.gfx = p as Gfx;
       void applyGfx(p as Gfx);
-      menu.setTuning(false, `Graphics set from the benchmark: ${p}`);
+      menu.setTuning(false, L('Picture quality set from the measurement'));
       menu.render();
     });
     return report;
@@ -1818,6 +1822,23 @@ async function main() {
     clearTimeout(lookPush);
     lookPush = window.setTimeout(() => { void cloud.saveLook(sel.car, customOf(sel)).catch(() => { /* offline: the look stays local */ }); }, 700);
   };
+  /** Home shows the player's car live: its room loads behind the still picture once the page is calm. Not on phones and weak presets. */
+  const homeCanBeLive = () => !isTouch && !potato && !noWebGPU && post.preset !== 'low';
+  let homeTimer = 0, homeSince = 0;
+  const liveHome = () => { menu.liveHome = true; orbit.dist = 6.4; orbit.el = 0.12; orbit.shift = 1.3; homeSince = performance.now(); };
+  const wakeHome = () => {
+    clearTimeout(homeTimer);
+    if (!homeCanBeLive()) { menu.liveHome = false; return; }
+    if (garage) { liveHome(); return; }
+    homeTimer = window.setTimeout(() => {
+      if (menu.screen !== 'title' || state !== 'title' || tuning) return;
+      void ensureGarageLoaded().then((room) => {
+        if (!room || !homeCanBeLive()) return;
+        liveHome();
+        if (menu.screen === 'title') menu.picture();
+      });
+    }, 1200);
+  };
   const isShowroom = (st: State) => st === 'title' || st === 'garage' || st === 'modes' || st === 'lobby' || st === 'busy';
   const menu: Menu = new Menu(sel, catalog, physics, {
     preview: () => { void (async () => {
@@ -1844,6 +1865,12 @@ async function main() {
     city: (id) => switchCity(id),
     cities: () => ({ list: CITIES, current: cityInfo.id }),
     routeKm: () => route.length_m / 1000,
+    touchTool: (tool) => {
+      if (tool === 'reset') { resume(); input.onReset(); }
+      else if (tool === 'cam') { rig.toggle(); resume(); }
+      else if (tool === 'gear') { input.assists.autoGearbox = !input.assists.autoGearbox; input.onAssistKey(); input.touch?.setManual(!input.assists.autoGearbox); menu.render(); }
+      else toggleFullscreen();
+    },
     gfx: (g2) => { void applyGfx(g2); },
     fpsCap: (cap) => { applyFpsCap(cap); },
     bench: () => { void runBench(); },
@@ -1852,8 +1879,9 @@ async function main() {
     restart: () => { menu.show('none'); if (raceLaps() > 0) void beginRace(); else { resetCar(); setState('race'); audio.muted = false; prev = performance.now(); } },
     quit: (to) => quitSession(party ? 'lobby' : to),
     screen: (sc: Screen) => {
-      if (sc === 'garage') { orbit.dist = 6.6; orbit.el = 0.17; }   // whole car in frame, just above the belt line
+      if (sc === 'garage') { orbit.dist = 6.6; orbit.el = 0.17; orbit.az = 0.5; }   // whole car in frame, just above the belt line
       if (sc === 'title' || sc === 'garage' || sc === 'modes' || sc === 'lobby') setState(sc);
+      if (sc === 'title') wakeHome();
       if (sc === 'garage') {
         preloadGarageCars();
         if (!garage && !potato) {
@@ -1895,7 +1923,7 @@ async function main() {
       }
       code = cleanCode(code);
       if (menu.partyBusy) return;
-      if (code.length < 4) { menu.partyNote = 'Type the party code your friend sent you.'; menu.render(); return; }
+      if (code.length < 4) { menu.partyNote = L('Type the party code your friend sent you.'); menu.render(); return; }
       menu.partyBusy = true; menu.partyNote = ''; menu.render();
       Party.join(code, meForParty()).then(attachParty, (e: Error) => { menu.partyNote = e.message; })
         .finally(() => { menu.partyBusy = false; if (menu.screen === 'lobby') menu.render(); });
@@ -2524,7 +2552,7 @@ async function main() {
       if (trEl) trEl.textContent = s.playing && s.track ? s.track.title : (s.muted ? 'Muted (J)' : 'Press [N] to tune');
       if (muteEl) muteEl.textContent = s.playing ? '🔊' : '🔇';
       if (volEl) volEl.textContent = `${Math.round(s.volume * 100)}%`;
-      menu.radioLabel = s.playing && s.station ? `📻 ${s.station.freq} ${s.station.name}` : '📻 Radio Off';
+      menu.radioLabel = s.playing && s.station ? `${s.station.freq} ${s.station.name}` : L('Radio off');
       if (menu.screen === 'garage') menu.render();
     };
     musicRadio.onChange(renderRadioUi);
@@ -2795,6 +2823,7 @@ async function main() {
   input.highRateSteer = (t) => ffb.sampleSteerAxisAt(t);
   const forwardGears = () => Math.max(1, ((physics[sel.car] as { drivetrain?: { gear_ratios?: number[] } })?.drivetrain?.gear_ratios?.length ?? 8) - 2);
   menu.ctl = new ControlsUi(input, ffb, () => { if (menu.screen === 'controls') menu.render(); }, forwardGears);
+  menu.touch = isTouch;
   const menuNav = new MenuNav(document.getElementById('menu')!);
   const helpEl = document.getElementById('help');
   input.onDevice = () => { if (helpEl) helpEl.innerHTML = input.helpHtml(); };
@@ -3455,7 +3484,7 @@ async function main() {
       if (wasInSession && sel.mode === 'race' && !party) {
         citySwitching = false;
         await beginRace();
-        hud.toast(`🌍 ${cityInfo.name.toUpperCase()}`, `${cityInfo.district} · 1:1 Open World`);
+        hud.toast(cityInfo.name, cityInfo.district);
         return;
       }
       if (wasInSession) {
@@ -3484,12 +3513,12 @@ async function main() {
       await steadyFrames(3, 68, 2200);
       loader.progress(100);
       loader.hide();
-      hud.toast(`🌍 ${cityInfo.name.toUpperCase()}`, `${cityInfo.district} · 1:1 Open World`);
+      hud.toast(cityInfo.name, cityInfo.district);
     } catch (e) {
       console.error('Seamless city switch failed', e);
       citySwitching = false;
       loader.hide();
-      hud.toast('CITY SWITCH FAILED', e instanceof Error ? e.message : String(e));
+      hud.toast(L('The city could not be loaded'), e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -3600,12 +3629,12 @@ async function main() {
 
   addEventListener('gamepadconnected', () => {
     const n = connectedGamepads().length;
-    hud.toast(`🎮 CONTROLLER ${n} CONNECTED`, n >= 2 ? '2-Player Split-Screen ready for TV couch play!' : 'Controller ready · plug in a 2nd pad for 2P TV');
+    hud.toast(L('Controller {n} connected', { n }), n >= 2 ? L('Two can play on one screen: Race, Split screen') : '');
     if (menu.screen === 'modes' || menu.screen === 'lobby') menu.render();
   });
   addEventListener('gamepaddisconnected', () => {
     const n = connectedGamepads().length;
-    hud.toast('🎮 CONTROLLER DISCONNECTED', `${n} controller${n === 1 ? '' : 's'} active`);
+    hud.toast(L('Controller disconnected'), '');
     if (menu.screen === 'modes' || menu.screen === 'lobby') menu.render();
   });
 
@@ -3647,7 +3676,11 @@ async function main() {
     } else if (isFreeSession) {
       radioComms.systemNotice('Tuned to 146.52 MHz Local Street Radio (5.0 km range) · Speed cameras active.');
     }
-    { const w = params.get('weather'); if (w === 'dry' || w === 'rain') worldClock.setWeather(w); else worldClock.rollWeather(!isFreeSession); }
+    {
+      const w = params.get('weather') ?? (mode === 'race' ? sel.weather : 'auto');
+      if (w === 'dry' || w === 'rain') worldClock.setWeather(w); else worldClock.rollWeather(!isFreeSession);
+      if (mode === 'race' && sel.hour >= 0) worldClock.setHour(sel.hour);
+    }
     // solo free roam: the weather changes with the clock (worldClock.ts); online sessions do not synchronise weather, so they keep a fixed one; ?weather= pins it
     worldClock.dynamic = mode === 'free' && !params.get('weather');
     worldClock.onWeatherChange = (w) => kitSky?.setWeather(w);
@@ -4066,29 +4099,28 @@ async function main() {
       camera.quaternion.copy(visual.model.getWorldQuaternion(cabQ)).multiply(cabQ.setFromEuler(cabE.set((pos ? v.tilt + C.p + 5 : C.p) * Math.PI / 180, Math.PI + C.y * Math.PI / 180, 0)));
       const f = pos ? v.fov : 58; if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } if (showPost) showPost.focus.value = 0.8; return;
     }
-    if (!orbit.drag && performance.now() > orbit.holdUntil) orbit.az += dt * (state === 'title' ? 0.16 : 0.08);
+    if (inGarage && state === 'title') orbit.az = 0.62 + 0.3 * Math.sin((performance.now() - homeSince) * 0.00009);   // home: slowly past the front of the car
+    else if (!orbit.drag && performance.now() > orbit.holdUntil) orbit.az += dt * 0.08;
     const w = window.innerWidth, h = Math.max(1, window.innerHeight);
     const aspect = w / h;
     const portrait = aspect < 0.92;
     const phoneLandscape = !portrait && (h <= 540 || (w <= 1000 && matchMedia('(pointer: coarse)').matches));
-    const compactDesktop = !portrait && !phoneLandscape && w <= 1320;
-    const drawerOpen = menu.garageDrawerOpen;
+    const dock = state === 'garage' && !menu.garageHideUi && !phoneLandscape;   // the parts lie along the bottom
     // Frame the hero car cleanly away from every UI panel (note: lookAt subtracts `orbit.shift * right`,
-    // so POSITIVE shift moves the car RIGHT of the left Title rail, and NEGATIVE shift moves the car LEFT
-    // away from the right-hand Garage customization drawer!):
+    // so POSITIVE shift moves the car right of the home list, NEGATIVE left of a phone's parts list):
     const targetShift = portrait ? 0
-      : state === 'title' ? (phoneLandscape ? 1.05 : 1.55)
-      : state === 'garage' ? (drawerOpen ? (phoneLandscape ? -1.35 : compactDesktop ? -0.95 : -0.58) : 0)
+      : state === 'title' ? 1.3
+      : phoneLandscape && state === 'garage' && !menu.garageHideUi ? -1.5
       : 0;
     orbit.shift += (targetShift - orbit.shift) * (1 - Math.exp(-dt * 4.5));
-    // In portrait Garage with bottom drawer open, aim slightly lower so the car sits high in the clear upper window;
+    // with the parts along the bottom, aim lower so the car stands in the free upper part;
     // when raised on the 2-post hydraulic lift, gently track the car's height so it stays framed cleanly.
     const liftAim = inGarage && garage ? garage.workshop.liftHeight * 0.65 : 0;
-    const garageY = (portrait && drawerOpen ? 0.08 : portrait ? 0.40 : 0.58) + liftAim;
+    const garageY = (dock ? (portrait ? -0.55 : 0.1) : portrait ? 0.4 : 0.58) + liftAim;
     if (inGarage) tmpT.set(0, garageY, 0); else tmpT.copy(carPos).add(tmpD.set(0, 0.25, 0));
     const baseDist = inGarage ? Math.min(7.6, Math.max(3.2, orbit.dist)) : orbit.dist;
     const dist = portrait ? Math.min(inGarage ? 8.4 : 11.5, baseDist * 1.24)
-      : phoneLandscape && state === 'garage' && drawerOpen ? Math.min(8.0, baseDist * 1.12)
+      : phoneLandscape && state === 'garage' ? Math.min(8.4, baseDist * 1.2)
       : baseDist;
     const ce = Math.cos(orbit.el);
     tmpP.set(Math.sin(orbit.az) * ce, Math.sin(orbit.el), Math.cos(orbit.az) * ce).multiplyScalar(dist).add(tmpT);
@@ -4216,9 +4248,9 @@ async function main() {
     });
     menu.show(gate ? 'welcome' : 'title');
     if (adaptive) {
-      if (deferWorldBoot && Number.isNaN(stored)) menu.setTuning(false, 'Auto quality (tunes on first drive)');
+      if (deferWorldBoot && Number.isNaN(stored)) menu.setTuning(false, L('The quality is measured on your first drive'));
       else startTuning(false);
-    } else menu.setTuning(false, potato ? POTATO_NOTE : params.has('scale') || PRESET_ORDER.includes(params.get('quality') as PresetName) ? 'Graphics pinned by the URL' : `Graphics fixed: ${gfx}`);
+    } else menu.setTuning(false, potato ? POTATO_NOTE : params.has('scale') || PRESET_ORDER.includes(params.get('quality') as PresetName) ? L('The quality is set by the page address') : '');
     visual.setPaint(paintOf(sel, catalog), sel.finish);
   }
   setExtra();
@@ -4939,8 +4971,9 @@ async function main() {
       remote.update(now, camera);
       if (party && driving()) { const out = remote.outgoing(now, pos, quat, car.body.linvel()); if (out) party.sendPose(out, paintInt()); }
     }
-    // The 3D garage ONLY runs when actually inside the Garage screen (zero GPU waste on Main Menu / Modes / Lobby / Shop / Settings / Profile!)
-    const wants3dGarage = menu.screen === 'garage' && !!garage;
+    // the 3D garage runs only where it is seen; every other menu page is a still picture
+    // (on the home page of a desktop too: the player's own car stands in its room behind the list)
+    const wants3dGarage = !!garage && (menu.screen === 'garage' || (menu.screen === 'title' && menu.liveHome && !menu.identity.needsPick));
     const menuStaticBg = !tuning && !driving() && state !== 'busy' && !wants3dGarage;
     setGarage(wants3dGarage && !tuning);
     if (inGarage) {

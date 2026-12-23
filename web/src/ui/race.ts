@@ -34,7 +34,7 @@ function rules(m: Menu) {
     ${row(L('Laps'), choices('laps', [1, 3, 5, 10].map((n) => ({ v: n, label: String(n), on: sel.laps === n }))))}
     ${rivals(m)}
     ${row(L('Kind of race'), choices('sanctioned', [{ v: '0', label: L('Street race'), on: !m.sanctionedMode }, { v: '1', label: L('Closed circuit'), on: m.sanctionedMode }]), m.sanctionedMode ? L('By day, no traffic, no police') : L('At night, on open streets'))}
-    ${m.sanctionedMode ? '' : row(L('Police'), city?.mandatoryCops ? `<span class="fixed">${L('Always')}</span>` : onOff('copmode', sel.copMode), city?.mandatoryCops ? esc(city.patrolNote) : sel.copMode ? L('Half as much again for winning; being caught costs you') : '')}
+    ${m.sanctionedMode ? '' : row(L('Police'), city?.mandatoryCops ? `<span class="fixed">${L('Always')}</span>` : onOff('copmode', sel.copMode), city?.mandatoryCops ? L('The centre of this city is always patrolled') : sel.copMode ? L('Half as much again for winning; being caught costs you') : '')}
     ${row(L('Weather'), choices('race-weather', [{ v: 'auto', label: L('Any'), on: sel.weather === 'auto' }, { v: 'dry', label: L('Dry'), on: sel.weather === 'dry' }, { v: 'rain', label: L('Rain'), on: sel.weather === 'rain' }]))}
     ${m.sanctionedMode ? '' : row(L('Time of day'), choices('race-hour', TIMES.map(([h, label]) => ({ v: h, label: L(label), on: sel.hour === h }))))}
     ${row(L('Cars'), choices('spec-class', [{ v: '0', label: L('As built'), on: !m.specClass }, { v: '1', label: L('All equal'), on: m.specClass }]), m.specClass ? L('Everybody drives the standard car') : '')}

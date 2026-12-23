@@ -156,6 +156,9 @@ export class TouchControls {
     this.root.classList.toggle('tilt', on);
   }
 
+  /** Shift buttons beside the pedals while the gearbox is manual. */
+  setManual(on: boolean) { this.root.querySelector<HTMLElement>('.shift')!.hidden = !on; }
+
   /** Edge events are consumed once per physics tick. */
   takeShifts(): { up: boolean; down: boolean } {
     const r = { up: this.state.shiftUp, down: this.state.shiftDown };
