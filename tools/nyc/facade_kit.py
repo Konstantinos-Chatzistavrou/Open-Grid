@@ -406,11 +406,14 @@ def shop_pane(p):
     p.box(d0 + .07, d0 + .10, .85, 1.35, .085, .13, "metal")
 
 
+SIGN_OUT = .165
+
+
 def shop_sign(p):
     """Sign board; the browser and Unreal put the shop's kind on it in the city's language."""
-    a = p.w / 2
-    p.box(-a, a, 0, p.h, 0, .055, "shop")
-    p.face([(-a + .04, .04, .058), (a - .04, .04, .058), (a - .04, p.h - .04, .058), (-a + .04, p.h - .04, .058)], "sign")
+    a, d = p.w / 2, SIGN_OUT if p.hi else 0                                        # the full shopfront has a real fascia: the board hangs on it
+    p.box(-a, a, 0, p.h, d, d + .055, "shop")
+    p.face([(-a + .04, .04, d + .058), (a - .04, .04, d + .058), (a - .04, p.h - .04, d + .058), (-a + .04, p.h - .04, d + .058)], "sign")
 
 
 def shop_shutter(p):
@@ -587,7 +590,7 @@ def sign_word(p):
     m = o.to_mesh()
     k = min(1, (p.w - .3) / max(.01, max(v.co.x for v in m.vertices) - min(v.co.x for v in m.vertices)))
     for f in m.polygons:
-        p.face([(m.vertices[i].co.x * k, p.h / 2 + m.vertices[i].co.y * k, .066 + m.vertices[i].co.z) for i in f.vertices], "white")
+        p.face([(m.vertices[i].co.x * k, p.h / 2 + m.vertices[i].co.y * k, SIGN_OUT + .066 + m.vertices[i].co.z) for i in f.vertices], "white")
     o.to_mesh_clear()
     bpy.data.objects.remove(o)
 

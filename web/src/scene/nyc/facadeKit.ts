@@ -138,6 +138,36 @@ export class FacadeKit {
   casters() { return this.pools.filter((p) => CASTS.has(p.name) && p.mesh.visible).map((p) => p.mesh); }
   removeTile(key: string) { if (this.tiles.delete(key)) this.again = true; }
 
+  /** The cafe tables and chairs about to be hit by a car: taken out of the picture here, returned as separate models at the same place. */
+  takeTerraces(hit: (x: number, z: number) => boolean) {
+    const out: { x: number; y: number; z: number; yaw: number; parts: { pos: number[]; nor: number[]; mat: number[][]; box: number[] }[] }[] = [];
+    for (const t of this.tiles.values()) {
+      const r = t.rec.get('terrace'); if (!r) continue;
+      for (let i = 0; i < r.length; i += STRIDE) {
+        const [X, Y, Z, dx, dz] = r.subarray(i, i + 5), cx = X - dz * 1.35, cz = Z + dx * 1.35;
+        if (Y < -1e3 || !hit(cx, cz)) continue;
+        r[i + 1] = -1e4;
+        out.push({ x: X, y: Y, z: Z, yaw: Math.atan2(-dz, dx), parts: this.terraceParts() });
+      }
+    }
+    if (out.length) { const p = this.pools.find((q) => q.name === 'terrace'); if (p) this.fill(p); }
+    return out;
+  }
+  private parts: { pos: number[]; nor: number[]; mat: number[][]; box: number[] }[] | null = null;
+  /** two tables and four chairs, in metres: x along the wall, y up, z away from it */
+  private terraceParts() {
+    if (this.parts) return this.parts;
+    const g = this.pools.find((q) => q.name === 'terrace')!.base, P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, L = g.attributes.look.array;
+    const by = new Map<number, { pos: number[]; nor: number[]; mat: number[][]; box: number[] }>();
+    for (let t = 0; t < P.length; t += 9) {
+      const x = (P[t] + P[t + 3] + P[t + 6]) / 3, table = x < 0 ? -0.85 : 0.85, d = x - table, id = table * 10 + (Math.abs(d) < 0.345 ? 0 : Math.sign(d)), v = t / 3;
+      let q = by.get(id); if (!q) by.set(id, (q = { pos: [], nor: [], mat: [], box: [1e9, -1e9, 1e9, -1e9, 1e9, -1e9] }));
+      for (let k = 0; k < 9; k++) { q.pos.push(P[t + k]); q.nor.push(N[t + k]); const a = (k % 3) * 2; q.box[a] = Math.min(q.box[a], P[t + k]); q.box[a + 1] = Math.max(q.box[a + 1], P[t + k]); }
+      q.mat.push([C[v * 4], C[v * 4 + 1], C[v * 4 + 2], L[v * 4], L[v * 4 + 1]]);
+    }
+    return (this.parts = [...by.values()]);
+  }
+
   /** Refill the pools around the camera, one piece per frame, when it has moved or tiles have changed. */
   update(camera: THREE.Camera) {
     const eye = camera.position, d = camera.getWorldDirection(this.dir); d.y = 0; d.normalize();

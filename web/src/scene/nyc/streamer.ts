@@ -181,6 +181,19 @@ export class NycStreamer {
     };
     this.o.base = pubUrl(this.o.base);
     this.atm = applyNycAtmosphere(this.scene, this.renderer, { fogDensity: this.o.fogDensity });
+    const roomKind = (wx: number, wz: number): string | null => {
+      // the shop (or the home) the map shows behind this piece of wall
+      let best = 5, r0: Run | null = null, s0 = 0;
+      for (const t of this.tiles.values()) for (const r of t.runs ?? []) if (r.low < 0.6) for (const e of r.edges) {
+        const dx = e.bx - e.ax, dz = e.bz - e.az, k = Math.max(0, Math.min(1, ((wx - e.ax) * dx + (wz - e.az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(wx - e.ax - dx * k, wz - e.az - dz * k);
+        if (d < best) { best = d; r0 = r; s0 = e.s0 + (e.s1 - e.s0) * k; }
+      }
+      if (!r0) return null;
+      const q = Math.floor(r0.seed * 997 + s0 * 0.2), office = r0.kind === 2 || r0.kind === 3;
+      if (!r0.shops?.length) return this.cityId === 'nyc' ? null : KINDS[HOME0 + (office ? 6 + (q % 2) : q % 6)];
+      const k = r0.shops[Math.min(r0.shops.length - 1, Math.floor((s0 / r0.length) * r0.shops.length))];
+      return k >= 0 ? KINDS[Math.floor(k)] : this.cityId === 'nyc' ? null : KINDS[CLOSED_KIND];
+    };
     this.breaches = new Breaches(this.scene, this.pw, {
       building: (h) => { const e = this.buildingOf.get(h); return e && !e.bc.breached ? { key: e.t.key, box: e.bc.box } : null; },
       find: (cx, cy) => {
@@ -202,19 +215,8 @@ export class NycStreamer {
         for (const d of descs) { const c = this.pw.world.createCollider(d); t.colliders.push(c); surf.set(c.handle, this.o.surfaces.wall); }
       },
       streetAt: (wx, wz) => this.terrain?.atThree(wx, wz),
-      roomKind: (wx, wz) => {
-        // the shop (or the home) the map shows behind this piece of wall
-        let best = 5, r0: Run | null = null, s0 = 0;
-        for (const t of this.tiles.values()) for (const r of t.runs ?? []) if (r.low < 0.6) for (const e of r.edges) {
-          const dx = e.bx - e.ax, dz = e.bz - e.az, k = Math.max(0, Math.min(1, ((wx - e.ax) * dx + (wz - e.az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(wx - e.ax - dx * k, wz - e.az - dz * k);
-          if (d < best) { best = d; r0 = r; s0 = e.s0 + (e.s1 - e.s0) * k; }
-        }
-        if (!r0) return null;
-        const q = Math.floor(r0.seed * 997 + s0 * 0.2), office = r0.kind === 2 || r0.kind === 3;
-        if (!r0.shops?.length) return this.cityId === 'nyc' ? null : KINDS[HOME0 + (office ? 6 + (q % 2) : q % 6)];
-        const k = r0.shops[Math.min(r0.shops.length - 1, Math.floor((s0 / r0.length) * r0.shops.length))];
-        return k >= 0 ? KINDS[Math.floor(k)] : this.cityId === 'nyc' ? null : KINDS[CLOSED_KIND];
-      },
+      roomKind,
+      glazed: (wx, wz) => { const k = KINDS.indexOf(roomKind(wx, wz) ?? ''); return k >= 0 && k < HOME0 && k !== CLOSED_KIND; },
       burst: (wx, gy, wz, nx, nz, vx, vz, glass) => this.streetProps?.burst(wx, gy, wz, nx, nz, vx, vz, glass),
       facadeDepth: (from, dir, max) => {
         // the drawn facades of the tiles around the hole (once per breach; ~ms)
@@ -823,6 +825,7 @@ export class NycStreamer {
   private buildingOf = new Map<number, { t: Tile; bc: { box: BuildingColliderBox; col: RAPIER.Collider; breached: boolean } }>();
   /** Ground-floor wall crashes: rooms behind holes, rubble. main.ts calls breaches.check() after each physics step. */
   readonly breaches: Breaches;
+  private carAx = new THREE.Vector3();
 
   // ---- unloading ----------------------------------------------------------------------------------------------------------------------
   private disposeObject(root: THREE.Object3D) {
@@ -977,7 +980,13 @@ export class NycStreamer {
     this.updateVisibility();
     this.kit?.update(this.camera);
     this.props?.update(dt, carPos, carVel, onImpact);
-    this.breaches.update(dt, this.camera, this.props instanceof NycProps ? this.props.carBox : null, carVel);
+    const carBox = this.props instanceof NycProps ? this.props.carBox : null, speed = carVel ? Math.hypot(carVel.x, carVel.z) : 0;
+    if (carBox && speed > 0.4 && this.kit) {        // cafe tables on the pavement come loose just before the car reaches them
+      const ax = this.carAx.set(0, 0, 1).applyQuaternion(carBox.quat), l = Math.hypot(ax.x, ax.z) || 1, fx = ax.x / l, fz = ax.z / l, long = carBox.half[2] + 2.2 + speed * 0.06, wide = carBox.half[0] + 2.2 + speed * 0.06;
+      const found = this.kit.takeTerraces((x, z) => { const dx = x - carBox.pos.x, dz = z - carBox.pos.z; return Math.abs(dx * fx + dz * fz) < long && Math.abs(dx * fz - dz * fx) < wide; });
+      if (found.length) this.breaches.loosen(found);
+    }
+    this.breaches.update(dt, this.camera, carBox, carVel);
     const ms = performance.now() - t0;
     this.stat.streamMs += (ms - this.stat.streamMs) * 0.05;
     this.stat.commitMs += (used - this.stat.commitMs) * 0.05;

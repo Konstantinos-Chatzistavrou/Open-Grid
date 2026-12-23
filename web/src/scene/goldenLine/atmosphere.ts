@@ -555,7 +555,7 @@ export function createGoldenAtmosphere(
     u.groundBounce.value.copy(hemi!.groundColor).multiplyScalar(0.85);
     if (opts.streetFill) {
       const k = opts.streetFill * Math.min(1, u.sunIntensity.value / 3.6), c = hemi!.color, l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
-      c.setRGB(c.r + (l * 1.06 - c.r) * 0.6 * k, c.g + (l - c.g) * 0.6 * k, c.b + (l * 0.96 - c.b) * 0.6 * k); hemi!.intensity *= 1 + 2.1 * k;
+      c.setRGB(c.r + (l * 1.06 - c.r) * 0.85 * k, c.g + (l - c.g) * 0.85 * k, c.b + (l * 0.96 - c.b) * 0.85 * k); hemi!.intensity *= 1 + 2.1 * k;
     }
     u.bounce.value.copy(u.sunColor.value).multiplyScalar(u.sunIntensity.value * 0.028 * sunVis);
 

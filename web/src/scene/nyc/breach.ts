@@ -38,6 +38,8 @@ export interface BreachHost {
   facadeDepth?(origin: THREE.Vector3, dir: THREE.Vector3, max: number): number | null | undefined;
   /** what trades (or who lives) behind this point of the wall: a kind of data/cities/shops.json */
   roomKind?(x: number, z: number): string | null;
+  /** an open shop with a glass front stands here */
+  glazed?(x: number, z: number): boolean;
   /** height of the street at (x, z) */
   streetAt?(x: number, z: number): number | undefined;
   burst?(x: number, y: number, z: number, nx: number, nz: number, vx: number, vz: number, storefront: boolean): void;
@@ -51,7 +53,11 @@ const MAX_DEPTH = 9.5;
 const MIN_DEPTH = 3.6;
 const PORTAL_IN = 1.6;
 const PORTAL_OUT = 0.42;
+/** J to go through a glazed shopfront (7 m/s with a 1.6 t car) */
+const GLAZED_E = 40e3;
 const MAX_LIVE = 4;
+/** loose tables and chairs on the pavement (own meshes) */
+const MAX_STREET = 30;
 const MAX_LIGHTS = 2;
 
 const GROUP_WALL = (0x0004 << 16) | 0xffff;
@@ -384,6 +390,8 @@ interface KinPiece {
   /** a piece of furniture with its own model (slot -1): stands until the car touches it */
   mesh?: THREE.Mesh;
   resting?: boolean;
+  /** height of the ground it stands on, if not the room's floor */
+  floor?: number;
 }
 
 interface Live {
@@ -519,11 +527,14 @@ export class Breaches {
 
     const height = box.z1 - box.z0;
     const seed = Math.floor(Math.abs(box.cx * 7.31 + box.cy * 3.17) * 100) % 100000;
-    const masonry = height < 22 ? true : height > 60 ? false : seed % 3 === 0;
-    const E = masonry ? 240e3 : 75e3;
-    if (0.5 * mass * vn * vn < E) return null;
-
-    const uLocal = f.ax === 'x' ? lp.z : lp.x;
+    let masonry = height < 22 ? true : height > 60 ? false : seed % 3 === 0;
+    let E = masonry ? 240e3 : 75e3;
+    const uLocal = f.ax === 'x' ? lp.z : lp.x, energy = 0.5 * mass * vn * vn;
+    if (energy >= GLAZED_E) {                       // a glazed shopfront is a pane in a light frame on a low riser, whatever the wall above is made of
+      const p = this.map(box, face, uLocal, 0, 0.8);
+      if (this.host.glazed?.(p.x, p.z)) { masonry = false; E = GLAZED_E; }
+    }
+    if (energy < E) return null;
     if (2 * f.half < 3.6 || 2 * f.uHalf < 3.2 || height < H + 0.1) return null;
 
     const spec: BreachSpec = { cx: box.cx, cy: box.cy, face, u: uLocal, seed };
@@ -631,7 +642,7 @@ export class Breaches {
     const R = rng(spec.seed);
     const at = mapW((h0 + h1) / 2, 0, 1.5);
     const kind = this.host.roomKind?.(at.x, at.z) ?? (height > 60 ? 'hotel' : KINDS[Math.floor(R() * HOME0)]);
-    const room3d = furnish(kind, W, H, D);
+    const room3d = furnish(kind, W, H, D), glazed = this.host.glazed?.(at.x, at.z) ?? false;
     const ao = (u: number, w: number, y: number) => {
       const edge = Math.min(u - L, Rr - u, D - w, y, H - y);
       const d = Math.min(1, Math.max(0, edge) / 1.15);
@@ -656,8 +667,8 @@ export class Breaches {
 
     // Back wall + left/right side walls 
     geo.quad(flip([[L, D, 0], [L, D, H], [Rr, D, H], [Rr, D, 0]]), [0, -1, 0], backC, backMat);
-    geo.quad(flip([[L, 0, 0], [L, 0, H], [L, D, H], [L, D, 0]]), [1, 0, 0], wallColC, wallMat);
-    geo.quad(flip([[Rr, D, 0], [Rr, D, H], [Rr, 0, H], [Rr, 0, 0]]), [-1, 0, 0], wallColC, wallMat);
+    geo.quad(flip([[L, 0.06, 0], [L, 0.06, H], [L, D, H], [L, D, 0]]), [1, 0, 0], wallColC, wallMat);
+    geo.quad(flip([[Rr, D, 0], [Rr, D, H], [Rr, 0.06, H], [Rr, 0.06, 0]]), [-1, 0, 0], wallColC, wallMat);
 
     // Architectural wainscoting panels + baseboards + crown molding + recessed LED coves
     geo.box(L, Rr, D - 0.07, D, 0.01, 0.18, trimC, trimMat);
@@ -681,11 +692,35 @@ export class Breaches {
     const masonryCol: RGB = [0.44, 0.24, 0.18];
     const concreteCol: RGB = [0.46, 0.45, 0.43];
     const rebarCol: RGB = [0.38, 0.34, 0.32];
+    // the threshold under the broken wall
+    geo.box(h0 - 0.4, h1 + 0.4, -PORTAL_OUT - 0.03, 0.06, -0.08, 0.02, [0.34, 0.33, 0.31], MAT_PLASTER);
+    if (glazed) {
+      // a shopfront: bent stumps of its frame and the glass that stayed in the rebates
+      const frame: RGB = [0.10, 0.095, 0.09], pane: RGB = [0.62, 0.72, 0.70];
+      for (const [u, s] of [[h0, 1], [h1, -1]] as const) {
+        geo.box(Math.min(u, u - s * 0.07), Math.max(u, u - s * 0.07), 0.02, 0.10, 0, HOLE_H + 0.05, frame, MAT_METAL);
+        for (let y = 0.35 + R() * 0.3; y < HOLE_H - 0.3; y += 0.30 + R() * 0.45) {
+          const l = 0.08 + R() * R() * 0.42, d = 0.15 + R() * 0.3;
+          for (const n of [1, -1]) { const q: [number, number, number][] = [[u, 0.06, y], [u + s * l, 0.06, y + d * (R() - 0.2)], [u, 0.06, y + d], [u, 0.06, y + d]]; geo.quad(n * s > 0 ? q : q.reverse(), [0, n, 0], pane, MAT_GLASS); }
+        }
+      }
+      geo.box(h0 - 0.07, h1 + 0.07, 0.02, 0.10, HOLE_H, HOLE_H + 0.07, frame, MAT_METAL);
+      for (let u = h0 + 0.1; u < h1 - 0.2; u += 0.22 + R() * 0.5) {
+        const l = 0.12 + R() * R() * 0.7, d = 0.14 + R() * 0.32;
+        for (const n of [1, -1]) { const q: [number, number, number][] = [[u, 0.06, HOLE_H], [u + d * R(), 0.06, HOLE_H - l], [Math.min(h1, u + d), 0.06, HOLE_H], [Math.min(h1, u + d), 0.06, HOLE_H]]; geo.quad(n > 0 ? q : q.reverse(), [0, n, 0], pane, MAT_GLASS); }
+      }
+      for (let k = 0; k < 26; k++) {                                 // shards on the floor
+        const u = h0 + R() * holeW, w = 0.1 + R() * R() * 3, r0 = 0.03 + R() * 0.09, a = R() * 6.3, c = (q: number): [number, number, number] => [u + Math.cos(a + q) * r0, w + Math.sin(a + q) * r0, 0.022];
+        for (const q of [[c(0), c(2), c(4), c(4)], [c(4), c(2), c(0), c(0)]] as [number, number, number][][]) geo.quad(q, [0, 0, 1], pane, MAT_GLASS);
+      }
+    } else {
+    // one building is one material: brick or concrete, block by block a little lighter or darker
+    const base = spec.seed % 100 < 55 ? masonryCol : concreteCol, tones = Array.from({ length: 12 }, () => 0.84 + R() * 0.26), tone = (k: number) => base.map((c) => c * tones[k % 12]) as RGB;
     for (let k = 0; k < 6; k++) {
       const y0 = (k / 6) * HOLE_H, y1 = ((k + 1) / 6) * HOLE_H;
       const jL = 0.06 + R() * 0.20, jR = 0.06 + R() * 0.20;
-      geo.box(h0 - 0.08, h0 + jL, -0.04, 0.44, y0, y1, k % 2 === 0 ? masonryCol : concreteCol, MAT_BRICK);
-      geo.box(h1 - jR, h1 + 0.08, -0.04, 0.44, y0, y1, k % 2 === 0 ? concreteCol : masonryCol, MAT_BRICK);
+      geo.box(h0 - 0.08, h0 + jL, -0.04, 0.44, y0, y1, tone(k), MAT_BRICK);
+      geo.box(h1 - jR, h1 + 0.08, -0.04, 0.44, y0, y1, tone(k + 3), MAT_BRICK);
       if (k % 2 === 1) {
         geo.box(h0 + jL - 0.02, h0 + jL + 0.24, 0.16, 0.22, y0 + 0.14, y0 + 0.175, rebarCol, MAT_METAL);
         geo.box(h1 - jR - 0.24, h1 - jR + 0.02, 0.16, 0.22, y0 + 0.24, y0 + 0.275, rebarCol, MAT_METAL);
@@ -694,8 +729,9 @@ export class Breaches {
     for (let k = 0; k < 7; k++) {
       const u0 = h0 + (k / 7) * holeW, u1 = h0 + ((k + 1) / 7) * holeW;
       const drop = 0.06 + R() * 0.24;
-      geo.box(u0, u1, -0.04, 0.44, HOLE_H - drop, HOLE_H + 0.16, k % 2 === 0 ? concreteCol : masonryCol, MAT_BRICK);
+      geo.box(u0, u1, -0.04, 0.44, HOLE_H - drop, HOLE_H + 0.16, tone(k + 3), MAT_BRICK);
       if (k % 2 === 0) geo.box(u0 + 0.14, u0 + 0.175, 0.14, 0.20, HOLE_H - drop - 0.24, HOLE_H - drop, rebarCol, MAT_METAL);
+    }
     }
 
     // ---- The furnished room: heavy pieces stop the car, light ones (tables, chairs) are thrown when it touches them
@@ -789,9 +825,15 @@ export class Breaches {
     //  2) 7 HEAVY collapsing upper-lintel concrete/brick chunks (55-155 kg) cascading down onto the car's hood/roof!
     if (crash) {
       const out = inDir.clone().negate();
-      const storefront = height >= 22 && !(height <= 60 && spec.seed % 3 === 0);
+      const storefront = glazed || (height >= 22 && !(height <= 60 && spec.seed % 3 === 0));
       this.host.burst?.(pc.x, center.y, pc.z, out.x, out.z, crash.preV.x, crash.preV.z, storefront);
-      for (let i = 0; i < 10; i++) {
+      if (glazed) for (let i = 0; i < 16; i++) {                      // splinters of the frame and thick pieces of glass, no masonry
+        const bar = i % 3 === 0, p = mapW(h0 + 0.2 + R() * Math.max(0.4, holeW - 0.4), R() * 0.6, 0.4 + R() * (HOLE_H - 0.6));
+        const size = bar ? new THREE.Vector3(0.05, 0.05, 0.35 + R() * 0.7) : new THREE.Vector3(0.10 + R() * 0.22, 0.012, 0.08 + R() * 0.2);
+        const vel = inDir.clone().multiplyScalar((2.5 + R() * 5) * (R() < 0.75 ? 1 : -0.4)).addScaledVector(tanDir, (R() - 0.5) * 5).add(new THREE.Vector3(0, 0.8 + R() * 2.6, 0));
+        spawnKin(p, size, bar ? [0.10, 0.095, 0.09] : [0.55, 0.64, 0.62], vel, bar ? 4 : 1.5);
+      }
+      for (let i = 0; i < (glazed ? 0 : 10); i++) {
         const s = 0.15 + R() * 0.20;
         const brick = R() < 0.55;
         const p = mapW(h0 + 0.2 + R() * Math.max(0.4, holeW - 0.4), -0.15 + R() * 0.8, 0.5 + R() * (HOLE_H - 0.7));
@@ -804,7 +846,7 @@ export class Breaches {
         spawnKin(p, size, brick ? [0.46, 0.22, 0.16] : [0.44, 0.43, 0.41], vel, 12 + R() * 20);
       }
       // Heavy upper-lintel concrete & masonry slabs dropping down right onto the car!
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < (glazed ? 0 : 7); i++) {
         const s = 0.30 + R() * 0.22;
         const brick = R() < 0.45;
         const uDrop = (h0 + h1) * 0.5 + (R() - 0.5) * Math.min(2.4, holeW * 0.65);
@@ -863,7 +905,7 @@ export class Breaches {
     if (carBox) this.invQ.copy(carBox.quat).invert();
     const cvx = carVel?.x ?? 0, cvy = carVel?.y ?? 0, cvz = carVel?.z ?? 0;
 
-    for (const l of this.live) {
+    for (const l of this.street ? [...this.live, this.street] : this.live) {
       l.age += h;
       for (let i = l.pending.length - 1; i >= 0; i--) {
         if (l.age >= l.pending[i].at) { l.pending[i].make(); l.pending.splice(i, 1); }
@@ -924,7 +966,7 @@ export class Breaches {
           }
         }
 
-        if (p.mesh) this.settle(p, l.center.y);
+        if (p.mesh) this.settle(p, p.floor ?? l.center.y);
         if (p.pos.y <= p.groundY) {
           p.pos.y = p.groundY;
           if (Math.abs(p.vel.y) > 0.85) {
@@ -948,6 +990,31 @@ export class Breaches {
       }
       if (moved) this.sync(l);
     }
+  }
+
+  /** Cafe tables and chairs from the pavement: stand where they stood until the car touches them (the oldest are cleared away). */
+  private street: Live | null = null;
+  loosen(sets: { x: number; y: number; z: number; yaw: number; parts: { pos: number[]; nor: number[]; mat: number[][]; box: number[] }[] }[]) {
+    const l = (this.street ??= {
+      spec: { cx: 0, cy: 0, face: 0, u: 0, seed: 0 }, key: '', group: new THREE.Group(), portal: new THREE.Mesh(this.box, this.portalMat), light: null,
+      face: { ax: 'x', s: 1, plane: 0 }, center: new THREE.Vector3(), quat: new THREE.Quaternion(), pieces: [], pending: [], age: 0,
+    });
+    for (const set of sets) {
+      const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), set.yaw);
+      for (const p of set.parts) {
+        const [x0, x1, y0, y1, z0, z1] = p.box, c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        const g = new Geo((u, w, y) => new THREE.Vector3(u, y, w).sub(c), () => 1);
+        g.add(p.pos, p.nor, p.mat.map((m) => [m[0], m[1], m[2], m[3], m[4], 0, 0] as RoomMat), 0);
+        const mesh = new THREE.Mesh(g.build(), this.roomMat), pos = c.clone().applyQuaternion(quat).add(new THREE.Vector3(set.x, set.y, set.z));
+        mesh.position.copy(pos); mesh.quaternion.copy(quat); mesh.receiveShadow = true;
+        this.scene.add(mesh);
+        l.pieces.push({
+          pos, vel: new THREE.Vector3(), quat: quat.clone(), angVel: new THREE.Vector3(), size: new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), groundY: set.y + (y1 - y0) / 2, floor: set.y,
+          slot: -1, massKg: 6, heavy: false, hitCarCd: 0, delay: 0, sleeping: false, mesh, resting: true,
+        });
+      }
+    }
+    while (l.pieces.length > MAX_STREET) { const p = l.pieces.shift()!; p.mesh!.removeFromParent(); p.mesh!.geometry.dispose(); }
   }
 
   /** Does the car touch this standing or fallen piece? Then it flies off with the car's speed. */
@@ -984,6 +1051,8 @@ export class Breaches {
 
   clear() {
     for (const l of this.live) this.remove(l);
+    for (const p of this.street?.pieces ?? []) { p.mesh!.removeFromParent(); p.mesh!.geometry.dispose(); }
+    this.street = null;
     this.live = [];
     this.specs = [];
     for (const o of this.warm) o.removeFromParent();
