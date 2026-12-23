@@ -90,3 +90,20 @@ A phone is held on its side: 844x390, 740x360 and 932x430 are the sizes to desig
 - With the on-screen keyboard open the menu shrinks to what is left and shows only the form.
 - Race display: speed, map, position and lap, steering, pedals, camera and pause. Everything else is behind Pause, More.
 - Pictures: `<id>_s.webp` (1280 px cities, 960 px cars).
+
+## Next step: the picture is the menu (agreed 2026-12-23)
+
+The first version is tidy but reads like an app: too many boxes, the same dim garage behind everything, hard cuts between screens. The user chose a calmer,
+more expensive direction, with the quality of Gran Turismo on a big screen as the measure. Our own look: no layout, icon, font or picture of another game is copied.
+Rounded edges, landscape-only phones, our fonts, colours and street grids stay.
+
+1. **Home:** the car fills the whole screen in a beautiful spot of the chosen city. One large "Drive" button. Everything else is one slim row of icons with names at the bottom.
+2. **City selector:** full-screen city pictures to swipe through, the name very large, the street grid drawing itself.
+3. **Garage:** the car in bright studio light. The camera glides to the part being changed, for every part and every setting (ride height, springs, camber, caster,
+   toe, track width, tyre pressure, brake bias, differential, aero). Tiny changes get a thin helper line with the value. One row of choices at the bottom, and "Whole car" to go back.
+4. **Between screens:** the camera travels from one place to the next; no hard cuts. With reduced motion: a short fade.
+5. **Sound:** quiet music and soft clicks, each with its own volume, and off when the player wants silence.
+6. **Fewer things:** no outline around everything, no box inside a box, no picture darkened until the car disappears. Text sits on the calm part of the picture.
+7. **Weak phones:** live scenes become still pictures of the same view, so the menus stay smooth.
+
+Order: home and garage first, on a landscape phone and on desktop, in the running game. The user judges those two before any other screen is changed. Then the Unreal version follows.
