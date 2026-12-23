@@ -93,6 +93,14 @@ void ui_results(Session* s, const char* json)
     for (const Json& row : j["rows"].items) r.rows.push_back({row["name"].str(), row["seconds"].num(), 0.0, row["finished"].truth(true), row["you"].truth()});
     s->ui.results(r);
 }
+void ui_readout(Session* s, const char* json)
+{
+    const Json v = Json::parse(json);
+    Readout r;
+    r.shown = true; r.kmh = v["kmh"].whole(); r.gear = v["gear"].text; r.racing = v["racing"].truth();
+    r.countdown = v["countdown"].number; r.time = v["time"].number; r.last = v["last"].number; r.best = v["best"].number; r.lap = v["lap"].whole(1); r.laps = v["laps"].whole(1);
+    s->ui.readout(r);
+}
 void ui_party(Session* s, const char* json)
 {
     const Json j = Json::parse(json);

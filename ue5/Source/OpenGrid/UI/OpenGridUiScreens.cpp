@@ -873,4 +873,27 @@ void Ui::screenLoading()
     for (const char c : m_loadingCity) pick += static_cast<unsigned char>(c);
     paragraph(Font::Regular, tok::SizeBody, tok::MarginX, m_h - 140.0f, 420.0f, tr(Hints[pick % 6]), tok::Dust);
 }
+
+void Ui::drawReadout()
+{
+    const Readout& r = m_readout;
+    if (!r.shown) return;
+    const float right = m_w - tok::MarginX;
+    gradient(0.0f, m_h - 240.0f, m_w, 240.0f, tok::Road.alpha(0.0f), tok::Road.alpha(0.60f), true);
+    const float unit = width(Font::Medium, tok::SizeBody, "km/h");
+    textRight(Font::Medium, tok::SizeBody, right, m_h - 64.0f, "km/h", tok::Dust);
+    textRight(Font::Title, 96.0f, right - unit - 14.0f, m_h - 64.0f, std::to_string(r.kmh), tok::Paint);
+    textRight(Font::Name, tok::SizeSection, right, m_h - 100.0f, r.gear, tok::Paint);
+    if (!r.racing) return;
+    gradient(0.0f, 0.0f, m_w, 260.0f, tok::Road.alpha(0.60f), tok::Road.alpha(0.0f), true);
+    text(Font::Medium, tok::SizeRow, tok::MarginX, 88.0f, tr("Lap {0} of {1}", std::to_string(r.lap), std::to_string(r.laps)), tok::Paint);
+    text(Font::Title, tok::SizeTitle, tok::MarginX - 3.0f, 160.0f, r.time > 0.0 ? clock(r.time) : std::string("0:00.000"), tok::Paint);
+    if (r.last > 0.0) text(Font::Medium, tok::SizeBody, tok::MarginX, 194.0f, tr("Last lap") + "  " + clock(r.last), tok::Dust);
+    if (r.best > 0.0) text(Font::Medium, tok::SizeBody, tok::MarginX, 224.0f, tr("Best lap") + "  " + clock(r.best), r.best >= r.last ? tok::Sodium : tok::Dust);
+    if (r.countdown > 0.0) m_started = m_now;
+    const float since = static_cast<float>(m_now - m_started);
+    if (r.countdown <= 0.0 && since > 1.0f) return;
+    const std::string big = r.countdown > 0.0 ? std::to_string(static_cast<int>(std::ceil(r.countdown))) : tr("Go");
+    text(Font::Title, tok::SizePlace, (m_w - width(Font::Title, tok::SizePlace, big)) * 0.5f, m_h * 0.42f, big, tok::Paint.alpha(r.countdown > 0.0 ? 1.0f : 1.0f - since));
+}
 } // namespace ogui

@@ -57,7 +57,7 @@ def library():
         getattr(lib, name).argtypes = [ctypes.c_void_p, ctypes.c_int]
     for name in ("ui_press", "ui_ingame"):
         getattr(lib, name).argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
-    for name in ("ui_clip", "ui_results", "ui_party", "ui_account"):
+    for name in ("ui_clip", "ui_readout", "ui_results", "ui_party", "ui_account"):
         getattr(lib, name).argtypes = [ctypes.c_void_p, ctypes.c_char_p]
     for name in ("ui_free", "ui_screen", "ui_typing", "ui_log", "ui_saved"):
         getattr(lib, name).argtypes = [ctypes.c_void_p]

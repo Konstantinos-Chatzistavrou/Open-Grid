@@ -183,6 +183,15 @@ def shots(new):
     yield "results_places", lambda: results({"place": 2, "seconds": 316.0, "xp": 420, "credits": 0, "rows": [{"name": "Noor", "seconds": 311.3}, {"name": "Mika", "seconds": 316.0, "you": True}, {"name": "Sascha", "seconds": 0, "finished": False}]})
     yield "loading", loading
 
+    def driving(value):
+        m = new()
+        m.frame()
+        m.send("readout", value)
+        return m, m.settle()
+
+    yield "driving", lambda: driving({"kmh": 187, "gear": "4", "racing": True, "lap": 2, "laps": 3, "time": 141.38, "last": 101.82, "best": 101.82})
+    yield "countdown", lambda: driving({"kmh": 0, "gear": "N", "racing": True, "lap": 1, "laps": 3, "countdown": 1.4})
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

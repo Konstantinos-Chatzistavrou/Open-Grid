@@ -62,6 +62,8 @@ struct RaceResult { int place = 1; double seconds = 0.0; double bestLap = 0.0; i
 struct PartyMember { std::string name, car; bool leader = false, you = false, ready = false; };
 struct PartyState { enum class Link : std::uint8_t { Off, Connecting, On, Lost } link = Link::Off; bool leader = true; std::string city, note; std::vector<PartyMember> members; };
 struct Account { bool signedIn = false; std::string name, licence; int xp = 0, credits = 0; double rating = 0.0, safety = 0.0; };
+/** what the player sees while driving: speed and gear, and in a race the lap and the times */
+struct Readout { bool shown = false; int kmh = 0; std::string gear; bool racing = false; double countdown = 0.0, time = 0.0, last = 0.0, best = 0.0; int lap = 1, laps = 1; };
 struct DrivingHelp { bool abs = true, traction = true, stability = true, automatic = true; int steering = 1; };
 
 /** What the interface needs from the game. The answers may change at any time; they are asked for again every frame. */
@@ -159,6 +161,7 @@ public:
     // news from the game
     void loading(const std::string& city, float progress);
     void results(const RaceResult& result);
+    void readout(const Readout& state) { m_readout = state; }
     void party(const PartyState& state) { m_party = state; }
     void account(const Account& state, const std::string& message) { m_account = state; m_accountNote = message; }
     void toast(const std::string& text, bool warning);
@@ -240,6 +243,7 @@ private:
     void screenPause();
     void screenResults();
     void screenLoading();
+    void drawReadout();
     void dialog();
     void startDrive(const std::string& cityId);
     void showCurrentCar();
@@ -268,6 +272,8 @@ private:
     std::string m_accountNote;
     std::string m_mail, m_password, m_code, m_recovery;     // while they are typed, never saved
     RaceResult m_result;
+    Readout m_readout;
+    double m_started = -10.0;                               // when the countdown of this race ended
     double m_oldRecord = 0.0;
     bool m_newRecord = false;
     std::string m_loadingCity;

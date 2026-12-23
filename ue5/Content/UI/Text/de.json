@@ -303,5 +303,9 @@
 "That is not a recovery code.": "Das ist kein Wiederherstellungscode.",
 "The city could not be loaded.": "Die Stadt konnte nicht geladen werden.",
 "The route of this city is missing.": "Die Strecke dieser Stadt fehlt.",
-"{0} hp": "{0} PS"
+"{0} hp": "{0} PS",
+"Lap {0} of {1}": "Runde {0} von {1}",
+"Last lap": "Letzte Runde",
+"Go": "Los",
+"Mixed": "Gemischt"
 }

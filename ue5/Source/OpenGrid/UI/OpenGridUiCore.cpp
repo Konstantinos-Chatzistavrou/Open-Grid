@@ -339,7 +339,13 @@ const std::vector<DrawCmd>& Ui::frame(double seconds, float w, float h)
     m_w = w / m_scale;
     m_h = h / m_scale;
     m_list.clear(); m_nextHits.clear(); m_prompts.clear();
-    if (m_stack.empty()) { m_keys.clear(); return m_list; }
+    if (m_stack.empty())
+    {
+        m_keys.clear(); m_clicked = false; m_moved = false; m_wheel = 0.0f; m_alpha = 1.0f; m_shift = 0.0f;
+        drawReadout();
+        if (m_now < m_toastUntil && !m_toast.empty()) text(Font::Medium, tok::SizeBody, tok::MarginX, m_h - 40.0f, m_toast, m_toastWarning ? tok::Sodium : tok::Paint);
+        return m_list;
+    }
 
     m_key = -1; m_used = false; m_clickRow = NoRow;
     if (!m_keys.empty()) { m_key = m_keys.front(); m_keys.erase(m_keys.begin()); }

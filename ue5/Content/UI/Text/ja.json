@@ -303,5 +303,9 @@
 "That is not a recovery code.": "復元コードの形ではありません。",
 "The city could not be loaded.": "街を読み込めませんでした。",
 "The route of this city is missing.": "この街のルートがありません。",
-"{0} hp": "{0} hp"
+"{0} hp": "{0} hp",
+"Lap {0} of {1}": "ラップ {0} / {1}",
+"Last lap": "前のラップ",
+"Go": "スタート",
+"Mixed": "混合"
 }
