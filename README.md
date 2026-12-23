@@ -46,6 +46,9 @@
 
 ### 🎮 [PLAY OPEN GRID IN YOUR BROWSER ON ITCH.IO](https://konstantinos-ch.itch.io/open-grid)
 
+> [!NOTE]
+> **Community Edition: feature-frozen since December 2026.** This public version stays online, playable and under its current licences, and gets bug fixes only. No new features, cars or cities are planned here; new development happens in a separate, private project.
+
 > **Open-Grid is an open-source (`Apache-2.0`) 400 Hz C++20 vehicle physics core, unified modal tyre belt, 4×4 brush contact patch, 5-node WLF thermals, 3D hardpoint kinematics, and 112-channel MoTeC `.ld` telemetry, zero heap allocations, `0.16 ms` for 8 cars, verified on every push by 219 automated tests against Project Chrono 10, MFeval 4.3.1, real track & wind-tunnel telemetry, and US EPA fuel-economy & road-load bands.**
 
 <p align="center">
@@ -99,7 +102,7 @@ Every claim below is enforced automatically in [CI](.github/workflows/ci.yml) on
 
 Desktop Chrome or Edge recommended (keyboard, controller, or force-feedback wheel); phones and tablets get the same game in a lighter touch mode ([docs/platforms.md](docs/platforms.md)).
 
-> **An independent open-source hobby project.** Built for the love of racing and maintained in spare time: free, non-profit, ad-free. Issues and pull requests are welcome and are read when time allows; online services are best-effort. Details in [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
+> **An independent open-source hobby project.** Built for the love of racing and maintained in spare time. This edition is free and ad-free. Bug reports and bug-fix pull requests are welcome and are read when time allows; online services are best-effort. Details in [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
 
 ---
 
@@ -217,11 +220,11 @@ The last device touched drives; switch seamlessly between keyboard, gamepad, ste
 
 ---
 
-## Multiplayer & Non-Profit Online Network
+## Multiplayer & Online Network
 
-Open Grid separates **free-forever base play & private P2P** from the **community ranked network** (free and best-effort, see [docs/MAINTENANCE.md](docs/MAINTENANCE.md)):
+Open Grid separates **free base play & private P2P** from the **community ranked network** (free and best-effort, see [docs/MAINTENANCE.md](docs/MAINTENANCE.md)):
 
-- **Free Forever (Zero Ads, Zero Hostage Content):** All 25 cars, all 5 cities, Single Player career, Testing Mode, Walkable Garage, Auction House, 2P Split-Screen, Friends, and **Private P2P Parties** (up to 16 players in Free Roam / 12 in Race Events over WebRTC PeerJS, with `[Z]` Push-to-Talk & proximity Car Meet voice chat). You can also self-host the PeerJS broker (`server/`).
+- **Free and ad-free in this edition:** All 25 cars, all 5 cities, Single Player career, Testing Mode, Walkable Garage, Auction House, 2P Split-Screen, Friends, and **Private P2P Parties** (up to 16 players in Free Roam / 12 in Race Events over WebRTC PeerJS, with `[Z]` Push-to-Talk & proximity Car Meet voice chat). You can also self-host the PeerJS broker (`server/`).
 - **Big lobbies are self-hosted (optional):** anyone with a server can run the room server (`server/rooms.js`) for Free Roam lobbies of 64+ players, joined with `?server=your-host`; it is theirs to run and pay for, like a Minecraft server. See **[docs/self_hosting.md](docs/self_hosting.md)**. The official setup stays on free plans ([docs/COSTS.md](docs/COSTS.md)).
 - **Community Ranked Network (`cloud/` on Cloudflare Workers + D1, 100% Free & Ad-Free):**
   - **Free for every account, everywhere.** Sign in as a guest, with Email+Password, or with Google, GitHub or Discord. Nothing in the game is behind a paywall or a trial countdown. Optional support is on **[Patreon](https://www.patreon.com/Open_Grid)**: it helps the hobby project and gets you recognition and a dedicated role in the Discord, where supporters can vote. The game and servers do not check for it.
