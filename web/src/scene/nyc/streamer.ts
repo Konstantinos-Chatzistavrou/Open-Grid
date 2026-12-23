@@ -7,6 +7,9 @@
 // per-frame time budget: scene.add, one mesh revealed per job (its GPU upload happens at its first draw, forced once even if off-screen), a
 // batch of colliders per job. A slow frame (dt > SLOW_DT) pauses commits. Materials are shared singletons (never disposed with a tile); unloading
 // disposes geometries only. Tile roots are static (matrixAutoUpdate off) and frustum-tested as a whole.
+import { fitFacade, type Run } from './facadeLayout';
+import { FacadeKit, loadFacadeKit } from './facadeKit';
+import { SunShadow } from './sunShadow';
 import { loadFurniture } from './streetFurniture';
 import * as THREE from 'three/webgpu';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -125,7 +128,12 @@ export interface NycStats {
 export interface NycOptions {
   surfaces: { asphalt: number; pavement: number; wall: number };
   base?: string; nearLoad?: number; nearKeep?: number; farLoad?: number; farKeep?: number; colLoad?: number; colKeep?: number;
-  receiveShadow?: boolean; debug?: boolean; budgetMs?: number; fogDensity?: number;
+  receiveShadow?: boolean; debug?: boolean;
+  /** 3D windows, balconies, cornices and shopfronts near the camera (facadeKit.ts); off in potato mode */
+  facadeKit?: boolean;
+  /** the light that throws sun shadows by day (sunShadow.ts); none in potato mode */
+  sun?: THREE.DirectionalLight;
+  budgetMs?: number; fogDensity?: number;
   /** share of the street trees drawn (and solid), 0..1: potato mode halves them (they are most of its triangles) */
   treeDensity?: number;
   onProgress?: (f: number) => void;
@@ -135,7 +143,7 @@ const SLOW_DT = 0.05;
 
 /** Streams the NYC tile set around the car. update(carPos, dt) every frame (carPos in three coordinates). */
 export class NycStreamer {
-  readonly o: Required<Omit<NycOptions, 'surfaces' | 'onProgress'>> & { surfaces: NycOptions['surfaces']; onProgress?: (f: number) => void };
+  readonly o: Required<Omit<NycOptions, 'surfaces' | 'onProgress' | 'sun'>> & Pick<NycOptions, 'sun'> & { surfaces: NycOptions['surfaces']; onProgress?: (f: number) => void };
   private index: IndexJson | null = null;
   private tiles = new Map<string, Tile>();
   private mats!: NycMaterials;
@@ -166,7 +174,7 @@ export class NycStreamer {
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGPURenderer, private pw: PhysicsWorld, private camera: THREE.Camera, opts: NycOptions) {
     this.o = {
       base: pubUrl('/assets/nyc/tiles/'), nearLoad: 380, nearKeep: 460, farLoad: 1000, farKeep: 1150, colLoad: 260, colKeep: 330,
-      receiveShadow: true, debug: false, budgetMs: 2.5, fogDensity: 0, treeDensity: 1, ...opts,
+      receiveShadow: true, debug: false, facadeKit: true, budgetMs: 2.5, fogDensity: 0, treeDensity: 1, ...opts,
     };
     this.o.base = pubUrl(this.o.base);
     this.atm = applyNycAtmosphere(this.scene, this.renderer, { fogDensity: this.o.fogDensity });
@@ -242,6 +250,8 @@ export class NycStreamer {
       loadNycMaterials(), createNycProps(this.scene, this.camera, /cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc'),
     ]);
     this.index = idx; this.mats = mats; this.props = props;
+    if (this.o.sun) this.sun = new SunShadow(this.scene, this.o.sun);
+    if (this.o.facadeKit) try { await loadFacadeKit(); this.kit = new FacadeKit(this.scene, this.cityId); } catch (e) { console.warn('nyc: no facade kit', e); }
     this.ver = (idx as { version?: string }).version ? `?v=${(idx as { version?: string }).version}` : '';
     // the ground's real heights: before any tile, so the first physics ground already follows the hills
     setCityStyle(/cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc');   // the city's architecture on every facade
@@ -533,6 +543,7 @@ export class NycStreamer {
           g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
           grp.add(g.scene);
         }
+        const pieces = this.facadePieces(t, bb?.scene);
         // ?batchcity=1: hand the tile's meshes to the per-material batch and keep only the ones it refused
         if (this.batcher) {
           const rest: THREE.Mesh[] = [];
@@ -547,6 +558,7 @@ export class NycStreamer {
           for (const m of rest) meshes.push(m);
         }
         t.nearGroup = grp; t.near = 2;
+        if (pieces) this.queue.push({ tile: t, kind: 'near', gen, cost: 1.5, run: pieces });
         this.stat.loaded++; this.stat.loadMs += performance.now() - t0;
         // jobs: attach (hidden meshes), then one reveal per mesh (GPU upload spread over frames), then props + hide far
         // Attach, then stop the scene graph from walking this static tile every frame: `matrixWorldAutoUpdate = false`
@@ -584,11 +596,45 @@ export class NycStreamer {
       if (!this.mats.ground[name] && name !== 'facade' && name !== 'roof') console.warn('nyc: unknown glb material name', name);
       old.dispose();
       m.material = mat;
+      if (name === 'facade') this.fitWalls(m);
       m.visible = false;
       m.geometry.computeBoundingSphere();
       if (!this.templates[part]) this.templates[part] = m.geometry;
     });
   }
+
+  /** Whole bays and floors on every wall (facadeLayout.ts); the runs stay on the mesh for the facade modules. */
+  private fitWalls(m: THREE.Mesh) {
+    const g = m.geometry, P = g.attributes.position, uv = g.attributes.uv, bld = g.attributes._bld, col = g.attributes.color;
+    if (!bld || !(uv?.array instanceof Float32Array) || (uv as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return;
+    const pos = new Float32Array(P.count * 3), rgb = new Float32Array(P.count * 3), v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
+      rgb[i * 3] = col.getX(i); rgb[i * 3 + 1] = col.getY(i); rgb[i * 3 + 2] = col.getZ(i);
+    }
+    m.userData.runs = fitFacade({ pos, uv: uv.array, bld: bld.array, col: rgb, colSize: 3, index: g.index?.array ?? null }, this.cityId);
+  }
+  /** The job that places the 3D pieces on this tile's fronts. The roof is copied now: batching disposes the tile's own geometry. */
+  private facadePieces(t: Tile, root?: THREE.Object3D) {
+    if ((!this.kit && !this.sun) || !root) return null;
+    let runs: Run[] | undefined; const parts: { pos: Float32Array; index: ArrayLike<number> | null }[] = [];
+    let roof: { pos: Float32Array; index: ArrayLike<number> | null } | undefined;
+    const v = new THREE.Vector3();
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const P = m.geometry.attributes.position, pos = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; }
+      const part = { pos, index: m.geometry.index?.array ?? null }; parts.push(part);
+      if (m.userData.runs) { runs = m.userData.runs as Run[]; delete m.userData.runs; } else roof = part;
+    });
+    return () => { this.sun?.setTile(t.key, parts); if (runs) this.kit?.setTile(t.key, runs, new THREE.Vector3(), roof); };
+  }
+  kit: FacadeKit | null = null;
+  sun: SunShadow | null = null;
+  /** what else throws a sun shadow near the camera */
+  sunCasters(): (THREE.Mesh | undefined)[] { return [...(this.kit?.casters() ?? []), ...(this.props instanceof NycProps ? this.props.treeMeshes() : [])]; }
+  private get cityId() { return /cities\/([a-z]+)\//.exec(this.o.base)?.[1] ?? 'nyc'; }
 
   private attach(t: Tile) {
     if (t.group.parent !== this.scene) this.scene.add(t.group);
@@ -758,7 +804,7 @@ export class NycStreamer {
   }
 
   private unloadNear(t: Tile) {
-    this.batcher?.removeTile(t.key);
+    this.batcher?.removeTile(t.key); this.kit?.removeTile(t.key); this.sun?.removeTile(t.key);
     if (t.propsSet) { this.props?.removeTile(t.key); t.propsSet = false; }
     const g = t.nearGroup;
     t.nearGroup = null; t.near = 0; t.gen.near++;
@@ -899,6 +945,7 @@ export class NycStreamer {
       used += this.drain(Math.max(this.o.budgetMs, Math.min(12, dt * 100)));
     }
     this.updateVisibility();
+    this.kit?.update(this.camera);
     this.props?.update(dt, carPos, carVel, onImpact);
     this.breaches.update(dt, this.camera, this.props instanceof NycProps ? this.props.carBox : null, carVel);
     const ms = performance.now() - t0;
@@ -1050,6 +1097,7 @@ export class NycStreamer {
     this.queue.length = 0;
     this.endWarm();
     this.props?.dispose();
+    this.kit?.dispose(); this.kit = null; this.sun?.dispose(); this.sun = null;
     this.atm?.dispose();
     this.overlay?.remove();
   }

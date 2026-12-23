@@ -518,6 +518,8 @@ export class NycProps {
   private tilePoles = new Map<string, BreakablePole[]>();
   private tileTrees = new Map<string, { set: string; slot: number; x: number; y: number; z: number; scale: number }[]>();
   /** 3-tier distance-aware foliage: LOD0 full near (<~38 m) + LOD1 reduced-card mid (~38-92 m) + LOD2 far crown (>92 m) */
+  /** trees near the camera, for the sun's shadows */
+  treeMeshes(): THREE.Mesh[] { return Object.values(this.nearTrees).flatMap((n) => { n.bark.userData.sunGeometry = n.barkMid.geometry; n.leaves.userData.sunGeometry = n.leavesMid.geometry; return [n.bark, n.leaves, n.barkMid, n.leavesMid]; }); }   // (the light version is enough for a shadow)
   private nearTrees: Partial<Record<TreeSpecies, { bark: THREE.InstancedMesh; leaves: THREE.InstancedMesh; barkMid: THREE.InstancedMesh; leavesMid: THREE.InstancedMesh }>> = {};
   private nearNow = new Map<string, { set: string; slot: number; tile: string; tier: 0 | 1 | 2; m: Float32Array }>();
   private nearAt = 0;

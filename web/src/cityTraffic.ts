@@ -266,6 +266,8 @@ export class CityTraffic {
   /** CPU time of the last update (ms): the simulation plus writing the instances */
   lastUpdateMs = 0;
   private readonly body: THREE.InstancedMesh;
+  /** bodies that throw a sun shadow */
+  sunCasters(): THREE.Mesh[] { return this.hifiBodies.length ? this.hifiBodies : [this.body]; }
   private readonly bodyMat: THREE.MeshPhysicalNodeMaterial;
   private readonly hifiBodies: THREE.InstancedMesh[] = [];
   private disposed = false;
