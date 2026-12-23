@@ -825,6 +825,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--box", nargs=4, type=int, metavar=("IX0", "IX1", "IY0", "IY1"))
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--tiles", help="ix,iy;ix,iy;...")
     ap.add_argument("--out", default=T.OUT_TILES)
     ap.add_argument("--debug", action="store_true", help="also write _dbg_{ix}_{iy}.json (road + building outlines) for the test page")
     ap.add_argument("--jobs", type=int, default=1)
@@ -841,6 +842,8 @@ def main():
             )
         else:
             tiles = sorted(world.tiles_with_content())
+    elif a.tiles:
+        tiles = [tuple(int(v) for v in t.split(",")) for t in a.tiles.split(";")]
     elif a.box:
         i0, i1, j0, j1 = a.box
         tiles = [(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)]
@@ -855,7 +858,7 @@ def main():
         it = map(_gen, tiles)
     for (ix, iy), O in it:
         n = sum(len(v) for v in O.values())
-        if n == 0:
+        if n == 0 and not os.path.exists(os.path.join(a.out, f"{ix}_{iy}.props.json")):
             continue
         with open(os.path.join(a.out, f"{ix}_{iy}.props.json"), "w") as f:
             json.dump(O, f, separators=(",", ":"))

@@ -25,6 +25,7 @@ from tilelib import Mesh
 import s3d
 import landmarks3d
 import landmark_models
+import landmark_halls
 
 TRI_BUDGET = 60000
 FLOOR_H = [3.4, 3.6, 4.0, 4.1, 4.2, 4.0, 4.0]     # metres per floor by kind (facade.ts uses the same table); 6 = monument
@@ -32,16 +33,7 @@ MONUMENT_CODES = {"church", "cathedral", "chapel", "basilica", "mosque", "temple
                   "castle", "bell_tower", "monument", "triumphal_arch", "fort"}
 # landmarks: matched to the real footprint (by bbl or by the tallest footprint near a point). tiers: (fraction of roof height, inset as a fraction of
 # the footprint's inscribed radius); spire = metres above the roof.
-LANDMARKS = [
-    dict(name="Empire State Building", bbl="1008350041", spire=65.0, tint=(0.50, 0.47, 0.40),
-         tiers=[(0.069, 0.0), (0.162, 0.28), (0.215, 0.5), (0.85, 0.62), (0.90, 0.75), (0.94, 0.85), (0.97, 0.92), (1.0, 0.96)]),
-    dict(name="Chrysler Building", at=(845, -711), r=60, hmin=150, spire=40.0, tint=(0.46, 0.48, 0.5),
-         tiers=[(0.19, 0.0), (0.24, 0.3), (0.77, 0.45), (0.84, 0.6), (0.89, 0.72), (0.93, 0.82), (0.97, 0.9), (1.0, 0.95)]),
-    dict(name="One World Trade Center", at=(-2358, -5030), r=200, hmin=300, spire=124.0, tint=(0.13, 0.19, 0.24), tiers=[(1.0, 0.0)]),
-    dict(name="30 Rockefeller Plaza", at=(574, 78), r=70, hmin=150, spire=0.0, tint=(0.52, 0.48, 0.40),
-         tiers=[(0.18, 0.0), (0.45, 0.35), (0.75, 0.5), (1.0, 0.62)]),
-    dict(name="Flatiron Building", at=(-355, -1877), r=40, hmin=70, spire=0.0, tint=(0.55, 0.50, 0.42), tiers=[(1.0, 0.0)]),
-    dict(name="Grand Central Terminal", at=(701, -589), r=60, hmin=30, hmax=120, spire=0.0, tint=(0.52, 0.46, 0.36), tiers=[(1.0, 0.0)]),
+LANDMARKS = [      # (the other famous towers: landmark_towers.py)
     dict(name="Penn Station / Madison Square Garden", at=(-676, -822), r=80, hmin=20, hmax=120, spire=0.0, tint=(0.38, 0.38, 0.40), tiers=[(1.0, 0.0)]),
 ]
 
@@ -450,6 +442,12 @@ def match_landmarks(items):
 
 def build_building(A, poly, d, idx, lm, detail, far=False):
     """Emit one building into A = {'facade': Acc, 'roof': Acc}. detail: 2 full, 1 no small props, 0 bare. Returns triangles added."""
+    if not far and "_dressed" not in d and d.get("name") in landmark_halls.PALACES.get(tl.CITY_ID, {}) and poly.area > 60:
+        c = "#" + "".join(f"{round(255 * min(1, v) ** (1 / 2.2)):02x}" for v in landmark_halls.PALACES[tl.CITY_ID][d["name"]][0])      # the core in the colour of the new stone
+        core = {**d, "_dressed": 1, "bc": c, "bm": None}
+        if d.get("_parts"): core["_parts"] = [({**p, "bc": c, "bm": None}, q) for p, q in d["_parts"]]
+        t = build_building(A, poly, core, idx, lm, detail)
+        return t + landmark_halls.dress(A, poly, d["name"], tl.CITY_ID, far, d)
     h = float(d["h"])
     key = f"{d['id']}#{idx}"
     seed01 = hash01(key)
@@ -473,6 +471,8 @@ def build_building(A, poly, d, idx, lm, detail, far=False):
     F, R = A["facade"], A["roof"]
     if d.get("_site"):                                # a landmark / attraction at its mapped position (landmark_models.SITES)
         return landmark_models.build(A, d["_site"], far)
+    if d.get("name") in landmark_halls.DRESS.get(tl.CITY_ID, {}):
+        return landmark_halls.dress(A, poly, d["name"], tl.CITY_ID, far)
     if landmarks3d.match(d, poly) is not None:    # modelled from its real dimensions (a footprint cannot describe it)
         return landmarks3d.build(A, poly, d, far)
     bc = s3d.colour(d.get("bc"))
@@ -573,6 +573,7 @@ def build_s3d_building(A, poly, d, bld, tint, shape, rh, rl, rmat, rcol, far):
             cap(R, q, h, np.asarray(s3d.ROOF_RGB["flat"], np.float32), 1.0)
         elif isinstance(res, list):   # band roofs (gabled, round ...): the gable ends are wall
             c, ex, ey, hl, hw = s3d._frame(q, d.get("ro"))
+            if len(res) == 3 and not isinstance(res[1], tuple): res, c, ey = res      # skillion: its own slope direction
             s3d.gable_walls(F, q, zw, res, c, ey, tint, bld)
         if z0 > 0.5:
             cap(R, q, z0, tint * 0.6, 0.7, up=False)
@@ -703,12 +704,24 @@ _W = None          # World (fork-inherited by the pool workers)
 _BUCKETS = None    # {(ix,iy): [building index]}
 
 
+# famous buildings without a height in OSM, where the guess from the neighbours is far too low (metres to the roof edge, approximate)
+KNOWN_H = {"losangeles": {"Union Station": 13.0}, "london": {"Marble Arch": 14.0}, "paris": {"Palais du Louvre": 27.0, "Église Saint-Roch": 26.0}, "melbourne": {"Parliament House": 21.0, "Shrine of Remembrance": 26.0}}
+
+
 def init_world():
     global _W, _BUCKETS
     if _W is not None:
         return
     _W = tl.World(layers=("buildings", "roads", "areas"))
     _BUCKETS = {}
+    for d in _W.items["buildings"]:
+        if d.get("name") in KNOWN_H.get(tl.CITY_ID, {}): d["h"] = KNOWN_H[tl.CITY_ID][d["name"]]
+    if tl.CITY_ID != "nyc":       # kiosks and lodges without a height took their neighbours': a hut on the quay became a tower of five storeys
+        from shapely.strtree import STRtree as _T
+        G = _W.geoms["buildings"]; t = _T(G)
+        for k, (d, g) in enumerate(zip(_W.items["buildings"], G)):
+            if 0 < g.area < 60 and d["h"] > 2.2 * math.sqrt(g.area) and not (d.get("name") or d.get("mm") or d.get("tt") or d.get("hi") or d.get("wd")):
+                if not any(int(i) != k for i in t.query(g.buffer(1.5), predicate="intersects")): d["h"] = 3.6 + (k % 5) * .2
     # drawn carriageways (same widths as ground.py): low structures lying mostly on a road are left out (a racing map
     # cannot have a 4 m block across a street; e.g. a viaduct footprint at 639,-692 that was 100 % road)
     from ground import road_width
@@ -928,14 +941,21 @@ def _base(polys):
     return float(np.min(terrain.H(pts[:, 0], pts[:, 1])))
 
 
-def _seat(A, marks, base):
-    """move what build_building just added (after `marks`) onto its base; the ground ring sinks SINK below it"""
+def _deck_base(p):
+    """the road deck at the middle of a landmark bridge"""
+    import terrain
+    return float(terrain.H(np.array([p.centroid.x]), np.array([p.centroid.y]))[0]) if terrain.active() else 0.0
+
+
+def _seat(A, marks, base, below=False):
+    """move what build_building just added (after `marks`) onto its base; the ground ring sinks SINK below it.
+    below: a bridge, whose piers really go down under its deck"""
     if base == 0.0:
         return
     for acc, m0 in zip((A["facade"], A["roof"]), marks):
         for j in range(m0, len(acc.p)):
             P = acc.p[j].copy()
-            low = P[:, 2] < 0.01
+            low = P[:, 2] < (-1e9 if below else 0.01)
             P[:, 2] += base
             P[low, 2] = base - SINK
             acc.p[j] = P
@@ -964,7 +984,7 @@ def build_tile(ix, iy, outdir, compress=True):
     t0 = time.time()
     bl = tile_buildings(ix, iy)
     walls = [_seat_box(w) for w in tile_walls(ix, iy)]
-    bases = [_base([p]) for it, p, j in bl]
+    bases = [_deck_base(p) if (it.get("_site") or {}).get("below") else _base([p]) for it, p, j in bl]
     if not bl:
         if not walls:
             return None
@@ -976,13 +996,15 @@ def build_tile(ix, iy, outdir, compress=True):
     name = tl.tile_name(ix, iy)
     res = {}
     for detail in (2, 1, 0):
+        own = 0
         A = {"facade": Acc("facade"), "roof": Acc("roof")}
         for k, (it, p, j) in enumerate(bl):
             marks = (len(A["facade"].p), len(A["roof"].p))
-            build_building(A, p, it, k, lms.get(k), detail)
-            _seat(A, marks, bases[k])
+            t = build_building(A, p, it, k, lms.get(k), detail)
+            if it.get("name") in landmark_halls.OWN.get(tl.CITY_ID, ()): own += t      # a palace does not take the details of its neighbours
+            _seat(A, marks, bases[k], bool((it.get("_site") or {}).get("below")))
         tris = A["facade"].tris + A["roof"].tris
-        if tris <= TRI_BUDGET:
+        if tris - own <= TRI_BUDGET:
             break
     bld_path = os.path.join(outdir, f"{name}.bld.glb")
     res["bld_bytes"] = tl.write_glb(bld_path, [m for m in (A["facade"].mesh(True), A["roof"].mesh(False)) if m], (ix, iy), name)
@@ -991,7 +1013,7 @@ def build_tile(ix, iy, outdir, compress=True):
     for k, (it, p, j) in enumerate(bl):
         marks = (len(Fa["facade"].p), len(Fa["roof"].p))
         build_building(Fa, p, it, k, lms.get(k), 0, far=True)
-        _seat(Fa, marks, bases[k])
+        _seat(Fa, marks, bases[k], bool((it.get("_site") or {}).get("below")))
     far_path = os.path.join(outdir, f"{name}.far.glb")
     far_meshes = [m for m in (Fa["facade"].mesh(True), Fa["roof"].mesh(False)) if m]
     if tl.CITY.get("rural"):

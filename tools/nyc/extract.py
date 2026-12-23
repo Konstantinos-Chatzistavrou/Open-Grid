@@ -47,6 +47,20 @@ def inside(lat, lon):
     return BBOX[0] <= lat <= BBOX[2] and BBOX[1] <= lon <= BBOX[3]
 
 
+def in_box(outer, inner, margin=0.006):
+    """[[outer, inner ...] ...] of the parts of an area inside the city's box (+ about 500 m), [] when it stays outside.
+    (Areas used to be kept or dropped by one point of their outline: that lost the Thames in London and the Yarra in Melbourne.)"""
+    from shapely.geometry import Polygon, box
+    lon, lat = [p[0] for p in outer], [p[1] for p in outer]
+    if max(lat) < BBOX[0] or min(lat) > BBOX[2] or max(lon) < BBOX[1] or min(lon) > BBOX[3] or len(outer) < 4:
+        return []
+    P = Polygon(outer, [i for i in inner if len(i) > 3]); P = P if P.is_valid else P.buffer(0)
+    if not P.intersects(box(BBOX[1], BBOX[0], BBOX[3], BBOX[2])):
+        return []
+    G = P.intersection(box(BBOX[1] - margin, BBOX[0] - margin, BBOX[3] + margin, BBOX[2] + margin))
+    return [[list(g.exterior.coords), *(list(i.coords) for i in g.interiors)] for g in getattr(G, "geoms", [G]) if g.geom_type == "Polygon" and g.area > 1e-10]
+
+
 # default full road widths (m, kerb to kerb) by OSM highway type when no width/lanes tag: Manhattan avenues ~ 30 m, streets ~ 18 m
 HW_WIDTH = {"motorway": 22, "motorway_link": 9, "trunk": 20, "trunk_link": 9, "primary": 24, "primary_link": 9, "secondary": 18, "secondary_link": 8,
             "tertiary": 14, "tertiary_link": 7, "residential": 12, "unclassified": 12, "living_street": 8, "service": 6, "pedestrian": 8, "footway": 2.5,
@@ -197,13 +211,12 @@ class Handler(osmium.SimpleHandler):
             rings = []
             for o in a.outer_rings():
                 oc = [(n.lon, n.lat) for n in o]
+                ic = [[(n.lon, n.lat) for n in i] for i in a.inner_rings(o)]
                 if not inside(oc[len(oc) // 2][1], oc[len(oc) // 2][0]):
+                    for g in in_box(oc, ic):       # a long river or a big park: the part of it that lies in the city
+                        rings.append([xy([p[0] for p in q], [p[1] for p in q]) for q in g])
                     continue
-                r = [xy([p[0] for p in oc], [p[1] for p in oc])]
-                for i in a.inner_rings(o):
-                    ic = [(n.lon, n.lat) for n in i]
-                    r.append(xy([p[0] for p in ic], [p[1] for p in ic]))
-                rings.append(r)
+                rings.append([xy([p[0] for p in q], [p[1] for p in q]) for q in [oc, *ic]])
         except (osmium.InvalidLocationError, RuntimeError):
             return
         for r in rings:

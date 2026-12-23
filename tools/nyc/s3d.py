@@ -274,21 +274,20 @@ def build_roof(R, poly, zw, shape, rh, rgb, mat, orientation=None, direction=Non
         _band_roof(R, poly, zw, [(y, z) for y, z in prof], c, ex, ey, hw, rgb, code)
         return prof
     if shape == "skillion":
-        if fill < 0.6:
+        if fill < 0.6 and direction is None:      # a mapped slope direction makes any outline a valid roof plane (hipped roofs mapped plane by plane)
             return False
         if direction is not None:   # roof:direction: compass degrees the roof slopes DOWN towards
             try:
                 a = math.radians(float(direction))
                 down = np.array([math.sin(a), math.cos(a)])
-                ey = down if abs(down @ ey) >= abs(down @ ex) else ey
-                ey = ey * (1 if down @ ey > 0 else -1)
+                ey = down
                 ex = np.array([ey[1], -ey[0]])
-                hw = max(np.abs((np.asarray(poly.exterior.coords) - c) @ ey))
+                y = (np.asarray(poly.exterior.coords) - c) @ ey; c = c + ey * (y.max() + y.min()) / 2; hw = (y.max() - y.min()) / 2      # eaves and ridge at the two ends of the plane
             except ValueError:
                 pass
         prof = [(-hw, rh), (hw, 0.0)]
         _band_roof(R, poly, zw, prof, c, ex, ey, hw, rgb, code)
-        return prof
+        return [prof, c, ey]
     if fill < 0.55 and shape in ("hipped", "half-hipped", "half_hipped", "mansard"):
         return False
     if shape in ("hipped", "half-hipped", "half_hipped"):

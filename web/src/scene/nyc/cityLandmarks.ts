@@ -20,9 +20,6 @@ const CITY_LANDMARKS: Record<string, LandmarkSpec[]> = {
   paris: [
     { id: 'landmark_eiffel_tower', name: 'Eiffel Tower', x: -1955, y: -802, heightM: 324, yaw: 0.42 },
   ],
-  london: [
-    { id: 'landmark_big_ben', name: 'Big Ben / Elizabeth Tower', x: 243, y: -813, heightM: 96, yaw: 0.12 },
-  ],
   tokyo: [
     { id: 'landmark_shinjuku_tower', name: 'Shinjuku Park Tower', x: -796, y: 3351, heightM: 235, yaw: 0 },
   ],

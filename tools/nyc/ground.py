@@ -21,6 +21,7 @@ from shapely.strtree import STRtree
 import mapbox_earcut as earcut
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bridges
 import tilelib
 from tilelib import Mesh, TILE, write_glb, tile_bounds, tile_name
 
@@ -709,6 +710,21 @@ def road_surface(drive_polys, park_lot, B):
     return road
 
 
+def water_z(g):
+    """the surface of a piece of water, relative to its body's level: rivers lie deeper below the streets than ponds"""
+    import terrain
+    p = g.representative_point()
+    return Z_WATER - terrain.river_drop(p.x, p.y)
+
+
+def bank_height(line):
+    """how far down from the ordinary pond wall a quay wall has to reach: the ground along it above its water's level, and the river's own drop"""
+    import terrain
+    p = np.asarray(line.coords); q = line.interpolate(0.5, normalized=True)
+    up = float(np.clip(np.max(terrain.H(p[:, 0], p[:, 1])) - terrain.water_level_at(q.x, q.y), 0.0, 60.0)) if terrain.active() else 0.0
+    return up + terrain.river_drop(q.x, q.y)
+
+
 def build_tile(ctx, ix, iy, debug=False):
     x0, y0, x1, y1 = tile_bounds(ix, iy)
     T = box(x0, y0, x1, y1)
@@ -821,7 +837,9 @@ def build_tile(ctx, ix, iy, debug=False):
         acc.flat("plaza", tri_geom(plaza_r.intersection(T), KERB_H, afn))
         acc.flat("grass", tri_geom(park_r.intersection(T), KERB_H))
         acc.flat("curb", tri_geom(curb_top.intersection(T), KERB_H, None, (0.78, 0.78, 0.76)))
-        acc.flat("water", tri_geom(water.intersection(T), Z_WATER))
+        under = clean(polyonly(road.intersection(wat))) if not (road.is_empty or wat.is_empty) else Polygon()      # the river goes on under a bridge
+        for g in polys(polyonly(unary_union([water, under.buffer(0.02)]).intersection(T))) if not under.is_empty else polys(water.intersection(T)):
+            acc.flat("water", tri_geom(g, water_z(g)))
 
         # --- kerb faces: road boundary where it touches a raised surface (road is on the left of the oriented boundary)
         if not road.is_empty:
@@ -835,12 +853,13 @@ def build_tile(ctx, ix, iy, debug=False):
                 w = wall_strip(l, 0.0, KERB_H, left, (0.82, 0.82, 0.8, 1.0))
                 if w:
                     acc.add("curb", w[0], w[1], w[2], w[3], w[4])
+        bridges.add(ctx, road, water, T, acc)
         # --- sea wall / pond banks: raised boundary facing water
         if not water.is_empty and not raised0.is_empty:
             rz = clean(unary_union([orient(p, 1.0) for p in polys(raised0)]))
             for l in linesof(rz.boundary.intersection(water.buffer(0.15)).intersection(T)):
                 for ll in (l,):
-                    w = wall_strip(ll, Z_WATER - 0.1, KERB_H, False, (0.55, 0.55, 0.55, 1.0))   # raised surface is on the left, wall faces right (water)
+                    w = wall_strip(ll, Z_WATER - 0.1 - bank_height(ll), KERB_H, False, (0.55, 0.55, 0.55, 1.0))   # raised surface is on the left, wall faces right (water)
                     if w:
                         acc.add("curb", w[0], w[1], w[2], w[3], w[4])
 
@@ -1014,6 +1033,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--box", nargs=4, type=int, metavar=("IX0", "IX1", "IY0", "IY1"))
     ap.add_argument("--tile", nargs=2, type=int)
+    ap.add_argument("--tiles", help="ix,iy;ix,iy;...")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--out", default=tilelib.OUT_TILES)
@@ -1024,6 +1044,7 @@ def main():
     _CTX = Context()
     print(f"data loaded in {_CTX.load_s:.1f}s, {len(_CTX.net.edges)} graph edges, {len(_CTX.net.crossings)} crossing marks", flush=True)
     if a.tile: tiles = [tuple(a.tile)]
+    elif a.tiles: tiles = [tuple(int(v) for v in t.split(",")) for t in a.tiles.split(";")]
     elif a.box: tiles = [(i, j) for i in range(a.box[0], a.box[1] + 1) for j in range(a.box[2], a.box[3] + 1)]
     elif a.all: tiles = all_tiles(_CTX)
     else:

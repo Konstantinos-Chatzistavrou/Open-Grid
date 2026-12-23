@@ -52,7 +52,7 @@ const PLACES = {
 
 // Known gaps in the data, said out loud: the check reports them and fails only when something ELSE is missing (or when a gap is closed,
 // so that this list is kept honest).
-const KNOWN_GAPS = new Set(['london: Thames under Westminster Bridge']);
+const KNOWN_GAPS = new Set();
 let failures = 0, checks = 0;
 const fail = (m) => { failures++; console.log(`  [FAIL] ${m}`); };
 for (const [id, C] of Object.entries(CITIES)) {
@@ -92,7 +92,7 @@ for (const [id, C] of Object.entries(CITIES)) {
     if (!hit) for (const ar of want === 'green' ? areas.green : areas.water) for (const r of ar.r) for (let i = 0; i < r.length; i += 2) near = Math.min(near, Math.hypot(r[i] - x, r[i + 1] - y));
     res.push(`${label}: ${hit ? 'ok' : 'MISSING'}`);
     const key = `${id}: ${label}`;
-    if (!hit && KNOWN_GAPS.has(key)) console.log(`  [known gap] ${key}: the London extract is clipped, so the Thames relation cannot be assembled (nearest water vertex ${near.toFixed(0)} m away)`);
+    if (!hit && KNOWN_GAPS.has(key)) console.log(`  [known gap] ${key} (nearest water vertex ${near.toFixed(0)} m away)`);
     else if (!hit) fail(`${id}: ${label} (${lat}, ${lon}) is not inside a ${want} area (nearest ${want} vertex ${near.toFixed(0)} m away)`);
     else if (KNOWN_GAPS.has(key)) fail(`${key} is now present: remove it from KNOWN_GAPS`);
   }

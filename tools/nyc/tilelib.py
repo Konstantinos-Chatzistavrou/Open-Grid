@@ -173,7 +173,7 @@ class World:
                     g = Point(d["x"], d["y"]); c = g
                 else:
                     g = LineString(d["pts"]); c = g.interpolate(0.5, normalized=True)
-                if not pm.contains(c):
+                if not (pm.intersects(g) if layer == "areas" and MASK_FILE != "manhattan_mask.json" else pm.contains(c)):      # an area counts wherever it reaches in: the middle of a river is often outside (New York: rivers come from the coastline)
                     continue
                 items.append(d); geoms.append(g)
             self.items[layer], self.geoms[layer] = items, geoms
