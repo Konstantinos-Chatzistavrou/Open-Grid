@@ -57,6 +57,8 @@ if (dryRun) {
     const full = path.join(srcData, rel);
     console.log(`  ${fs.existsSync(full) ? '+' : '!'} data/${rel}`);
   }
+  console.log(`  ${fs.existsSync(path.join(srcData, 'ue5', 'ui_menu.json')) ? '+' : '!'} data/ue5/ui_menu.json -> OpenGridData/ui/menu.json`);
+  console.log(`  ${fs.existsSync(path.join(root, 'web', 'public', 'ui', 'grids')) ? '+' : '!'} web/public/ui/grids -> ue5/Content/UI/Grids`);
   console.log('Explicitly excluded: data/validation/ (contains LGPL-3.0 tracks), data/reference/');
   process.exit(0);
 }
@@ -73,4 +75,10 @@ for (const rel of ALLOWLIST) {
 // measurements the car exporter wrote (export_cars_for_ue.mjs): cabins/<car>.json, fit/<car>.json and cabins/_library.json
 const imported = path.join(root, 'ue5', 'Import');
 for (const id of fs.existsSync(imported) ? fs.readdirSync(imported) : []) for (const [from, to] of [['cabin.json', `cabins/${id}.json`], ['fit.json', `fit/${id}.json`], ['cabin/library.json', 'cabins/_library.json']]) if ((id === '_shared') === (from === 'cabin/library.json') && fs.existsSync(path.join(imported, id, from))) totalFiles += copyRecursive(path.join(imported, id, from), path.join(dstData, to));
+// the menu: its lists (generate_ui_data.mjs) go with the data, the street grids of the cities next to its fonts and pictures
+const uiMenu = path.join(srcData, 'ue5', 'ui_menu.json');
+if (fs.existsSync(uiMenu)) totalFiles += copyRecursive(uiMenu, path.join(dstData, 'ui', 'menu.json'));
+const grids = path.join(root, 'web', 'public', 'ui', 'grids'), gridNames = fs.existsSync(grids) ? fs.readdirSync(grids).filter((f) => f.endsWith('.json')) : [];
+for (const f of gridNames) copyRecursive(path.join(grids, f), path.join(root, 'ue5', 'Content', 'UI', 'Grids', f));
+console.log(gridNames.length ? `Copied ${gridNames.length} street grids into ue5/Content/UI/Grids/.` : 'No street grids yet (python3 tools/ui/build_street_grids.py makes them): the menu shows the cities without them.');
 console.log(`Staged ${totalFiles} clean runtime data files into ue5/Content/OpenGridData/ (LGPL validation data excluded).`);
