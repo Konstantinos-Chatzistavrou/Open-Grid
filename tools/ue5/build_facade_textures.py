@@ -23,7 +23,7 @@ GAIN = 0.4
 # wall: (scan, metres one repeat covers, how much of the scan's own hue stays, size)
 WALLS = {
     "brick": ("red_brick", (1.89, 1.89), 0.2, 4096),
-    "plaster": ("rough_plaster_03", (2.4, 2.4), 0.4, 4096),
+    "plaster": ("plastered_wall", (2.6, 2.6), 0.4, 4096),
     "panel": ("plastered_wall", (3.2, 3.2), 0.0, 2048),
     "stone": ("plastered_wall", (4 / 0.9, 8 / 2.2), 0.3, 4096),      # 4 blocks of 1.11 m by 8 courses of 0.45 m
 }
@@ -45,9 +45,6 @@ def build(name, masters):
     light = (col @ np.array([0.3, 0.5, 0.2], np.float32))[:, :, None]
     rel = light / light.mean() * (1 - hue) + col / col.mean((0, 1)) * hue
     nor, rough, ao = load("nor_gl", 3) * 2 - 1, load("Rough", 1), load("AO", 1)
-    if name == "plaster":                                                     # painted town render is far flatter than the scanned rough wall
-        nor = nor * np.array([0.35, 0.35, 1], np.float32)
-        rel = 1 + (rel - 1) * 0.45
     if name == "stone":
         rng = np.random.default_rng(3)
         x, y = np.meshgrid((np.arange(size) + 0.5) / size * 4, (np.arange(size) + 0.5) / size * 8)
