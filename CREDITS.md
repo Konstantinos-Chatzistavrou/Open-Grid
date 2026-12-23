@@ -91,7 +91,7 @@ Build: `assets_source/scripts/make_trees.py` -> `web/public/assets/trees/`.
 
 ## London, Paris, Tokyo, Los Angeles, Chicago, Miami, Toronto, Berlin, Barcelona, Amsterdam, Singapore, Melbourne, Madrid, Seoul, San Francisco, Lisbon and Crete (Imbros Pass) map data
 - Streets, building footprints and heights (height / building:levels tags; missing heights estimated from neighbouring
-  buildings and the city's typical floors), parks, water, rails, trees, signals and street furniture: (c) OpenStreetMap
+  buildings and the city's typical floors), parks, water, rails, trees, signals, street furniture, and the places and kinds of shops (`shops.json`): (c) OpenStreetMap
   contributors, Open Database Licence (ODbL), https://www.openstreetmap.org/copyright. City extracts from
   download.bbbike.org; Crete (Imbros Pass / Sfakia) extract cut from Geofabrik's Greece extract
   (https://download.geofabrik.de/europe/greece.html). Processing: tools/nyc/ with `CITY=<id>` (docs/cities.md). The
